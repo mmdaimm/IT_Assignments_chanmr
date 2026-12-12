@@ -1,0 +1,109 @@
+import type { FastifyPluginAsync } from 'fastify';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import { pool } from '../db';
+
+const idParams = {
+  type: 'object',
+  required: ['id'],
+  properties: { id: { type: 'integer', minimum: 1 } },
+} as const;
+
+const bodyProps = {
+  device_type: {
+    type: 'string',
+    enum: ['LAPTOP', 'DESKTOP', 'MONITOR', 'PRINTER', 'PHONE', 'NETWORK', 'OTHER'],
+  },
+  brand: { type: ['string', 'null'] },
+  model: { type: ['string', 'null'] },
+  serial_number: { type: ['string', 'null'] },
+  teamview_id: { type: ['string', 'null'] },
+  color: { type: ['string', 'null'] },
+  cpu: { type: ['string', 'null'] },
+  vga: { type: ['string', 'null'] },
+  ram: { type: ['string', 'null'] },
+  monitor: { type: ['string', 'null'] },
+  picture: { type: ['string', 'null'] },
+  purchase_date: { type: ['string', 'null'] },
+  warranty_expiry: { type: ['string', 'null'] },
+  status: { type: 'string', enum: ['AVAILABLE', 'REPAIR', 'RETIRED'] },
+  notes: { type: ['string', 'null'] },
+} as const;
+
+const UPDATABLE = Object.keys(bodyProps);
+
+const devicesRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/', async () => {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM devices ORDER BY id DESC',
+    );
+    return rows;
+  });
+
+  app.post<{ Body: Record<string, string | null> }>(
+    '/',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['device_type'],
+          additionalProperties: false,
+          properties: bodyProps,
+        },
+      },
+    },
+    async (req, reply) => {
+      const cols = UPDATABLE.filter((k) => req.body[k] !== undefined);
+      const placeholders = cols.map(() => '?').join(', ');
+      const values = cols.map((k) => req.body[k]);
+      try {
+        const [result] = await pool.execute<ResultSetHeader>(
+          `INSERT INTO devices (${cols.join(', ')}) VALUES (${placeholders})`,
+          values,
+        );
+        return reply.code(201).send({ id: result.insertId, ...req.body });
+      } catch (err: unknown) {
+        if ((err as { code?: string })?.code === 'ER_DUP_ENTRY') {
+          return reply.code(409).send({ message: 'Serial Number ซ้ำในระบบ' });
+        }
+        throw err;
+      }
+    },
+  );
+
+  app.patch<{ Params: { id: number }; Body: Record<string, string | null> }>(
+    '/:id',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          minProperties: 1,
+          additionalProperties: false,
+          properties: bodyProps,
+        },
+      },
+    },
+    async (req, reply) => {
+      const cols = UPDATABLE.filter((k) => req.body[k] !== undefined);
+      const sets = cols.map((k) => `${k} = ?`).join(', ');
+      const values = [...cols.map((k) => req.body[k]), req.params.id];
+      try {
+        const [result] = await pool.execute<ResultSetHeader>(
+          `UPDATE devices SET ${sets} WHERE id = ?`,
+          values,
+        );
+        if (result.affectedRows === 0) {
+          return reply.code(404).send({ message: 'ไม่พบอุปกรณ์' });
+        }
+        return { id: req.params.id, ...req.body };
+      } catch (err: unknown) {
+        if ((err as { code?: string })?.code === 'ER_DUP_ENTRY') {
+          return reply.code(409).send({ message: 'Serial Number ซ้ำในระบบ' });
+        }
+        throw err;
+      }
+    },
+  );
+};
+
+export default devicesRoutes;

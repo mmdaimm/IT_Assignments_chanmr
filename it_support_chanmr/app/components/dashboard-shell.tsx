@@ -1,0 +1,328 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  DropXLogo,
+  HomeIcon,
+  IconProps,
+  LaptopIcon,
+  LayoutDashboardIcon,
+  Link2Icon,
+  MoonIcon,
+  PanelLeftIcon,
+  SettingsIcon,
+  SunIcon,
+  UsersIcon,
+  XIcon,
+} from "./icons";
+import { SIDEBAR_SECTIONS } from "./dashboard-data";
+
+import { EmployeesView } from "../employees/employees-view"
+import { DevicesView } from "../devices/devices-view";
+import { MatchedView } from "../matched/matched-view"
+
+const ICON_MAP: Record<string, React.FC<IconProps>> = {
+  home: HomeIcon,
+  laptop: LaptopIcon,
+  users: UsersIcon,
+  "link-2": Link2Icon,
+  settings: SettingsIcon,
+};
+
+function renderIcon(key: string, className = "", size = 16) {
+  const Icon = ICON_MAP[key] ?? LayoutDashboardIcon;
+  return <Icon size={size} className={className} />;
+}
+
+const PAGE_HEADINGS: Record<
+  string,
+  { title: string; breadcrumb: string }
+> = {
+  home: {
+    title: "รายการอุปกรณ์ที่จับคู่กับพนักงาน",
+    breadcrumb: "ข้อมูลอุปกรณ์ที่จับคู่กับพนักงาน",
+  },
+  devices: {
+    title: "รายชื่ออุปกรณ์",
+    breadcrumb: "รายชื่ออุปกรณ์",
+  },
+  employees: {
+    title: "รายชื่อพนักงาน",
+    breadcrumb: "รายชื่อพนักงาน",
+  },
+  "device-pairing": {
+    title: "จับคู่อุปกรณ์",
+    breadcrumb: "จับคู่อุปกรณ์",
+  },
+  settings: {
+    title: "Setting",
+    breadcrumb: "Setting",
+  },
+};
+
+export default function DashboardShell() {
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeNav, setActiveNav] = useState("home");
+  const [darkMode, setDarkMode] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+  }, [darkMode]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setUserMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const handleToggleSidebar = () => {
+    if (window.innerWidth < 1024) {
+      setMobileMenuOpen((prev) => !prev);
+    } else {
+      setSidebarOpen((prev) => !prev);
+    }
+  };
+
+  const activeHeading = useMemo(
+    () =>
+      PAGE_HEADINGS[activeNav] ?? {
+        title: "รายการอุปกรณ์ที่จับคู่กับพนักงาน",
+        breadcrumb: "ข้อมูลอุปกรณ์ที่จับคู่กับพนักงาน",
+      },
+    [activeNav]
+  );
+
+  return (
+    <div className="flex min-h-screen w-full bg-background text-foreground">
+      {/* Mobile Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-[1px] lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* barด้านข้าง */}
+      {/* Left Sidebar (DropX Admin Style) */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex w-[252px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-all duration-200 lg:sticky lg:top-0 lg:h-screen ${
+          mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+        } ${
+          sidebarOpen
+            ? "lg:translate-x-0 lg:w-[252px]"
+            : "lg:-translate-x-full lg:w-0 lg:overflow-hidden lg:border-r-0"
+        }`}
+      >
+        {/* Brand Header */}
+        <div className="flex h-[68px] shrink-0 items-center justify-between border-b border-sidebar-border px-4">
+          <div className="flex items-center gap-2.5">
+            <DropXLogo />
+            <div>
+              <p className="text-[15px] font-bold leading-none text-foreground">
+                DropX Admin
+              </p>
+              <p className="mt-1 text-2xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                by DataDropX
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted lg:hidden"
+            aria-label="Close sidebar"
+          >
+            <XIcon size={16} />
+          </button>
+        </div>
+
+        {/* Scrollable Nav */}
+        <div className="scrollbar-thin flex-1 overflow-y-auto">
+          <nav aria-label="Main navigation" className="space-y-6 px-3 py-4">
+            {SIDEBAR_SECTIONS.map((section) => (
+              <div key={section.title}>
+                <p className="mb-1.5 px-3 text-2xs font-semibold uppercase tracking-widest text-muted-foreground">
+                  {section.title}
+                </p>
+                <ul className="space-y-0.5">
+                  {section.items.map((item) => {
+                    const isActive = activeNav === item.id;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveNav(item.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center gap-2.5 rounded-md px-3 py-[7px] text-left text-[13px] font-medium transition-colors ${
+                            isActive
+                              ? "bg-primary/10 text-primary"
+                              : "text-sidebar-foreground hover:bg-muted/70 hover:text-foreground"
+                          }`}
+                        >
+                          {renderIcon(
+                            item.iconKey,
+                            isActive ? "text-primary" : "text-muted-foreground",
+                            16
+                          )}
+                          <span className="flex-1 truncate">{item.label}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </nav>
+        </div>
+      </aside>
+
+      {/* navbar ด้านบน */}
+      {/* Main Content Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-4 border-b border-border/80 bg-card/95 px-4 backdrop-blur lg:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleToggleSidebar}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              aria-label="Toggle sidebar"
+            >
+              <PanelLeftIcon size={17} />
+            </button>
+            <span className="text-[15px] font-semibold tracking-tight text-foreground">
+              Chan M&amp;R Management
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setDarkMode((prev) => !prev)}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-border/80 bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              aria-label="Toggle dark mode"
+            >
+              {darkMode ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+            </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setUserMenuOpen((prev) => !prev)}
+                className="flex items-center gap-2.5 rounded-full border border-border/80 bg-background py-1 pl-1.5 pr-3 transition-colors hover:bg-muted/60"
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/85 text-xs font-semibold text-white">
+                  ธ
+                </span>
+                <span className="text-xs font-medium text-foreground">
+                  ธนายุส
+                </span>
+                <ChevronDownIcon size={14} className="text-muted-foreground" />
+              </button>
+
+              {userMenuOpen && (
+                <div className="absolute right-0 mt-2 w-48 rounded-xl border border-border bg-card p-1.5 shadow-dropdown">
+                  <div className="border-b border-border px-2.5 py-2">
+                    <p className="text-xs font-semibold text-foreground">
+                      ธนายุส
+                    </p>
+                    <p className="text-2xs text-muted-foreground">
+                      IT Administrator
+                    </p>
+                  </div>
+                  {["ข้อมูลส่วนตัว", "ตั้งค่าระบบ", "ออกจากระบบ"].map((label) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="mt-0.5 w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted"
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Scrollable Main Content */}
+        <main className="flex flex-1 flex-col justify-between overflow-y-auto p-4 lg:p-6">
+          <div className="mx-auto w-full max-w-[1440px] space-y-5">
+            {/* Page Title & Breadcrumb */}
+            <section className="space-y-1.5">
+              <h1 className="text-xl font-semibold tracking-tight text-foreground">
+                {activeHeading.title}
+              </h1>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <button
+                  type="button"
+                  onClick={() => setActiveNav("home")}
+                  className="inline-flex items-center gap-1 hover:text-primary"
+                >
+                  <HomeIcon size={12} />
+                  <span>หน้าหลัก</span>
+                </button>
+                <ChevronRightIcon size={12} />
+                <span className="font-medium text-primary">
+                  {activeHeading.breadcrumb}
+                </span>
+              </div>
+            </section>
+
+            {activeNav === "home" && <MatchedView hideAdd />}
+            {activeNav === "devices" && <DevicesView />}
+            {activeNav === "employees" && <EmployeesView />}
+            {activeNav !== "home" && activeNav !== "devices" && activeNav !== "employees" && (
+                <section className="rounded-xl border border-border bg-card p-6 shadow-card">
+                  <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+                    <div>
+                      <h2 className="text-base font-semibold text-foreground">
+                        {activeHeading.title}
+                      </h2>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        หน้าจัดการข้อมูลสำหรับเมนู {activeHeading.title}{" "}
+                        (พร้อมเชื่อมต่อ API / ฐานข้อมูล)
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveNav("home")}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                    >
+                      <HomeIcon size={14} />
+                      <span>กลับหน้าหลัก</span>
+                    </button>
+                  </div>
+                </section>
+              )}
+          </div>
+
+          {/* Footer */}
+          <footer className="mx-auto mt-8 flex w-full max-w-[1440px] flex-col items-center justify-between gap-2 border-t border-border pt-4 text-xs text-muted-foreground sm:flex-row">
+            <p>Copyrights © All Rights Reserved by Chan M&amp;R Management.</p>
+            <p className="text-destructive">
+              ** ควรใช้ Google Chrome ในการเปิดใช้งานเพื่อให้ระบบทำงานได้อย่างเต็มประสิทธิภาพ
+            </p>
+          </footer>
+        </main>
+      </div>
+    </div>
+  );
+}

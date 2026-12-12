@@ -1,0 +1,66 @@
+services:
+  # 1. Frontend - Next.js
+  frontend:
+    build:
+      context: ./it_support_chanmr
+      dockerfile: Dockerfile # แยกไฟล์ Dockerfile สำหรับ dev
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./it_support_chanmr:/app          # ซิงค์โค้ดจากเครื่องเข้าคอนเทนเนอร์
+      - /app/node_modules        # ป้องกันไม่ให้ node_modules ในเครื่องทับของในคอนเทนเนอร์
+      - /app/.next
+    environment:
+      - NODE_ENV=development
+      - NEXT_PUBLIC_API_URL=http://localhost:4000
+      - API_URL=http://api:4000
+      - WATCHPACK_POLLING=true   # ช่วยให้ Hot Reload ทำงานได้เสถียรบน Windows
+    depends_on:
+      - api
+
+  # 2. API (Backend) - Fastify
+  api:
+    build:
+      context: ./it_support_api
+      dockerfile: Dockerfile
+    container_name: it_support_api
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    environment:
+      PORT: 4000
+      CORS_ORIGIN: http://localhost:3000
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: ${MYSQL_USER}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      DB_NAME: ${MYSQL_DATABASE}
+      DB_ALLOW_PUBLIC_KEY: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.4
+    container_name: it_support_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: Asia/Bangkok
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db_data:
