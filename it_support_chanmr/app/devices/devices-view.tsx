@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState,useEffect, type ChangeEvent, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
 import {
     type Device,
-    DeviceType,
+    type DeviceType,
     getDeviceDisplayName,
     getDevices
 } from '@/lib/api';
@@ -26,92 +27,113 @@ import {
   CPU_OPTIONS,
 
 } from '../components/dashboard-data'
+import { 
+  DEVICE_STATUS_DOT,
+  DEVICE_STATUS_LABEL,
+  DEVICE_TYPES
+} from '@/lib/constants';
 
-export const DEVICE_STATUS_DOT: Record<Device['status'], string> = {
-  AVAILABLE: 'bg-emerald-500 ring-emerald-500/20',
-  REPAIR: 'bg-amber-500 ring-amber-500/20',
-  RETIRED: 'bg-rose-500 ring-rose-500/20',
+type DeviceForm = {
+  device_type: DeviceType | '';
+  brand: string;
+  model: string;
+  serial_number: string;
+  teamview_id: string;
+  color: string;
+  cpu: string;
+  ram: string;
+  vga: string;
+  monitor: string;
+  status: Device['status'];
+  notes: string;
 };
 
-export const DEVICE_STATUS_LABEL: Record<Device['status'], string> = {
-  AVAILABLE: 'พร้อมใช้งาน',
-  REPAIR: 'ส่งซ่อม',
-  RETIRED: 'ปลดระวาง',
+const EMPTY_FORM: DeviceForm = {
+  device_type: '', brand: '', model: '', serial_number: '', teamview_id: '',
+  color: '', cpu: '', ram: '', vga: '', monitor: '', status: 'AVAILABLE', notes: '',
 };
 
-const INVENTORY_DEVICE_TYPES:(DeviceType)[] = [
-  "LAPTOP",
-  "DESKTOP",
-  "MONITOR",
-  "PRINTER",
-  "NETWORK",
-  "PHONE"
-];
+// const toForm = (d: Device): DeviceForm => ({
+//   device_type: d.device_type,
+//   brand: d.brand ?? '',
+//   model: d.model ?? '',
+//   serial_number: d.serial_number ?? '',
+//   teamview_id: d.teamview_id ?? '',
+//   color: d.color ?? '',
+//   cpu: d.cpu ?? '',
+//   ram: d.ram ?? '',
+//   vga: d.vga ?? '',
+//   monitor: d.monitor ?? '',
+//   status: d.status,            // ใช้ค่าจริง ไม่แปลง
+//   notes: d.notes ?? '',
+// });
 
-export function DevicesView({ devices }: { devices?: Device[] }) {
-    const [fetcheddevices, setFetchedDevices] = useState<Device[]>([]);
-    const [formMode, setFormMode] = useState<"list" | "add" | "edit">("list");
-    const [editingId, setEditingId] = useState<number | null>(null);
-    const [deviceType, setDeviceType] = useState<string>("");
-    const [brand, setBrand] = useState("");
-    const [modelName, setModelName] = useState("");
-    const [serialNo, setSerialNo] = useState("");
-    const [color, setColor] = useState("");
-    const [cpu, setCpu] = useState("");
-    const [ram, setRam] = useState("");
-    const [vga, setVga] = useState("");
-    const [hdd, setHdd] = useState("");
-    const [monitor, setMonitor] = useState("");
-    const [activeRadio, setActiveRadio] = useState<"AVAILABLE" | "REPAIR" | "RETIRED">(
-        "AVAILABLE"
-    );
-    const [teamViewer, setTeamViewer] = useState("");
-    const [notes, setNotes] = useState("");
-    const [attachments, setAttachments] = useState<DeviceAttachments>({});
-    const [currentPage, setCurrentPage] = useState(1);
-    const [toolbarQuery, setToolbarQuery] = useState("");
-    const [typeFilter, setTypeFilter] = useState("all");
-    const [statusFilter, setStatusFilter] = useState("all");
+const nz = (v: string) => v.trim() || null;
 
-    useEffect(() => {
-      if (devices && devices.length > 0) return;
-      getDevices()
-        .then(setFetchedDevices)
-        .catch((err) => console.error('Failed to fetch devices:', err));
-    }, [devices]);
-
-    const listDevices = fetcheddevices.length > 0 ? fetcheddevices : (devices ?? []);
-    const [applied, setApplied] = useState({
-        query: "",
-        type: "all",
-        status: "all",
+export function DevicesView({ devices }: { devices: Device[] }) {
+  const router = useRouter();
+  const [fetcheddevices, setFetchedDevices] = useState<Device[]>([]);
+  const [formMode, setFormMode] = useState<"list" | "add" | "edit">("list");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [deviceType, setDeviceType] = useState<string>("");
+  const [brand, setBrand] = useState("");
+  const [modelName, setModelName] = useState("");
+  const [serialNo, setSerialNo] = useState("");
+  const [color, setColor] = useState("");
+  const [cpu, setCpu] = useState("");
+  const [ram, setRam] = useState("");
+  const [vga, setVga] = useState("");
+  const [hdd, setHdd] = useState("");
+  const [monitor, setMonitor] = useState("");
+  const [activeRadio, setActiveRadio] = useState<"AVAILABLE" | "REPAIR" | "RETIRED">(
+      "AVAILABLE"
+  );
+  const [teamViewer, setTeamViewer] = useState("");
+  const [notes, setNotes] = useState("");
+  const [attachments, setAttachments] = useState<DeviceAttachments>({});
+  const [currentPage, setCurrentPage] = useState(1);
+  const [toolbarQuery, setToolbarQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  
+  useEffect(() => {
+    if (devices && devices.length > 0) return;
+    getDevices()
+      .then(setFetchedDevices)
+      .catch((err) => console.error('Failed to fetch devices:', err));
+  }, [devices]);
+  const listDevices = fetcheddevices.length > 0 ? fetcheddevices : (devices ?? []);
+  
+  const [applied, setApplied] = useState({
+      query: "",
+      type: "all",
+      status: "all",
+    });
+  const [quickSearch, setQuickSearch] = useState("");
+  const filtered = useMemo(() => {
+      const qQuick = quickSearch.trim().toLowerCase();
+      const qToolbar = applied.query.trim().toLowerCase();
+      
+      return listDevices.filter((item) => {
+        if (applied.type !== "all" && item.device_type !== applied.type)
+          return false;
+        if (applied.status !== "all" && item.status !== applied.status)
+          return false;
+        const text =
+          `${item.serial_number} ${item.model} ${item.brand} ${item.device_type}`.toLowerCase();
+        if (qQuick && !text.includes(qQuick)) return false;
+        if (qToolbar && !text.includes(qToolbar)) return false;
+        return true;
       });
-    const [quickSearch, setQuickSearch] = useState("");
-    const filtered = useMemo(() => {
-        const qQuick = quickSearch.trim().toLowerCase();
-        const qToolbar = applied.query.trim().toLowerCase();
-        
-        return listDevices.filter((item) => {
-          if (applied.type !== "all" && item.device_type !== applied.type)
-            return false;
-          if (applied.status !== "all" && item.status !== applied.status)
-            return false;
-          const text =
-            `${item.serial_number} ${item.model} ${item.brand} ${item.device_type}`.toLowerCase();
-          if (qQuick && !text.includes(qQuick)) return false;
-          if (qToolbar && !text.includes(qToolbar)) return false;
-          return true;
-        });
-    }, [listDevices, applied, quickSearch]);
-        const [pageSize, setPageSize] = useState(10);
-        const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-        const safePage = Math.min(currentPage, totalPages);
-        const paginated = useMemo(
-            () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
-            [filtered, safePage, pageSize]
-        );
-
-      const openAddForm = () => {
+  }, [listDevices, applied, quickSearch]);
+    const [pageSize, setPageSize] = useState(10);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const safePage = Math.min(currentPage, totalPages);
+    const paginated = useMemo(
+        () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
+        [filtered, safePage, pageSize]
+    );
+  const openAddForm = () => {
     setEditingId(null);
     setDeviceType("");
     setBrand("");
@@ -278,7 +300,7 @@ export function DevicesView({ devices }: { devices?: Device[] }) {
                       className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
                     >
                       <option value="">- ประเภท -</option>
-                      {INVENTORY_DEVICE_TYPES.map((t) => (
+                      {DEVICE_TYPES.map((t) => (
                         <option key={t} value={t}>
                           {t}
                         </option>
@@ -564,7 +586,7 @@ export function DevicesView({ devices }: { devices?: Device[] }) {
             filter1={typeFilter}
             onFilter1Change={setTypeFilter}
             filter1DefaultLabel="- ประเภท -"
-            filter1Options={INVENTORY_DEVICE_TYPES.map((t) => ({
+            filter1Options={DEVICE_TYPES.map((t) => ({
               value: t,
               label: t,
             }))}

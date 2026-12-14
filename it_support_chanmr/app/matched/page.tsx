@@ -9,11 +9,8 @@ async function AssignmentsData() {
 
 export default function MatchedPage() {
   return (
-    <main className="p-6">
-      <h1 className="mb-4 text-2xl font-bold">รายการเบิก-จ่ายอุปกรณ์</h1>
-      <Suspense fallback={<p>กำลังโหลด...</p>}>
+      <Suspense fallback={<p className="text-sm text-muted-foreground">กำลังโหลด...</p>}>
         <AssignmentsData />
       </Suspense>
-    </main>
   );
 }

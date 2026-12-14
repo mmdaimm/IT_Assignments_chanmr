@@ -14,16 +14,7 @@ import {
 import {
   EMPLOYEE_DEPARTMENTS
 } from '../components/dashboard-data'
-
-const STATUS_DOT: Record<Employee['status'], string> = {
-  ACTIVE: 'bg-emerald-500 ring-emerald-500/20',
-  INACTIVE: 'bg-rose-500 ring-rose-500/20',
-};
-
-const STATUS_LABEL: Record<Employee['status'], string> = {
-  ACTIVE: 'ทำงานอยู่',
-  INACTIVE: 'ออกแล้ว',
-};
+import { EMPLOYEE_STATUS_DOT, EMPLOYEE_STATUS_LABEL } from '@/lib/constants';
 
 type SelectOption = { value: string; label: string };
 
@@ -308,8 +299,8 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
                 </td>
                 <td className="px-4 py-3 text-center">
                   <span
-                    title={STATUS_LABEL[e.status]}
-                    className={`inline-block h-3.5 w-3.5 rounded-full ring-4 ${STATUS_DOT[e.status]}`}
+                    title={EMPLOYEE_STATUS_LABEL[e.status]}
+                    className={`inline-block h-3.5 w-3.5 rounded-full ring-4 ${EMPLOYEE_STATUS_DOT[e.status]}`}
                   />
                 </td>
                 <td className="px-4 py-3 text-center">{e.device_count} ชิ้น</td>
@@ -364,10 +355,10 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
             <dd className="inline-flex items-center gap-2 font-medium text-foreground">
               <span
                 className={`inline-block h-2.5 w-2.5 rounded-full ring-4 ${
-                  STATUS_DOT[viewing.status]
+                  EMPLOYEE_STATUS_DOT[viewing.status]
                 }`}
               />
-              {STATUS_LABEL[viewing.status]}
+              {EMPLOYEE_STATUS_LABEL[viewing.status]}
             </dd>
           </div>
         </dl>

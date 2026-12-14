@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import React, { useEffect, useState } from "react";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -19,16 +21,20 @@ import {
 } from "./icons";
 import { SIDEBAR_SECTIONS } from "./dashboard-data";
 
-import { EmployeesView } from "../employees/employees-view"
-import { DevicesView } from "../devices/devices-view";
-import { MatchedView } from "../matched/matched-view"
-
 const ICON_MAP: Record<string, React.FC<IconProps>> = {
   home: HomeIcon,
   laptop: LaptopIcon,
   users: UsersIcon,
   "link-2": Link2Icon,
   settings: SettingsIcon,
+};
+
+const NAV_HREF: Record<string, string> = {
+  home: "/",
+  "device-pairing": "/matched",
+  devices: "/devices",
+  employees: "/employees",
+  settings: "/settings",
 };
 
 function renderIcon(key: string, className = "", size = 16) {
@@ -62,10 +68,10 @@ const PAGE_HEADINGS: Record<
   },
 };
 
-export default function DashboardShell() {
+export default function DashboardShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeNav, setActiveNav] = useState("home");
   const [darkMode, setDarkMode] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
@@ -96,14 +102,12 @@ export default function DashboardShell() {
     }
   };
 
-  const activeHeading = useMemo(
-    () =>
-      PAGE_HEADINGS[activeNav] ?? {
-        title: "รายการอุปกรณ์ที่จับคู่กับพนักงาน",
-        breadcrumb: "ข้อมูลอุปกรณ์ที่จับคู่กับพนักงาน",
-      },
-    [activeNav]
-  );
+  const activeNav =
+    Object.entries(NAV_HREF).find(([, href]) =>
+      href === "/" ? pathname === "/" : pathname.startsWith(href),
+    )?.[0] ?? "home";
+
+  const activeHeading = PAGE_HEADINGS[activeNav] ?? PAGE_HEADINGS.home;
 
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
@@ -163,12 +167,10 @@ export default function DashboardShell() {
                     const isActive = activeNav === item.id;
                     return (
                       <li key={item.id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveNav(item.id);
-                            setMobileMenuOpen(false);
-                          }}
+                        <Link
+                          href={NAV_HREF[item.id] ?? "/"}
+                          onClick={() => setMobileMenuOpen(false)}
+                          aria-current={isActive ? "page" : undefined}
                           className={`flex w-full items-center gap-2.5 rounded-md px-3 py-[7px] text-left text-[13px] font-medium transition-colors ${
                             isActive
                               ? "bg-primary/10 text-primary"
@@ -181,7 +183,7 @@ export default function DashboardShell() {
                             16
                           )}
                           <span className="flex-1 truncate">{item.label}</span>
-                        </button>
+                        </Link>
                       </li>
                     );
                   })}
@@ -210,7 +212,6 @@ export default function DashboardShell() {
               Chan M&amp;R Management
             </span>
           </div>
-
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -220,7 +221,6 @@ export default function DashboardShell() {
             >
               {darkMode ? <SunIcon size={16} /> : <MoonIcon size={16} />}
             </button>
-
             <div className="relative">
               <button
                 type="button"
@@ -265,53 +265,7 @@ export default function DashboardShell() {
         {/* Scrollable Main Content */}
         <main className="flex flex-1 flex-col justify-between overflow-y-auto p-4 lg:p-6">
           <div className="mx-auto w-full max-w-[1440px] space-y-5">
-            {/* Page Title & Breadcrumb */}
-            <section className="space-y-1.5">
-              <h1 className="text-xl font-semibold tracking-tight text-foreground">
-                {activeHeading.title}
-              </h1>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                <button
-                  type="button"
-                  onClick={() => setActiveNav("home")}
-                  className="inline-flex items-center gap-1 hover:text-primary"
-                >
-                  <HomeIcon size={12} />
-                  <span>หน้าหลัก</span>
-                </button>
-                <ChevronRightIcon size={12} />
-                <span className="font-medium text-primary">
-                  {activeHeading.breadcrumb}
-                </span>
-              </div>
-            </section>
-
-            {activeNav === "home" && <MatchedView hideAdd />}
-            {activeNav === "devices" && <DevicesView />}
-            {activeNav === "employees" && <EmployeesView />}
-            {activeNav !== "home" && activeNav !== "devices" && activeNav !== "employees" && (
-                <section className="rounded-xl border border-border bg-card p-6 shadow-card">
-                  <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-                    <div>
-                      <h2 className="text-base font-semibold text-foreground">
-                        {activeHeading.title}
-                      </h2>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        หน้าจัดการข้อมูลสำหรับเมนู {activeHeading.title}{" "}
-                        (พร้อมเชื่อมต่อ API / ฐานข้อมูล)
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveNav("home")}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                    >
-                      <HomeIcon size={14} />
-                      <span>กลับหน้าหลัก</span>
-                    </button>
-                  </div>
-                </section>
-              )}
+            {children}
           </div>
 
           {/* Footer */}
