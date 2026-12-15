@@ -100,6 +100,76 @@ body {
   box-shadow: var(--dropdown-shadow);
 }
 
+/* HTML จาก TinyMCE (หมายเหตุอุปกรณ์): Tailwind ล้าง style ของ list/heading ไว้ ต้องใส่คืน */
+.rich-content > * + * {
+  margin-top: 0.5em;
+}
+.rich-content ul {
+  list-style: disc;
+  padding-left: 1.5em;
+}
+.rich-content ol {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+.rich-content h1 {
+  font-size: 1.25em;
+  font-weight: 600;
+}
+.rich-content h2,
+.rich-content h3 {
+  font-size: 1.1em;
+  font-weight: 600;
+}
+.rich-content a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.rich-content table {
+  border-collapse: collapse;
+}
+.rich-content td,
+.rich-content th {
+  border: 1px solid var(--border);
+  padding: 0.25em 0.5em;
+}
+
+/* หน้าต่าง modal / ยืนยัน: พื้นหลังจางเข้า ตัวหน้าต่างเด้งขึ้นเล็กน้อย */
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-overlay-in {
+  animation: overlay-in 160ms ease-out;
+}
+
+.animate-modal-in {
+  animation: modal-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-overlay-in,
+  .animate-modal-in {
+    animation: none;
+  }
+}
+
 .gradient-primary {
   background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
 }

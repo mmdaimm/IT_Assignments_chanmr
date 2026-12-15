@@ -184,6 +184,42 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
       return employee;
     },
   );
+
+  // ลบถาวร: เฉพาะพนักงานที่ออกแล้ว (INACTIVE) และไม่เคยมีประวัติการเบิกอุปกรณ์
+  // (เก็บประวัติเบิก-คืนไว้เสมอ ไม่ลบตามไปด้วย)
+  app.delete<{ Params: { id: number } }>(
+    '/:id',
+    { schema: { params: idParams } },
+    async (req, reply) => {
+      const employee = await findEmployee(req.params.id);
+      if (!employee) return reply.code(404).send({ message: 'ไม่พบพนักงาน' });
+      if (employee.status !== 'INACTIVE') {
+        return reply
+          .code(409)
+          .send({ message: 'ต้องเปลี่ยนสถานะพนักงานเป็นออกแล้วก่อน จึงจะลบออกจากระบบได้' });
+      }
+
+      const historyMsg = (n: number) =>
+        `พนักงานคนนี้มีประวัติการเบิกอุปกรณ์ ${n} รายการ ไม่สามารถลบได้ (เก็บไว้เป็นประวัติ)`;
+      const [history] = await pool.query<RowDataPacket[]>(
+        'SELECT COUNT(*) AS n FROM device_assignments WHERE employee_id = ?',
+        [req.params.id],
+      );
+      const n = Number(history[0].n);
+      if (n > 0) return reply.code(409).send({ message: historyMsg(n) });
+
+      try {
+        await pool.execute('DELETE FROM employees WHERE id = ?', [req.params.id]);
+      } catch (err) {
+        // มีการเบิกให้พนักงานคนนี้ระหว่างที่ตรวจกับลบ: foreign key กันไว้ให้
+        if ((err as { code?: string })?.code === 'ER_ROW_IS_REFERENCED_2') {
+          return reply.code(409).send({ message: historyMsg(1) });
+        }
+        throw err;
+      }
+      return reply.code(204).send();
+    },
+  );
 };
 
 export default employeesRoutes;

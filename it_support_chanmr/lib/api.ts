@@ -154,6 +154,9 @@ export const createDevice = (input: DeviceInput) =>
   send<Device>("POST", "/devices", input);
 export const updateDevice = (id: number, input: DeviceInput) =>
   send<Device>("PATCH", `/devices/${id}`, input);
+// ลบถาวร: API ยอมเฉพาะอุปกรณ์ที่ปลดระวางแล้วและไม่มีประวัติการเบิก
+export const deleteDevice = (id: number) =>
+  send<void>("DELETE", `/devices/${id}`);
 
 export type EmployeeInput = Partial<Omit<Employee, "id" | "device_count">>;
 
@@ -170,6 +173,25 @@ export const createEmployee = (input: EmployeeInput) =>
   send<Omit<Employee, "device_count">>("POST", "/employees", input);
 export const updateEmployee = (id: number, input: EmployeeInput) =>
   send<Omit<Employee, "device_count">>("PATCH", `/employees/${id}`, input);
+// อุปกรณ์ที่พนักงานถืออยู่ตอนนี้ (จาก GET /employees/:id)
+export type HeldDevice = {
+  assignment_id: number;
+  assigned_at: string;
+  device_id: number;
+  device_name: string;
+  device_type: DeviceType;
+  brand: string | null;
+  model: string | null;
+  serial_number: string | null;
+  teamview_id: string | null;
+};
+export const getEmployee = (id: number) =>
+  request<Omit<Employee, "device_count"> & { devices: HeldDevice[] }>(
+    `/employees/${id}`,
+  );
+// ลบถาวร: API ยอมเฉพาะพนักงานที่ออกแล้วและไม่มีประวัติการเบิก
+export const deleteEmployee = (id: number) =>
+  send<void>("DELETE", `/employees/${id}`);
 
 export const createAssignment = (input: AssignmentInput) =>
   send<DeviceAssignmentRow>("POST", "/assignments", input);

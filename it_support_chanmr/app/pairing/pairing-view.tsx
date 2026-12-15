@@ -10,8 +10,15 @@ import {
   type DeviceAssignmentRow,
   type Employee,
 } from "@/lib/api";
-import { PlusIcon, SearchIcon, Trash2Icon, XIcon } from "../components/icons";
-import { ModalShell } from "../components/management-views";
+import {
+  ArrowRightIcon,
+  Link2Icon,
+  PlusIcon,
+  SearchIcon,
+  Trash2Icon,
+  XIcon,
+} from "../components/icons";
+import { ConfirmDialog } from "../components/confirm-dialog";
 
 type PairingDraftItem = {
   employee: Employee;
@@ -51,7 +58,16 @@ export function PairingView({
   );
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  // ผลการบันทึกจับคู่: แสดงในหน้าต่างแจ้งผล (สำเร็จทั้งหมด / บางรายการล้มเหลว)
+  const [result, setResult] = useState<{
+    successCount: number;
+    errors: string[];
+  } | null>(null);
+  // หน้าต่างแจ้งเตือนทั่วไป (แทน alert ของ browser)
+  const [notice, setNotice] = useState<{
+    title: string;
+    description: string;
+  } | null>(null);
   const [latestEmployees, setLatestEmployees] = useState<Employee[]>(employees);
   const [latestDevices, setLatestDevices] = useState<Device[]>(devices);
 
@@ -116,7 +132,10 @@ export function PairingView({
   // กดปุ่ม "เพิ่ม" เพื่อนำข้อมูลลงตารางด้านล่าง
   const handleAddToQueue = () => {
     if (!selectedEmpId || !selectedDevId) {
-      alert("กรุณาเลือกรายชื่อพนักงานและอุปกรณ์ให้ครบก่อนกดเพิ่ม");
+      setNotice({
+        title: "ข้อมูลยังไม่ครบ",
+        description: "กรุณาเลือกรายชื่อพนักงานและอุปกรณ์ให้ครบก่อนกดเพิ่ม",
+      });
       return;
     }
 
@@ -126,7 +145,10 @@ export function PairingView({
 
     // ป้องกันเพิ่มอุปกรณ์ชิ้นเดิมซ้ำในตารางเดียวกัน
     if (queue.some((item) => item.device.id === dev.id)) {
-      alert("อุปกรณ์ชิ้นนี้ถูกเพิ่มอยู่ในรายการด้านล่างแล้ว");
+      setNotice({
+        title: "อุปกรณ์นี้อยู่ในรายการแล้ว",
+        description: `${dev.device_name} ถูกเพิ่มอยู่ในรายการด้านล่างแล้ว`,
+      });
       return;
     }
 
@@ -163,6 +185,7 @@ export function PairingView({
 
     let successCount = 0;
     const errors: string[] = [];
+    const failed: PairingDraftItem[] = [];
 
     for (const item of queue) {
       try {
@@ -175,11 +198,14 @@ export function PairingView({
         });
         successCount++;
       } catch (err) {
+        failed.push(item);
         errors.push(
           `${item.device.device_name}: ${err instanceof Error ? err.message : "บันทึกไม่สำเร็จ"}`,
         );
       }
     }
+    // เหลือเฉพาะรายการที่ไม่สำเร็จในตาราง กดบันทึกซ้ำจะได้ไม่ชนรายการที่บันทึกไปแล้ว
+    setQueue(failed);
 
     // อัปเดตประวัติการจับคู่ล่าสุดจาก DB
     const refreshed = await getAssignments().catch(() => latestAssignments);
@@ -187,17 +213,12 @@ export function PairingView({
     setSubmitting(false);
     setConfirmOpen(false);
 
-    if (errors.length > 0) {
-      alert(
-        `บันทึกสำเร็จ ${successCount} รายการ แต่มีข้อผิดพลาด:\n${errors.join("\n")}`,
-      );
-    } else {
-      setQueue([]);
+    if (errors.length === 0) {
       setSelectedEmpId(null);
       setEmpSearch("");
       setNote("");
-      setSuccessMsg(`บันทึกการจับคู่อุปกรณ์สำเร็จทั้งหมด ${successCount} รายการ`);
     }
+    setResult({ successCount, errors });
   };
 
   return (
@@ -569,84 +590,110 @@ export function PairingView({
 
       {/* Modal ยืนยันการจับคู่อุปกรณ์ */}
       {confirmOpen && (
-        <ModalShell
-          title="ยืนยันการจับคู่อุปกรณ์"
-          onClose={() => !submitting && setConfirmOpen(false)}
+        <ConfirmDialog
+          tone="success"
+          icon={Link2Icon}
+          title="ยืนยันการจับคู่อุปกรณ์?"
+          description={`บันทึกการเบิกอุปกรณ์ ${queue.length} รายการลงฐานข้อมูล`}
+          subject={
+            <ul className="-my-1 max-h-44 divide-y divide-border overflow-y-auto">
+              {queue.map((item) => (
+                <li
+                  key={item.device.id}
+                  className="flex items-center gap-2 py-2 text-xs"
+                >
+                  <span className="min-w-0 flex-1 truncate font-semibold text-foreground">
+                    {item.device.device_name}
+                  </span>
+                  <ArrowRightIcon
+                    size={14}
+                    className="shrink-0 text-muted-foreground"
+                  />
+                  <span className="min-w-0 flex-1 truncate text-right text-muted-foreground">
+                    {item.employee.first_name} {item.employee.last_name}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          }
+          busy={submitting}
+          busyLabel="กำลังบันทึก..."
+          confirmLabel={`บันทึก ${queue.length} รายการ`}
+          onConfirm={handleConfirmPairing}
+          onClose={() => setConfirmOpen(false)}
         >
-          <div className="space-y-4 text-xs">
-            <p className="text-foreground">
-              ยืนยันการบันทึกจับคู่อุปกรณ์จำนวน{" "}
-              <span className="font-semibold text-primary">
-                {queue.length} รายการ
-              </span>{" "}
-              ลงฐานข้อมูลใช่หรือไม่?
-            </p>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  วันที่เบิกอุปกรณ์
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={assignedAt}
-                  onChange={(e) => setAssignedAt(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  หมายเหตุ (ใช้ร่วมกันทุกรายการ)
-                </label>
-                <input
-                  type="text"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="เช่น เบิกใช้งานประจำตำแหน่ง"
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => setConfirmOpen(false)}
-                className="h-9 rounded-lg border border-border px-3.5 font-medium text-foreground hover:bg-muted disabled:opacity-50"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleConfirmPairing}
-                className="h-9 rounded-lg bg-emerald-600 px-4 font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-              >
-                {submitting ? "กำลังบันทึก..." : "ตกลง"}
-              </button>
-            </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-foreground">
+                วันที่เบิกอุปกรณ์
+              </span>
+              <input
+                type="date"
+                required
+                value={assignedAt}
+                onChange={(e) => setAssignedAt(e.target.value)}
+                className="h-10 w-full rounded-xl border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-foreground">
+                หมายเหตุ (ใช้ร่วมกันทุกรายการ)
+              </span>
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="เช่น เบิกใช้งานประจำตำแหน่ง"
+                className="h-10 w-full rounded-xl border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
+              />
+            </label>
           </div>
-        </ModalShell>
+        </ConfirmDialog>
       )}
 
-      {/* Modal แจ้งเตือนเมื่อบันทึกสำเร็จ */}
-      {successMsg && (
-        <ModalShell title="แจ้งเตือน" onClose={() => setSuccessMsg(null)}>
-          <div className="space-y-4 text-xs">
-            <p className="font-medium text-emerald-700">{successMsg}</p>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setSuccessMsg(null)}
-                className="h-9 rounded-lg bg-primary px-4 font-medium text-primary-foreground hover:opacity-90"
-              >
-                ตกลง
-              </button>
-            </div>
-          </div>
-        </ModalShell>
+      {notice && (
+        <ConfirmDialog
+          tone="warning"
+          title={notice.title}
+          description={notice.description}
+          cancelLabel={null}
+          confirmLabel="ตกลง"
+          onConfirm={() => setNotice(null)}
+          onClose={() => setNotice(null)}
+        />
+      )}
+
+      {/* หน้าต่างแจ้งผลหลังบันทึก */}
+      {result && (
+        <ConfirmDialog
+          tone={result.errors.length === 0 ? "success" : "warning"}
+          title={
+            result.errors.length === 0
+              ? "บันทึกการจับคู่สำเร็จ"
+              : "บันทึกได้บางรายการ"
+          }
+          description={
+            result.errors.length === 0
+              ? `บันทึกการเบิกอุปกรณ์ทั้งหมด ${result.successCount} รายการเรียบร้อยแล้ว`
+              : `สำเร็จ ${result.successCount} รายการ ไม่สำเร็จ ${result.errors.length} รายการ รายการที่ไม่สำเร็จยังอยู่ในตาราง`
+          }
+          subject={
+            result.errors.length > 0 && (
+              <ul className="max-h-44 space-y-1.5 overflow-y-auto text-xs text-rose-700 dark:text-rose-300">
+                {result.errors.map((msg) => (
+                  <li key={msg} className="flex gap-2">
+                    <XIcon size={14} className="mt-px shrink-0" />
+                    <span>{msg}</span>
+                  </li>
+                ))}
+              </ul>
+            )
+          }
+          cancelLabel={null}
+          confirmLabel="ตกลง"
+          onConfirm={() => setResult(null)}
+          onClose={() => setResult(null)}
+        />
       )}
     </div>
   );

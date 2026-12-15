@@ -142,6 +142,45 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       }
     },
   );
+
+  // ลบถาวร: เฉพาะอุปกรณ์ที่ปลดระวางแล้ว และไม่เคยมีประวัติการเบิก
+  // (เก็บประวัติเบิก-คืนไว้เสมอ ไม่ลบตามไปด้วย)
+  app.delete<{ Params: { id: number } }>(
+    '/:id',
+    { schema: { params: idParams } },
+    async (req, reply) => {
+      const [devices] = await pool.query<RowDataPacket[]>(
+        'SELECT status FROM devices WHERE id = ?',
+        [req.params.id],
+      );
+      if (devices.length === 0) return reply.code(404).send({ message: 'ไม่พบอุปกรณ์' });
+      if (devices[0].status !== 'RETIRED') {
+        return reply
+          .code(409)
+          .send({ message: 'ต้องปลดระวางอุปกรณ์ก่อน จึงจะลบออกจากระบบได้' });
+      }
+
+      const historyMsg = (n: number) =>
+        `อุปกรณ์นี้มีประวัติการเบิก ${n} รายการ ไม่สามารถลบได้ (เก็บไว้เป็นประวัติ)`;
+      const [history] = await pool.query<RowDataPacket[]>(
+        'SELECT COUNT(*) AS n FROM device_assignments WHERE device_id = ?',
+        [req.params.id],
+      );
+      const n = Number(history[0].n);
+      if (n > 0) return reply.code(409).send({ message: historyMsg(n) });
+
+      try {
+        await pool.execute('DELETE FROM devices WHERE id = ?', [req.params.id]);
+      } catch (err) {
+        // มีคนเบิกอุปกรณ์นี้ระหว่างที่ตรวจกับลบ: foreign key กันไว้ให้
+        if ((err as { code?: string })?.code === 'ER_ROW_IS_REFERENCED_2') {
+          return reply.code(409).send({ message: historyMsg(1) });
+        }
+        throw err;
+      }
+      return reply.code(204).send();
+    },
+  );
 };
 
 export default devicesRoutes;

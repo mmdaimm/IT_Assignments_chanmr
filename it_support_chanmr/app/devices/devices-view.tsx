@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { useMemo, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   type Device,
@@ -9,13 +9,35 @@ import {
   getDeviceDisplayName,
   getDevices,
   createDevice,
+  deleteDevice,
   updateDevice,
 } from "@/lib/api";
-import { ChevronRightIcon } from "../components/icons";
+import {
+  ArchiveIcon,
+  BriefcaseIcon,
+  CalendarIcon,
+  ChevronRightIcon,
+  CpuIcon,
+  HashIcon,
+  LaptopIcon,
+  LayersIcon,
+  Link2Icon,
+  MonitorIcon,
+  PackageIcon,
+  PencilIcon,
+  ShapesIcon,
+  ShieldCheckIcon,
+} from "../components/icons";
+import { DetailDialog, RichContent } from "../components/detail-dialog";
+import { RichTextEditor } from "../components/rich-text-editor";
+import {
+  ConfirmDialog,
+  DialogSubject,
+  StatusTransition,
+} from "../components/confirm-dialog";
 import {
   TableCardShell,
   FilterToolbarCard,
-  ModalShell,
   RowActions,
   ATTACHMENT_SLOTS,
   AttachmentUploadSlot,
@@ -66,6 +88,9 @@ export function DevicesView({
   const [formError, setFormError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Device | null>(null);
   const [deleting, setDeleting] = useState<Device | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [reloadFailed, setReloadFailed] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<DeviceAttachments>({});
   const [currentPage, setCurrentPage] = useState(1);
   const [toolbarQuery, setToolbarQuery] = useState("");
@@ -172,37 +197,66 @@ export function DevicesView({
       status: form.status,
       notes: nz(form.notes),
     };
+    const editing = formMode === "edit" && editingId !== null;
     try {
-      const editing = formMode === "edit" && editingId !== null;
       if (editing) {
         await updateDevice(editingId, payload);
       } else {
         await createDevice(payload);
       }
-      // ใช้ข้อมูลล่าสุดจาก DB เป็นแหล่งเดียว ไม่ประกอบแถวเองในหน้า
-      // (เคยทำให้แถวที่เพิ่งเพิ่มโผล่ซ้ำ หรือค่าเก่าทับค่าใหม่)
-      setFetchedDevices(await getDevices());
-      if (!editing) setCurrentPage(1);
-      setFormMode("list");
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้",
       );
-    } finally {
       setSaving(false);
+      return;
+    }
+    // บันทึกสำเร็จแล้ว ออกจากฟอร์มทันที ป้องกันผู้ใช้กดบันทึกซ้ำจนได้อุปกรณ์ซ้ำ
+    setSaving(false);
+    setFormMode("list");
+    if (!editing) setCurrentPage(1);
+    await reloadDevices();
+  };
+
+  // ใช้ข้อมูลล่าสุดจาก DB เป็นแหล่งเดียว ไม่ประกอบแถวเองในหน้า
+  // ถ้าโหลดไม่ได้ ไม่ถือว่าการบันทึกล้มเหลว เพราะข้อมูลลง DB ไปแล้ว
+  const reloadDevices = async () => {
+    try {
+      setFetchedDevices(await getDevices());
+    } catch {
+      setReloadFailed(true);
     }
   };
+
+  // อุปกรณ์ที่ยังไม่ปลดระวาง: กดลบ = ปลดระวาง
+  // อุปกรณ์ที่ปลดระวางแล้ว: กดลบ = ลบออกจาก DB (API ไม่ให้ลบถ้ามีประวัติการเบิก)
+  const isHardDelete = deleting?.status === "RETIRED";
   const handleDelete = async () => {
     if (!deleting) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
     try {
-      await updateDevice(deleting.id, { status: "RETIRED" });
-      setFetchedDevices(await getDevices());
-      setDeleting(null);
+      if (isHardDelete) {
+        await deleteDevice(deleting.id);
+      } else {
+        await updateDevice(deleting.id, { status: "RETIRED" });
+      }
     } catch (err) {
-      alert(
-        err instanceof Error ? err.message : "เปลี่ยนสถานะอุปกรณ์ไม่สำเร็จ",
-      );
+      setDeleteError(err instanceof Error ? err.message : "ดำเนินการไม่สำเร็จ");
+      setDeleteBusy(false);
+      return;
     }
+    setDeleteBusy(false);
+    setDeleting(null);
+    await reloadDevices();
+  };
+
+  const openDelete = (d: Device) => {
+    setDeleteError(null);
+    setDeleting(d);
+  };
+  const closeDelete = () => {
+    if (!deleteBusy) setDeleting(null);
   };
   if (formMode !== "list") {
     return (
@@ -231,9 +285,11 @@ export function DevicesView({
               {/* ชื่ออุปกรณ์ */}
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  ชื่ออุปกรณ์ <span className="text-rose-500">*</span>
+                  ชื่ออุปกรณ์
                 </label>
                 <input
+                  readOnly
+                  required
                   type="text"
                   {...field('device_name')}
                   placeholder={
@@ -253,7 +309,7 @@ export function DevicesView({
               {/* ประเภท */}
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  ประเภท <span className="text-rose-500">*</span>
+                  ประเภท
                 </label>
                 <select
                   required
@@ -272,7 +328,7 @@ export function DevicesView({
               {/* ยี่ห้อ */}
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  ยี่ห้อ <span className="text-rose-500">*</span>
+                  ยี่ห้อ
                 </label>
                 <input
                   type="text"
@@ -299,7 +355,6 @@ export function DevicesView({
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-foreground">
                   Serial Number / Service Tag ของอุปกรณ์{" "}
-                  <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -329,7 +384,7 @@ export function DevicesView({
                   {/* CPU */}
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      CPU <span className="text-rose-500">*</span>
+                      CPU
                     </label>
                     <select
                       {...field("cpu")}
@@ -365,7 +420,7 @@ export function DevicesView({
                   {/* VGA */}
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      VGA <span className="text-rose-500">*</span>
+                      VGA
                     </label>
                     <select
                       {...field("vga")}
@@ -416,7 +471,7 @@ export function DevicesView({
             {/* Monitor */}
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                Monitor <span className="text-rose-500">*</span>
+                Monitor
               </label>
               <select
                 {...field("monitor")}
@@ -433,7 +488,7 @@ export function DevicesView({
             {/* สถานะ */}
             <div className="flex flex-wrap items-center gap-6 pt-1">
               <span className="text-xs font-semibold text-foreground">
-                สถานะ <span className="text-rose-500">*</span>
+                สถานะ
               </span>
               {(["AVAILABLE", "REPAIR", "RETIRED"] as const).map((s) => (
                 <label
@@ -457,26 +512,11 @@ export function DevicesView({
               <label className="block text-xs font-semibold text-foreground">
                 รายละเอียดเพิ่มเติม
               </label>
-              <div className="overflow-hidden rounded-lg border border-border bg-background">
-                <div className="flex flex-wrap items-center gap-3 border-b border-border bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
-                  <span>ไฟล์</span>
-                  <span>แก้ไข</span>
-                  <span>มุมมอง</span>
-                  <span>แทรก</span>
-                  <span>รูปแบบ</span>
-                  <span>เครื่องมือ</span>
-                  <span>ตาราง</span>
-                  <span className="ml-auto font-semibold text-foreground">
-                    B &nbsp; I
-                  </span>
-                </div>
-                <textarea
-                  rows={6}
-                  {...field("notes")}
-                  placeholder="กรอกรายละเอียดเพิ่มเติมเกี่ยวกับอุปกรณ์..."
-                  className="w-full resize-y bg-transparent p-3.5 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
-                />
-              </div>
+              {/* เก็บลง notes เป็น HTML ถ้าจะแสดงที่อื่นต้อง sanitize ก่อน render */}
+              <RichTextEditor
+                value={form.notes}
+                onChange={(html) => setForm((f) => ({ ...f, notes: html }))}
+              />
             </div>
 
             {/* รูปภาพประกอบ 5 ช่อง */}
@@ -633,7 +673,7 @@ export function DevicesView({
                         label={displayName}
                         onView={() => setViewing(item)}
                         onEdit={() => openEditForm(item)}
-                        onDelete={() => setDeleting(item)}
+                        onDelete={() => openDelete(item)}
                       />
                     </td>
                   </tr>
@@ -644,98 +684,193 @@ export function DevicesView({
         </table>
       </TableCardShell>
       {viewing && (
-        <ModalShell title="รายละเอียดอุปกรณ์" onClose={() => setViewing(null)}>
-          <dl className="space-y-2.5 text-xs">
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">ชื่ออุปกรณ์:</dt>
-              <dd className="font-semibold text-foreground">
-                {viewing.device_name}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">Serial Number:</dt>
-              <dd className="font-semibold text-foreground">
-                {viewing.serial_number}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">ยี่ห้อ / รุ่น:</dt>
-              <dd className="text-foreground">
-                {viewing.brand} {viewing.model}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">ประเภท:</dt>
-              <dd className="text-foreground">{viewing.device_type}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">สเปค (CPU / RAM / HDD):</dt>
-              <dd className="text-right text-foreground">
-                {viewing.cpu || "-"} / {viewing.ram || "-"} /{" "}
-                {viewing.hdd || "-"}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">VGA / Monitor:</dt>
-              <dd className="text-right text-foreground">
-                {viewing.vga || "-"} / {viewing.monitor || "-"}
-              </dd>
-            </div>
-            {viewing.teamview_id && (
-              <div className="flex justify-between gap-4">
-                <dt className="text-muted-foreground">TeamViewer:</dt>
-                <dd className="text-foreground">{viewing.teamview_id}</dd>
-              </div>
-            )}
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">สถานะ:</dt>
-              <dd className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                <span
-                  className={`inline-block h-2.5 w-2.5 rounded-full ${
-                    DEVICE_STATUS_DOT[viewing.status]
-                  }`}
-                />
-                {DEVICE_STATUS_LABEL[viewing.status]}
-              </dd>
-            </div>
-          </dl>
-        </ModalShell>
+        <DetailDialog
+          accent="cyan"
+          avatar={
+            hasSpecs(settings, viewing.device_type) ? (
+              <LaptopIcon size={28} />
+            ) : (
+              <MonitorIcon size={28} />
+            )
+          }
+          title={viewing.device_name}
+          subtitle={[
+            viewing.device_type,
+            [viewing.brand, viewing.model].filter(Boolean).join(" "),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          status={{
+            label: DEVICE_STATUS_LABEL[viewing.status],
+            dot: DEVICE_STATUS_DOT[viewing.status],
+          }}
+          sections={[
+            {
+              title: "ข้อมูลอุปกรณ์",
+              fields: [
+                { label: "ประเภท", value: viewing.device_type, icon: LaptopIcon },
+                {
+                  label: "ยี่ห้อ / รุ่น",
+                  value: [viewing.brand, viewing.model].filter(Boolean).join(" "),
+                  icon: BriefcaseIcon,
+                },
+                {
+                  label: "Serial Number / Service Tag",
+                  value: viewing.serial_number && (
+                    <span className="font-mono">{viewing.serial_number}</span>
+                  ),
+                  icon: HashIcon,
+                },
+                { label: "สี", value: viewing.color, icon: ShapesIcon },
+                ...(viewing.teamview_id
+                  ? [
+                      {
+                        label: "TeamViewer ID",
+                        value: (
+                          <span className="font-mono">{viewing.teamview_id}</span>
+                        ),
+                        icon: Link2Icon,
+                      },
+                    ]
+                  : []),
+              ],
+            },
+            // แสดงสเปคเมื่อเป็นประเภทที่ "มีสเปคคอม" หรือมีค่าสเปคบันทึกไว้
+            ...(hasSpecs(settings, viewing.device_type) ||
+            viewing.cpu ||
+            viewing.ram ||
+            viewing.hdd ||
+            viewing.vga
+              ? [
+                  {
+                    title: "สเปคเครื่อง",
+                    fields: [
+                      { label: "CPU", value: viewing.cpu, icon: CpuIcon },
+                      { label: "RAM", value: viewing.ram, icon: LayersIcon },
+                      { label: "Harddisk", value: viewing.hdd, icon: PackageIcon },
+                      { label: "VGA", value: viewing.vga, icon: MonitorIcon },
+                      { label: "Monitor", value: viewing.monitor, icon: MonitorIcon, wide: true },
+                    ],
+                  },
+                ]
+              : [
+                  {
+                    title: "หน้าจอ",
+                    fields: [
+                      { label: "Monitor", value: viewing.monitor, icon: MonitorIcon, wide: true },
+                    ],
+                  },
+                ]),
+            ...(viewing.purchase_date || viewing.warranty_expiry
+              ? [
+                  {
+                    title: "การซื้อและประกัน",
+                    fields: [
+                      { label: "วันที่ซื้อ", value: viewing.purchase_date, icon: CalendarIcon },
+                      {
+                        label: "หมดประกัน",
+                        icon: ShieldCheckIcon,
+                        value: viewing.warranty_expiry && (
+                          <span className="inline-flex items-center gap-2">
+                            {viewing.warranty_expiry}
+                            {viewing.warranty_expiry <
+                              new Date().toLocaleDateString("en-CA") && (
+                              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-2xs font-medium text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+                                หมดประกันแล้ว
+                              </span>
+                            )}
+                          </span>
+                        ),
+                      },
+                    ],
+                  },
+                ]
+              : []),
+            ...(viewing.notes
+              ? [
+                  {
+                    title: "รายละเอียดเพิ่มเติม",
+                    content: <RichContent html={viewing.notes} />,
+                  },
+                ]
+              : []),
+          ]}
+          footer={
+            <button
+              type="button"
+              onClick={() => {
+                const d = viewing;
+                setViewing(null);
+                openEditForm(d);
+              }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-amber-500 px-5 text-[13px] font-medium text-white transition-colors hover:bg-amber-600"
+            >
+              <PencilIcon size={14} />
+              แก้ไขข้อมูล
+            </button>
+          }
+          onClose={() => setViewing(null)}
+        />
       )}
       {deleting && (
-        <ModalShell
-          title="ยืนยันการปลดระวางอุปกรณ์"
-          onClose={() => setDeleting(null)}
-        >
-          <div className="space-y-4 text-xs">
-            <p className="text-foreground">
-              ต้องการเปลี่ยนสถานะอุปกรณ์{" "}
-              <span className="font-semibold">
-                {deleting.device_name}
-              </span>{" "}
-              เป็น{" "}
-              <span className="font-semibold text-rose-600">
-                ปลดระวาง (RETIRED)
-              </span>{" "}
-              ใช่หรือไม่?
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleting(null)}
-                className="h-9 rounded-lg border border-border px-3.5 font-medium text-foreground hover:bg-muted"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                className="h-9 rounded-lg bg-rose-600 px-4 font-medium text-white hover:bg-rose-700"
-              >
-                ยืนยันปลดระวาง
-              </button>
-            </div>
-          </div>
-        </ModalShell>
+        <ConfirmDialog
+          tone={isHardDelete ? "danger" : "warning"}
+          icon={isHardDelete ? undefined : ArchiveIcon}
+          title={isHardDelete ? "ลบอุปกรณ์ออกจากระบบถาวร?" : "ปลดระวางอุปกรณ์นี้?"}
+          description={
+            isHardDelete
+              ? "ลบแล้วกู้คืนไม่ได้ ลบได้เฉพาะอุปกรณ์ที่ไม่เคยมีประวัติการเบิก"
+              : "อุปกรณ์จะไม่สามารถเบิกใช้งานได้อีก จนกว่าจะเปลี่ยนสถานะกลับ"
+          }
+          subject={
+            <>
+              <DialogSubject
+                badge={deleting.device_type.slice(0, 2)}
+                title={deleting.device_name}
+                subtitle={[
+                  deleting.device_type,
+                  [deleting.brand, deleting.model].filter(Boolean).join(" "),
+                  deleting.serial_number,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              />
+              {!isHardDelete && (
+                <StatusTransition
+                  from={{
+                    label: DEVICE_STATUS_LABEL[deleting.status],
+                    dot: DEVICE_STATUS_DOT[deleting.status],
+                  }}
+                  to={{
+                    label: DEVICE_STATUS_LABEL.RETIRED,
+                    dot: DEVICE_STATUS_DOT.RETIRED,
+                  }}
+                />
+              )}
+            </>
+          }
+          note={
+            isHardDelete
+              ? undefined
+              : "หากมีพนักงานถืออุปกรณ์นี้อยู่ ระบบจะบันทึกคืนให้อัตโนมัติ"
+          }
+          error={deleteError}
+          busy={deleteBusy}
+          confirmLabel={isHardDelete ? "ลบถาวร" : "ปลดระวาง"}
+          onConfirm={handleDelete}
+          onClose={closeDelete}
+        />
+      )}
+      {reloadFailed && (
+        <ConfirmDialog
+          tone="warning"
+          title="บันทึกสำเร็จ แต่โหลดรายการไม่ได้"
+          description="ข้อมูลถูกบันทึกแล้ว แต่ดึงรายการล่าสุดจากเซิร์ฟเวอร์ไม่สำเร็จ กรุณารีเฟรชหน้าเพื่อดูข้อมูลล่าสุด"
+          cancelLabel="ปิด"
+          confirmLabel="รีเฟรชหน้า"
+          onConfirm={() => window.location.reload()}
+          onClose={() => setReloadFailed(false)}
+        />
       )}
     </>
   );

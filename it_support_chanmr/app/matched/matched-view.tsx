@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { useMemo, useState, type ChangeEvent } from "react";
 import {
   type DeviceAssignmentRow,
   Device,
@@ -11,9 +11,21 @@ import {
 import {
   TableCardShell,
   FilterToolbarCard,
-  ModalShell,
   RowActions,
 } from "../components/management-views";
+import { ConfirmDialog, DialogSubject } from "../components/confirm-dialog";
+import {
+  BriefcaseIcon,
+  CalendarIcon,
+  FileTextIcon,
+  HashIcon,
+  LaptopIcon,
+  LayersIcon,
+  Link2Icon,
+  Undo2Icon,
+  UserIcon,
+} from "../components/icons";
+import { DetailDialog } from "../components/detail-dialog";
 import {
   DEVICE_ASSIGNMENT_ROW_EMPTY_FORM,
   DeviceAssignmentRowForm,
@@ -69,6 +81,8 @@ export function MatchedView({
   );
   const [returning, setReturning] = useState<DeviceAssignmentRow | null>(null);
   const [returnDate, setReturnDate] = useState("");
+  const [returnBusy, setReturnBusy] = useState(false);
+  const [returnError, setReturnError] = useState<string | null>(null);
   const field = (name: keyof DeviceAssignmentRowForm) => ({
     value: form[name] === "" ? "" : String(form[name]),
     onChange: (
@@ -136,17 +150,19 @@ export function MatchedView({
     [filtered, safePage, pageSize],
   );
   const [viewing, setViewing] = useState<DeviceAssignmentRow | null>(null);
-  const handleReturn = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleReturn = async () => {
     if (!returning || !returnDate) return;
+    setReturnBusy(true);
+    setReturnError(null);
 
     let saved: DeviceAssignmentRow;
     try {
       saved = await updateAssignment(returning.id, { returned_at: returnDate });
     } catch (err) {
-      alert(
+      setReturnError(
         err instanceof Error ? err.message : "บันทึกการคืนอุปกรณ์ไม่สำเร็จ",
       );
+      setReturnBusy(false);
       return;
     }
 
@@ -156,6 +172,7 @@ export function MatchedView({
         row.id === saved.id ? saved : row,
       ),
     );
+    setReturnBusy(false);
     setReturning(null);
   };
 
@@ -270,6 +287,7 @@ export function MatchedView({
                         onView={() => setViewing(item)}
                         onDelete={() => {
                           setReturnDate(new Date().toLocaleDateString("en-CA"));
+                          setReturnError(null);
                           setReturning(item);
                         }}
                       />
@@ -282,100 +300,113 @@ export function MatchedView({
         </table>
       </TableCardShell>
       {viewing && (
-        <ModalShell
-          title="รายละเอียดการจับคู่อุปกรณ์"
+        <DetailDialog
+          accent="emerald"
+          avatar={<Link2Icon size={28} />}
+          title={viewing.device_name}
+          subtitle={`${viewing.first_name} ${viewing.last_name} · ${viewing.employee_code}`}
+          status={
+            viewing.returned_at === null
+              ? { label: "กำลังใช้งาน", dot: "bg-emerald-500" }
+              : { label: "คืนแล้ว", dot: "bg-slate-400" }
+          }
+          sections={[
+            {
+              title: "การเบิก-คืน",
+              fields: [
+                { label: "วันที่เบิก", value: viewing.assigned_at, icon: CalendarIcon },
+                {
+                  label: "วันที่คืน",
+                  value: viewing.returned_at ?? (
+                    <span className="font-normal text-emerald-600 dark:text-emerald-400">
+                      ยังไม่คืน
+                    </span>
+                  ),
+                  icon: Undo2Icon,
+                },
+                { label: "หมายเหตุ", value: viewing.note, icon: FileTextIcon, wide: true },
+              ],
+            },
+            {
+              title: "อุปกรณ์",
+              fields: [
+                { label: "ชื่ออุปกรณ์", value: viewing.device_name, icon: LaptopIcon },
+                { label: "ประเภท", value: viewing.device_type, icon: LayersIcon },
+                {
+                  label: "ยี่ห้อ / รุ่น",
+                  value: [viewing.brand, viewing.model].filter(Boolean).join(" "),
+                  icon: BriefcaseIcon,
+                },
+                {
+                  label: "Serial Number",
+                  value: viewing.serial_number && (
+                    <span className="font-mono">{viewing.serial_number}</span>
+                  ),
+                  icon: HashIcon,
+                },
+              ],
+            },
+            {
+              title: "ผู้ถือครอง",
+              fields: [
+                {
+                  label: "ชื่อ-นามสกุล",
+                  value: `${viewing.first_name} ${viewing.last_name}`,
+                  icon: UserIcon,
+                },
+                { label: "รหัสพนักงาน", value: viewing.employee_code, icon: HashIcon },
+                { label: "แผนก", value: viewing.department, icon: BriefcaseIcon, wide: true },
+              ],
+            },
+          ]}
           onClose={() => setViewing(null)}
-        >
-          <dl className="space-y-2.5 text-xs">
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">Serial / Model:</dt>
-              <dd className="font-semibold text-foreground">
-                {viewing.serial_number}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">รหัสพนักงาน:</dt>
-              <dd className="font-semibold text-foreground">
-                {viewing.employee_code}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">ผู้ถือครอง:</dt>
-              <dd className="font-semibold text-foreground">
-                {viewing.first_name} {viewing.last_name}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">แผนก:</dt>
-              <dd className="text-foreground">{viewing.department}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">ประเภทอุปกรณ์:</dt>
-              <dd className="text-foreground">{viewing.device_type}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">สถานะ:</dt>
-              <dd className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                <span
-                  className={`inline-block h-2.5 w-2.5 rounded-full ${
-                    viewing.returned_at === null
-                      ? "bg-emerald-500"
-                      : "bg-slate-400"
-                  }`}
-                />
-                {viewing.returned_at === null
-                  ? "กำลังใช้งาน"
-                  : `คืนแล้ว (${viewing.returned_at.slice(0, 10)})`}
-              </dd>
-            </div>
-          </dl>
-        </ModalShell>
+        />
       )}
       {returning && (
-        <ModalShell title="ยืนยันการคืนอุปกรณ์" onClose={() => setReturning(null)}>
-          <form onSubmit={handleReturn} className="space-y-4 text-xs">
-            <p className="text-foreground">
-              บันทึกคืน{" "}
-              <span className="font-semibold">
-                {returning.device_name}
-              </span>{" "}
-              จาก{" "}
-              <span className="font-semibold">
-                {returning.employee_code} · {returning.first_name}{" "}
-                {returning.last_name}
-              </span>
-            </p>
-
-            <div>
-              <label className="mb-1 block font-medium text-foreground">
-                วันที่คืน
-              </label>
-              <input
-                type="date"
-                required
-                value={returnDate}
-                onChange={(e) => setReturnDate(e.target.value)}
-                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
+        <ConfirmDialog
+          tone="info"
+          icon={Undo2Icon}
+          title="บันทึกคืนอุปกรณ์?"
+          description="อุปกรณ์จะกลับมาพร้อมให้เบิกใช้งานได้อีกครั้ง"
+          subject={
+            <div className="space-y-3">
+              <DialogSubject
+                badge={returning.device_type.slice(0, 2)}
+                title={returning.device_name}
+                subtitle={[returning.device_type, returning.serial_number]
+                  .filter(Boolean)
+                  .join(" · ")}
               />
+              <div className="border-t border-border pt-3">
+                <DialogSubject
+                  badge={returning.first_name.slice(0, 1)}
+                  title={`${returning.first_name} ${returning.last_name}`}
+                  subtitle={`ผู้ถือครอง · ${returning.employee_code} · เบิกเมื่อ ${returning.assigned_at}`}
+                />
+              </div>
             </div>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setReturning(null)}
-                className="h-9 rounded-lg border border-border px-3.5 font-medium text-foreground hover:bg-muted"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="submit"
-                className="h-9 rounded-lg bg-rose-600 px-4 font-medium text-white hover:bg-rose-700"
-              >
-                ยืนยันการคืน
-              </button>
-            </div>
-          </form>
-        </ModalShell>
+          }
+          error={returnError}
+          busy={returnBusy}
+          busyLabel="กำลังบันทึก..."
+          confirmLabel="บันทึกคืน"
+          onConfirm={handleReturn}
+          onClose={() => setReturning(null)}
+        >
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-foreground">
+              วันที่คืน
+            </span>
+            <input
+              type="date"
+              required
+              min={returning.assigned_at}
+              value={returnDate}
+              onChange={(e) => setReturnDate(e.target.value)}
+              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-500/15"
+            />
+          </label>
+        </ConfirmDialog>
       )}
     </>
   );

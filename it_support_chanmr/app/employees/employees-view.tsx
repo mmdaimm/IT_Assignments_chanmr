@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type Employee,
   type SettingOption,
+  type HeldDevice,
   createEmployee,
+  deleteEmployee,
+  getEmployee,
   getEmployees,
   updateEmployee,
 } from "@/lib/api";
@@ -14,6 +17,22 @@ import {
   ModalShell,
   RowActions,
 } from "../components/management-views";
+import {
+  ConfirmDialog,
+  DialogSubject,
+  StatusTransition,
+} from "../components/confirm-dialog";
+import {
+  BriefcaseIcon,
+  HashIcon,
+  LaptopIcon,
+  MailIcon,
+  MapPinIcon,
+  PencilIcon,
+  PhoneIcon,
+  UserMinusIcon,
+} from "../components/icons";
+import { DetailDialog, DetailEmpty } from "../components/detail-dialog";
 import {
   EMPLOYEE_STATUS_DOT,
   EMPLOYEE_STATUS_LABEL,
@@ -60,6 +79,23 @@ export function EmployeesView({
   const [status, setStatus] = useState<Employee["status"]>("ACTIVE");
   const [addOpen, setAddOpen] = useState(false);
   const [viewing, setViewing] = useState<Employee | null>(null);
+  // อุปกรณ์ที่พนักงานที่กำลังดูถืออยู่: null = กำลังโหลด
+  const [heldDevices, setHeldDevices] = useState<HeldDevice[] | "error" | null>(
+    null,
+  );
+  // กันผลของคนก่อนหน้ามาทับ ถ้าผู้ใช้ปิดแล้วเปิดดูคนอื่นเร็ว ๆ
+  const viewRequest = useRef(0);
+  const openView = async (emp: Employee) => {
+    const req = ++viewRequest.current;
+    setViewing(emp);
+    setHeldDevices(null);
+    try {
+      const detail = await getEmployee(emp.id);
+      if (req === viewRequest.current) setHeldDevices(detail.devices);
+    } catch {
+      if (req === viewRequest.current) setHeldDevices("error");
+    }
+  };
   const [editing, setEditing] = useState<Employee | null>(null);
   const [applied, setApplied] = useState({
     query: "",
@@ -75,10 +111,12 @@ export function EmployeesView({
     setPhone("");
     setEmail("");
     setStatus("ACTIVE");
+    setFormError(null);
     setAddOpen(true);
   };
 
   const openEdit = (emp: Employee) => {
+    setFormError(null);
     setAddOpen(false);
     setEditing(emp);
     setEmpCode(emp.employee_code);
@@ -91,6 +129,9 @@ export function EmployeesView({
     setStatus(emp.status);
   };
   const [deleting, setDeleting] = useState<Employee | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,7 +154,7 @@ export function EmployeesView({
         ? await updateEmployee(editing.id, payload)
         : await createEmployee(payload);
     } catch (err) {
-      alert(err instanceof Error ? err.message : "บันทึกข้อมูลไม่สำเร็จ");
+      setFormError(err instanceof Error ? err.message : "บันทึกข้อมูลไม่สำเร็จ");
       return;
     }
 
@@ -135,20 +176,42 @@ export function EmployeesView({
     }
   };
 
+  // พนักงานที่ทำงานอยู่: กดลบ = เปลี่ยนสถานะเป็นออกแล้ว (ไม่คืนอุปกรณ์อัตโนมัติ)
+  // พนักงานที่ออกแล้ว: กดลบ = ลบออกจาก DB (API ไม่ให้ลบถ้ามีประวัติการเบิก)
+  const isHardDelete = deleting?.status === "INACTIVE";
   const handleDelete = async () => {
     if (!deleting) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
     try {
-      await updateEmployee(deleting.id, { status: "INACTIVE" });
+      if (isHardDelete) {
+        await deleteEmployee(deleting.id);
+      } else {
+        await updateEmployee(deleting.id, { status: "INACTIVE" });
+      }
     } catch (err) {
-      alert(err instanceof Error ? err.message : "อัปเดตสถานะไม่สำเร็จ");
+      setDeleteError(err instanceof Error ? err.message : "ดำเนินการไม่สำเร็จ");
+      setDeleteBusy(false);
       return;
     }
-    setFetchedEmployees((prev) =>
-      (prev.length > 0 ? prev : listEmployees).map((ef) =>
-        ef.id === deleting.id ? { ...ef, status: "INACTIVE" } : ef,
-      ),
+    const base = fetchedEmployees.length > 0 ? fetchedEmployees : listEmployees;
+    setFetchedEmployees(
+      isHardDelete
+        ? base.filter((ef) => ef.id !== deleting.id)
+        : base.map((ef) =>
+            ef.id === deleting.id ? { ...ef, status: "INACTIVE" } : ef,
+          ),
     );
+    setDeleteBusy(false);
     setDeleting(null);
+  };
+
+  const openDelete = (emp: Employee) => {
+    setDeleteError(null);
+    setDeleting(emp);
+  };
+  const closeDelete = () => {
+    if (!deleteBusy) setDeleting(null);
   };
 
   const filtered = useMemo(() => {
@@ -305,9 +368,9 @@ export function EmployeesView({
                   <td className="px-4 py-3">
                     <RowActions
                       label={e.employee_code}
-                      onView={() => setViewing(e)}
+                      onView={() => openView(e)}
                       onEdit={() => openEdit(e)}
-                      onDelete={() => setDeleting(e)}
+                      onDelete={() => openDelete(e)}
                     />
                   </td>
                 </tr>
@@ -318,49 +381,99 @@ export function EmployeesView({
       </TableCardShell>
 
       {viewing && (
-        <ModalShell title="ข้อมูลพนักงาน" onClose={() => setViewing(null)}>
-          <dl className="space-y-2.5 text-xs">
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">รหัสพนักงาน:</dt>
-              <dd className="font-semibold text-foreground">
-                {viewing.employee_code}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">ชื่อ-นามสกุล:</dt>
-              <dd className="font-semibold text-foreground">
-                {viewing.first_name} {viewing.last_name}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">แผนก:</dt>
-              <dd className="text-foreground">{viewing.department ?? "-"}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">สถานที่ทำงาน:</dt>
-              <dd className="text-foreground">{viewing.location ?? "-"}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">เบอร์โทร:</dt>
-              <dd className="text-foreground">{viewing.phone ?? "-"}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">อีเมล:</dt>
-              <dd className="text-foreground">{viewing.email ?? "-"}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted-foreground">สถานะ:</dt>
-              <dd className="inline-flex items-center gap-2 font-medium text-foreground">
-                <span
-                  className={`inline-block h-2.5 w-2.5 rounded-full ring-4 ${
-                    EMPLOYEE_STATUS_DOT[viewing.status]
-                  }`}
-                />
-                {EMPLOYEE_STATUS_LABEL[viewing.status]}
-              </dd>
-            </div>
-          </dl>
-        </ModalShell>
+        <DetailDialog
+          accent="indigo"
+          avatar={viewing.first_name.slice(0, 1)}
+          title={`${viewing.first_name} ${viewing.last_name}`}
+          subtitle={[viewing.employee_code, viewing.department]
+            .filter(Boolean)
+            .join(" · ")}
+          status={{
+            label: EMPLOYEE_STATUS_LABEL[viewing.status],
+            dot: EMPLOYEE_STATUS_DOT[viewing.status],
+          }}
+          sections={[
+            {
+              title: "ข้อมูลพนักงาน",
+              fields: [
+                { label: "รหัสพนักงาน", value: viewing.employee_code, icon: HashIcon },
+                { label: "แผนก", value: viewing.department, icon: BriefcaseIcon },
+                { label: "สถานที่ทำงาน", value: viewing.location, icon: MapPinIcon },
+                {
+                  label: "เบอร์โทร",
+                  icon: PhoneIcon,
+                  value: viewing.phone && (
+                    <a href={`tel:${viewing.phone}`} className="hover:text-primary hover:underline">
+                      {viewing.phone}
+                    </a>
+                  ),
+                },
+                {
+                  label: "อีเมล",
+                  icon: MailIcon,
+                  wide: true,
+                  value: viewing.email && (
+                    <a href={`mailto:${viewing.email}`} className="hover:text-primary hover:underline">
+                      {viewing.email}
+                    </a>
+                  ),
+                },
+              ],
+            },
+            {
+              title: `อุปกรณ์ที่ถืออยู่ (${heldDevices === "error" || heldDevices === null ? viewing.device_count : heldDevices.length})`,
+              content:
+                heldDevices === null ? (
+                  <DetailEmpty>กำลังโหลด...</DetailEmpty>
+                ) : heldDevices === "error" ? (
+                  <DetailEmpty>โหลดรายการอุปกรณ์ไม่สำเร็จ</DetailEmpty>
+                ) : heldDevices.length === 0 ? (
+                  <DetailEmpty>ไม่มีอุปกรณ์ที่ถืออยู่</DetailEmpty>
+                ) : (
+                  <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+                    {heldDevices.map((d) => (
+                      <li
+                        key={d.assignment_id}
+                        className="flex items-center gap-3 bg-muted/40 px-4 py-3"
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground ring-1 ring-border">
+                          <LaptopIcon size={16} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-foreground">
+                            {d.device_name}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {[d.device_type, [d.brand, d.model].filter(Boolean).join(" "), d.serial_number]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          เบิกเมื่อ {d.assigned_at}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ),
+            },
+          ]}
+          footer={
+            <button
+              type="button"
+              onClick={() => {
+                const emp = viewing;
+                setViewing(null);
+                openEdit(emp);
+              }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-amber-500 px-5 text-[13px] font-medium text-white transition-colors hover:bg-amber-600"
+            >
+              <PencilIcon size={14} />
+              แก้ไขข้อมูล
+            </button>
+          }
+          onClose={() => setViewing(null)}
+        />
       )}
 
       {(addOpen || editing) && (
@@ -496,6 +609,15 @@ export function EmployeesView({
               </div>
             </div>
 
+            {formError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"
+              >
+                {formError}
+              </p>
+            )}
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -519,34 +641,57 @@ export function EmployeesView({
       )}
 
       {deleting && (
-        <ModalShell title="ยืนยันการลบข้อมูล" onClose={() => setDeleting(null)}>
-          <div className="space-y-4 text-xs">
-            <p className="text-foreground">
-              ต้องการลบพนักงาน{" "}
-              <span className="font-semibold">
-                {deleting.employee_code} · {deleting.first_name}{" "}
-                {deleting.last_name}
-              </span>{" "}
-              ใช่หรือไม่?
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleting(null)}
-                className="h-9 rounded-lg border border-border px-3.5 font-medium text-foreground hover:bg-muted"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                className="h-9 rounded-lg bg-rose-600 px-4 font-medium text-white hover:bg-rose-700"
-              >
-                ลบข้อมูล
-              </button>
-            </div>
-          </div>
-        </ModalShell>
+        <ConfirmDialog
+          tone={isHardDelete ? "danger" : "warning"}
+          icon={isHardDelete ? undefined : UserMinusIcon}
+          title={
+            isHardDelete
+              ? "ลบพนักงานออกจากระบบถาวร?"
+              : "เปลี่ยนสถานะเป็นออกแล้ว?"
+          }
+          description={
+            isHardDelete
+              ? "ลบแล้วกู้คืนไม่ได้ ลบได้เฉพาะพนักงานที่ไม่เคยมีประวัติการเบิกอุปกรณ์"
+              : "พนักงานจะไม่สามารถเบิกอุปกรณ์ใหม่ได้ จนกว่าจะเปลี่ยนสถานะกลับ"
+          }
+          subject={
+            <>
+              <DialogSubject
+                badge={deleting.first_name.slice(0, 1)}
+                title={`${deleting.first_name} ${deleting.last_name}`}
+                subtitle={[
+                  deleting.employee_code,
+                  deleting.department,
+                  deleting.location,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              />
+              {!isHardDelete && (
+                <StatusTransition
+                  from={{
+                    label: EMPLOYEE_STATUS_LABEL.ACTIVE,
+                    dot: EMPLOYEE_STATUS_DOT.ACTIVE,
+                  }}
+                  to={{
+                    label: EMPLOYEE_STATUS_LABEL.INACTIVE,
+                    dot: EMPLOYEE_STATUS_DOT.INACTIVE,
+                  }}
+                />
+              )}
+            </>
+          }
+          note={
+            !isHardDelete && deleting.device_count > 0
+              ? `พนักงานคนนี้ยังถืออุปกรณ์อยู่ ${deleting.device_count} ชิ้น ระบบจะไม่คืนให้อัตโนมัติ ต้องบันทึกคืนเองเมื่อได้ของคืน`
+              : undefined
+          }
+          error={deleteError}
+          busy={deleteBusy}
+          confirmLabel={isHardDelete ? "ลบถาวร" : "เปลี่ยนเป็นออกแล้ว"}
+          onConfirm={handleDelete}
+          onClose={closeDelete}
+        />
       )}
     </>
   );

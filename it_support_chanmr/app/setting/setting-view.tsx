@@ -11,7 +11,15 @@ import {
 } from "@/lib/api";
 import { SETTING_CATEGORIES } from "@/lib/constants";
 import { ModalShell } from "../components/management-views";
-import { PencilIcon, PlusIcon, Trash2Icon } from "../components/icons";
+import { 
+    ConfirmDialog, 
+    DialogSubject 
+} from "../components/confirm-dialog";
+import { 
+    PencilIcon, 
+    PlusIcon, 
+    Trash2Icon 
+} from "../components/icons";
 
 const errMsg = (err: unknown, fallback: string) =>
   err instanceof Error ? err.message : fallback;
@@ -372,36 +380,23 @@ export function SettingView({ settings: initial }: { settings: SettingOption[] }
       )}
 
       {deleting && (
-        <ModalShell title={`ลบ${category.label}`} onClose={closeModal}>
-          <div className="space-y-4 text-xs">
-            <p className="text-foreground">
-              ต้องการลบ &quot;{deleting.value}&quot; ออกจากตัวเลือก
-              {category.label}ใช่ไหม
-            </p>
-            {modalError && (
-              <p className="rounded-md bg-rose-50 px-3 py-2 text-rose-600 dark:bg-rose-500/10">
-                {modalError}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={closeModal}
-                className="h-9 rounded-lg border border-border px-4 font-medium text-foreground hover:bg-muted"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={busy}
-                className="h-9 rounded-lg bg-rose-500 px-4 font-medium text-white hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {busy ? "กำลังลบ..." : "ลบ"}
-              </button>
-            </div>
-          </div>
-        </ModalShell>
+        <ConfirmDialog
+          tone="danger"
+          title={`ลบ${category.label}นี้?`}
+          description={`ตัวเลือกนี้จะหายจาก dropdown ของฟอร์ม${category.usedIn}`}
+          subject={
+            <DialogSubject
+              title={deleting.value}
+              subtitle={`ตัวเลือก${category.label} · ยังไม่มี${category.usedIn}ใช้งาน`}
+            />
+          }
+          error={modalError}
+          busy={busy}
+          busyLabel="กำลังลบ..."
+          confirmLabel="ลบตัวเลือก"
+          onConfirm={handleDelete}
+          onClose={closeModal}
+        />
       )}
     </div>
   );

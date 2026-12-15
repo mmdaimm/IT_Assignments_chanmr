@@ -277,38 +277,57 @@ export function ModalShell({
   maxWidth?: string;
   children: React.ReactNode;
 }) {
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
-  }, [onClose]);
+  useModalBehavior(onClose);
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4 backdrop-blur-[1px]"
+      className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className={`w-full ${maxWidth} rounded-xl border border-border bg-card p-5 shadow-dropdown`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={`animate-modal-in flex max-h-[calc(100vh-2rem)] w-full ${maxWidth} flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-border pb-3">
-          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+        <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+          <h3 className="text-[15px] font-semibold text-foreground">{title}</h3>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="-mr-1 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="ปิดหน้าต่าง"
           >
             <XIcon size={16} />
           </button>
         </div>
-        <div className="mt-4">{children}</div>
+        <div className="overflow-y-auto px-5 py-4">{children}</div>
       </div>
     </div>
   );
+}
+
+// ใช้ร่วมกันทุก modal: กด Esc เพื่อปิด และล็อกการเลื่อนหน้าหลังขณะเปิด
+export function useModalBehavior(onClose: () => void) {
+  // เก็บ onClose ล่าสุดใน ref ไม่ต้องผูก listener ใหม่ทุกครั้งที่ parent render
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseRef.current();
+    };
+    window.addEventListener("keydown", handleEsc);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", handleEsc);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
 }
 
 /* ========================================================================== */
