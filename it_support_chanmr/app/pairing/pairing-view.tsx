@@ -1,21 +1,17 @@
-'use client';
+"use client";
 
-import { 
-    useEffect,
-    useMemo, 
-    useState 
-} from 'react';
+import { useEffect, useMemo, useState } from "react";
 import {
-    getAssignments,
-    getDeviceDisplayName,
-    getEmployees,
-    getDevices,
-    type Device,
-    type DeviceAssignmentRow,
-    type Employee,
-} from '@/lib/api';
-import { PlusIcon, SearchIcon, Trash2Icon, XIcon } from '../components/icons';
-import { ModalShell } from '../components/management-views';
+  getAssignments,
+  getDeviceDisplayName,
+  getEmployees,
+  getDevices,
+  type Device,
+  type DeviceAssignmentRow,
+  type Employee,
+} from "@/lib/api";
+import { PlusIcon, SearchIcon, Trash2Icon, XIcon } from "../components/icons";
+import { ModalShell } from "../components/management-views";
 
 type PairingDraftItem = {
   employee: Employee;
@@ -24,101 +20,105 @@ type PairingDraftItem = {
 };
 
 export function PairingView({
-    employees = [],
-    devices = [],
-    assignments = [],
-    }: {
-      employees?: Employee[];
-      devices?: Device[];
-      assignments?: DeviceAssignmentRow[];
-    }) {
-    const [latestAssignments, setLatestAssignments] =
+  employees = [],
+  devices = [],
+  assignments = [],
+}: {
+  employees?: Employee[];
+  devices?: Device[];
+  assignments?: DeviceAssignmentRow[];
+}) {
+  const [latestAssignments, setLatestAssignments] =
     useState<DeviceAssignmentRow[]>(assignments);
 
-    // State สำหรับค้นหาและเลือกพนักงาน (เฉพาะ ACTIVE)
-    const [empSearch, setEmpSearch] = useState('');
-    const [selectedEmpId, setSelectedEmpId] = useState<number | null>(null);
-    const [empDropdownOpen, setEmpDropdownOpen] = useState(false);
+  // State สำหรับค้นหาและเลือกพนักงาน (เฉพาะ ACTIVE)
+  const [empSearch, setEmpSearch] = useState("");
+  const [selectedEmpId, setSelectedEmpId] = useState<number | null>(null);
+  const [empDropdownOpen, setEmpDropdownOpen] = useState(false);
 
-    // State สำหรับค้นหาและเลือกอุปกรณ์ (ไม่รวม RETIRED)
-    const [devSearch, setDevSearch] = useState('');
-    const [selectedDevId, setSelectedDevId] = useState<number | null>(null);
-    const [devDropdownOpen, setDevDropdownOpen] = useState(false);
+  // State สำหรับค้นหาและเลือกอุปกรณ์ (ไม่รวม RETIRED)
+  const [devSearch, setDevSearch] = useState("");
+  const [selectedDevId, setSelectedDevId] = useState<number | null>(null);
+  const [devDropdownOpen, setDevDropdownOpen] = useState(false);
 
-    // รายการที่กดปุ่ม "เพิ่ม" เข้ามาในตารางด้านล่าง
-    const [queue, setQueue] = useState<PairingDraftItem[]>([]);
+  // รายการที่กดปุ่ม "เพิ่ม" เข้ามาในตารางด้านล่าง
+  const [queue, setQueue] = useState<PairingDraftItem[]>([]);
 
-    // State สำหรับ Modal ยืนยันและแจ้งเตือนผลลัพธ์
-    const [confirmOpen, setConfirmOpen] = useState(false);
-    const [assignedAt, setAssignedAt] = useState(() =>
-      new Date().toLocaleDateString('en-CA'),
-    );
-    const [note, setNote] = useState('');
-    const [submitting, setSubmitting] = useState(false);
-    const [successMsg, setSuccessMsg] = useState<string | null>(null);
-    const [latestEmployees, setLatestEmployees] = useState<Employee[]>(employees);
-    const [latestDevices, setLatestDevices] = useState<Device[]>(devices);
+  // State สำหรับ Modal ยืนยันและแจ้งเตือนผลลัพธ์
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [assignedAt, setAssignedAt] = useState(() =>
+    new Date().toLocaleDateString("en-CA"),
+  );
+  const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [latestEmployees, setLatestEmployees] = useState<Employee[]>(employees);
+  const [latestDevices, setLatestDevices] = useState<Device[]>(devices);
 
-    useEffect(() => {
-        // เรียก setState เฉพาะตอนได้รับข้อมูลตอบกลับจาก API (.then) เท่านั้น
-        Promise.all([getEmployees(), getDevices(), getAssignments()])
-          .then(([emps, devs, assigns]) => {
-            setLatestEmployees(emps);
-            setLatestDevices(devs);
-            setLatestAssignments(assigns);
-          })
-          .catch((err) => console.error('Failed to refresh pairing data:', err));
-    }, []);
+  useEffect(() => {
+    // เรียก setState เฉพาะตอนได้รับข้อมูลตอบกลับจาก API (.then) เท่านั้น
+    Promise.all([getEmployees(), getDevices(), getAssignments()])
+      .then(([emps, devs, assigns]) => {
+        setLatestEmployees(emps);
+        setLatestDevices(devs);
+        setLatestAssignments(assigns);
+      })
+      .catch((err) => console.error("Failed to refresh pairing data:", err));
+  }, []);
 
-    // 1. กรองพนักงานเฉพาะ ACTIVE + คำค้นหา (รหัส, ชื่อ, นามสกุล, แผนก)
-    const activeEmployees = useMemo(() => {
-      const q = empSearch.trim().toLowerCase();
-      return employees.filter((e) => {
-        if (e.status !== 'ACTIVE') return false;
-        if (!q) return true;
-        const text = `${e.employee_code} ${e.first_name} ${e.last_name} ${e.department ?? ''}`.toLowerCase();
-        return text.includes(q);
-      });
-    }, [employees, empSearch]);
+  // 1. กรองพนักงานเฉพาะ ACTIVE + คำค้นหา (รหัส, ชื่อ, นามสกุล, แผนก)
+  const activeEmployees = useMemo(() => {
+    const q = empSearch.trim().toLowerCase();
+    return employees.filter((e) => {
+      if (e.status !== "ACTIVE") return false;
+      if (!q) return true;
+      const text =
+        `${e.employee_code} ${e.first_name} ${e.last_name} ${e.department ?? ""}`.toLowerCase();
+      return text.includes(q);
+    });
+  }, [employees, empSearch]);
 
-    // 2. กรองอุปกรณ์ที่ไม่ใช่ RETIRED + คำค้นหา (ชื่ออุปกรณ์, serial, teamview, ยี่ห้อ, รุ่น, ประเภท)
-    const availableDevices = useMemo(() => {
-        const q = devSearch.trim().toLowerCase();
-        return devices.filter((d) => {
-          if (d.status === 'RETIRED') return false;
-          if (!q) return true;
-          const text = [
-            getDeviceDisplayName(d),
-            d.serial_number,
-            d.teamview_id,
-            d.teamview_id?.replace(/\s+/g, ''),
-            d.brand,
-            d.model,
-            d.device_type,
-          ].filter(Boolean).join(' ').toLowerCase();
-          return text.includes(q);
-        });
-    }, [devices, devSearch]);
+  // 2. กรองอุปกรณ์ที่ไม่ใช่ RETIRED + คำค้นหา (ชื่ออุปกรณ์, serial, teamview, ยี่ห้อ, รุ่น, ประเภท)
+  const availableDevices = useMemo(() => {
+    const q = devSearch.trim().toLowerCase();
+    return devices.filter((d) => {
+      if (d.status === "RETIRED") return false;
+      if (!q) return true;
+      const text = [
+        getDeviceDisplayName(d),
+        d.serial_number,
+        d.teamview_id,
+        d.teamview_id?.replace(/\s+/g, ""),
+        d.brand,
+        d.model,
+        d.device_type,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return text.includes(q);
+    });
+  }, [devices, devSearch]);
 
-    // หาประวัติการจับคู่ล่าสุดของอุปกรณ์แต่ละชิ้น (ไม่ว่าจะคืนแล้วหรือกำลังใช้งาน)
-    const latestAssignmentByDevice = useMemo(() => {
-      const map = new Map<number, DeviceAssignmentRow>();
-      for (const a of latestAssignments) {
-        const existing = map.get(a.device_id);
-        // เลือกรายการที่มี id ล่าสุด
-        if (!existing || a.id > existing.id) {
-          map.set(a.device_id, a);
-        }
+  // หาประวัติการจับคู่ล่าสุดของอุปกรณ์แต่ละชิ้น (ไม่ว่าจะคืนแล้วหรือกำลังใช้งาน)
+  const latestAssignmentByDevice = useMemo(() => {
+    const map = new Map<number, DeviceAssignmentRow>();
+    for (const a of latestAssignments) {
+      const existing = map.get(a.device_id);
+      // เลือกรายการที่มี id ล่าสุด
+      if (!existing || a.id > existing.id) {
+        map.set(a.device_id, a);
       }
-      return map;
-    }, [latestAssignments]);
+    }
+    return map;
+  }, [latestAssignments]);
 
-    // กดปุ่ม "เพิ่ม" เพื่อนำข้อมูลลงตารางด้านล่าง
-    const handleAddToQueue = () => {
-        if (!selectedEmpId || !selectedDevId) {
-          alert('กรุณาเลือกรายชื่อพนักงานและอุปกรณ์ให้ครบก่อนกดเพิ่ม');
-          return;
-        }
+  // กดปุ่ม "เพิ่ม" เพื่อนำข้อมูลลงตารางด้านล่าง
+  const handleAddToQueue = () => {
+    if (!selectedEmpId || !selectedDevId) {
+      alert("กรุณาเลือกรายชื่อพนักงานและอุปกรณ์ให้ครบก่อนกดเพิ่ม");
+      return;
+    }
 
     const emp = employees.find((e) => e.id === selectedEmpId);
     const dev = devices.find((d) => d.id === selectedDevId);
@@ -126,16 +126,19 @@ export function PairingView({
 
     // ป้องกันเพิ่มอุปกรณ์ชิ้นเดิมซ้ำในตารางเดียวกัน
     if (queue.some((item) => item.device.id === dev.id)) {
-      alert('อุปกรณ์ชิ้นนี้ถูกเพิ่มอยู่ในรายการด้านล่างแล้ว');
+      alert("อุปกรณ์ชิ้นนี้ถูกเพิ่มอยู่ในรายการด้านล่างแล้ว");
       return;
     }
 
     const latest = latestAssignmentByDevice.get(dev.id) ?? null;
-    setQueue((prev) => [...prev, { employee: emp, device: dev, latestAssignment: latest }]);
+    setQueue((prev) => [
+      ...prev,
+      { employee: emp, device: dev, latestAssignment: latest },
+    ]);
 
     // ล้างเฉพาะช่องเลือกอุปกรณ์เพื่อให้เลือกชิ้นถัดไปให้พนักงานคนเดิมหรือคนใหม่ได้สะดวก
     setSelectedDevId(null);
-    setDevSearch('');
+    setDevSearch("");
   };
 
   const handleRemoveFromQueue = (deviceId: number) => {
@@ -147,7 +150,7 @@ export function PairingView({
     () =>
       queue.filter(
         (item) =>
-          item.device.status !== 'AVAILABLE' ||
+          item.device.status !== "AVAILABLE" ||
           item.latestAssignment?.returned_at === null,
       ),
     [queue],
@@ -158,15 +161,15 @@ export function PairingView({
     if (queue.length === 0 || !assignedAt) return;
     setSubmitting(true);
 
-    const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+    const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
     let successCount = 0;
     const errors: string[] = [];
 
     for (const item of queue) {
       try {
         const res = await fetch(`${apiBase}/assignments`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             device_id: item.device.id,
             employee_id: item.employee.id,
@@ -179,7 +182,7 @@ export function PairingView({
         if (!res.ok) {
           const errBody = await res.json().catch(() => null);
           errors.push(
-            `${getDeviceDisplayName(item.device)}: ${errBody?.message ?? 'บันทึกไม่สำเร็จ'}`,
+            `${getDeviceDisplayName(item.device)}: ${errBody?.message ?? "บันทึกไม่สำเร็จ"}`,
           );
         } else {
           successCount++;
@@ -196,12 +199,14 @@ export function PairingView({
     setConfirmOpen(false);
 
     if (errors.length > 0) {
-      alert(`บันทึกสำเร็จ ${successCount} รายการ แต่มีข้อผิดพลาด:\n${errors.join('\n')}`);
+      alert(
+        `บันทึกสำเร็จ ${successCount} รายการ แต่มีข้อผิดพลาด:\n${errors.join("\n")}`,
+      );
     } else {
       setQueue([]);
       setSelectedEmpId(null);
-      setEmpSearch('');
-      setNote('');
+      setEmpSearch("");
+      setNote("");
       setSuccessMsg(`บันทึกการจับคู่อุปกรณ์สำเร็จทั้งหมด ${successCount} รายการ`);
     }
   };
@@ -215,169 +220,171 @@ export function PairingView({
         </h2>
 
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
-            {/* ช่องค้นหา/เลือก พนักงาน */}
-            <div className="relative flex-1">
-              <div className="relative">
-                <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  type="text"
-                  value={empSearch}
-                  onFocus={() => {
-                    setEmpDropdownOpen(true);
-                    setDevDropdownOpen(false);
-                  }}
-                  onBlur={() => setEmpDropdownOpen(false)}
-                  onChange={(e) => {
-                    setEmpSearch(e.target.value);
+          {/* ช่องค้นหา/เลือก พนักงาน */}
+          <div className="relative flex-1">
+            <div className="relative">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                value={empSearch}
+                onFocus={() => {
+                  setEmpDropdownOpen(true);
+                  setDevDropdownOpen(false);
+                }}
+                onBlur={() => setEmpDropdownOpen(false)}
+                onChange={(e) => {
+                  setEmpSearch(e.target.value);
+                  setSelectedEmpId(null);
+                  setEmpDropdownOpen(true);
+                }}
+                placeholder="- ค้นหาชื่อ หรือ รหัสพนักงาน (เฉพาะทำงานอยู่) -"
+                className="h-10 w-full rounded-lg border border-border bg-background pr-8 pl-9 text-xs text-foreground outline-none focus:border-primary"
+              />
+              {empSearch && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setEmpSearch("");
                     setSelectedEmpId(null);
-                    setEmpDropdownOpen(true);
                   }}
-                  placeholder="- ค้นหาชื่อ หรือ รหัสพนักงาน (เฉพาะทำงานอยู่) -"
-                  className="h-10 w-full rounded-lg border border-border bg-background pr-8 pl-9 text-xs text-foreground outline-none focus:border-primary"
-                />
-                {empSearch && (
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setEmpSearch('');
-                      setSelectedEmpId(null);
-                    }}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  >
-                    <XIcon className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-              {empDropdownOpen && (
-                <div className="absolute z-50 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-border bg-background p-1 shadow-lg">
-                  {activeEmployees.length === 0 ? (
-                    <div className="px-3 py-2 text-xs text-muted-foreground">
-                      ไม่พบรายชื่อพนักงานที่ทำงานอยู่
-                    </div>
-                    ) : (
-                        activeEmployees.map((emp) => (
-                            <button
-                                key={emp.id}
-                                type="button"
-                                onMouseDown={(e) => {
-                                  e.preventDefault();
-                                  setSelectedEmpId(emp.id);
-                                  setEmpSearch(
-                                    `${emp.employee_code} · ${emp.first_name} ${emp.last_name}`,
-                                  );
-                                  setEmpDropdownOpen(false);
-                                }}
-                                className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs transition-colors hover:bg-muted ${
-                                  selectedEmpId === emp.id
-                                    ? 'bg-primary/10 font-semibold text-primary'
-                                    : 'text-foreground'
-                                }`}
-                            >
-                                <span>
-                                  {emp.employee_code} · {emp.first_name} {emp.last_name}
-                                </span>
-                                <span className="text-[11px] text-muted-foreground">
-                                  {emp.department ?? '-'}
-                                </span>
-                            </button>
-                        ))
-                    )}
-                </div>
-                )}
-            </div>
-            {/* ช่องค้นหา/เลือก อุปกรณ์ */}
-            <div className="relative flex-1">
-              <div className="relative">
-                <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  type="text"
-                  value={devSearch}
-                  onFocus={() => {
-                    setDevDropdownOpen(true);
-                    setEmpDropdownOpen(false);
-                  }}
-                  onBlur={() => setDevDropdownOpen(false)}
-                  onChange={(e) => {
-                    setDevSearch(e.target.value);
-                    setSelectedDevId(null);
-                    setDevDropdownOpen(true);
-                  }}
-                  placeholder="- ค้นหาชื่ออุปกรณ์, Serial หรือ TeamViewer ID -"
-                  className="h-10 w-full rounded-lg border border-border bg-background pr-8 pl-9 text-xs text-foreground outline-none focus:border-primary"
-                />
-                {devSearch && (
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setDevSearch('');
-                      setSelectedDevId(null);
-                    }}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  >
-                    <XIcon className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            
-              {devDropdownOpen && (
-                <div className="absolute z-50 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-border bg-background p-1 shadow-lg">
-                  {availableDevices.length === 0 ? (
-                    <div className="px-3 py-2 text-xs text-muted-foreground">
-                      ไม่พบอุปกรณ์ที่ตรงกับเงื่อนไข
-                    </div>
-                  ) : (
-                    availableDevices.map((dev) => {
-                      const latest = latestAssignmentByDevice.get(dev.id);
-                      const isInUse = latest?.returned_at === null;
-                      return (
-                        <button
-                          key={dev.id}
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            setSelectedDevId(dev.id);
-                            setDevSearch(
-                              `${getDeviceDisplayName(dev)} (${dev.device_type})`,
-                            );
-                            setDevDropdownOpen(false);
-                          }}
-                          className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs transition-colors hover:bg-muted ${
-                            selectedDevId === dev.id
-                              ? 'bg-primary/10 font-semibold text-primary'
-                              : 'text-foreground'
-                          }`}
-                        >
-                          <div>
-                            <span className="font-medium">{getDeviceDisplayName(dev)}</span>
-                            <span className="ml-2 text-muted-foreground">
-                              {dev.device_type} ·{' '}
-                              {[dev.brand, dev.model].filter(Boolean).join(' ')}
-                            </span>
-                          </div>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                              isInUse
-                                ? 'bg-amber-100 text-amber-800'
-                                : dev.status === 'AVAILABLE'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-rose-100 text-rose-800'
-                            }`}
-                          >
-                            {isInUse
-                              ? 'กำลังใช้งาน'
-                              : dev.status === 'AVAILABLE'
-                                ? 'ว่าง'
-                                : 'ส่งซ่อม'}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <XIcon className="h-3.5 w-3.5" />
+                </button>
               )}
             </div>
+            {empDropdownOpen && (
+              <div className="absolute z-50 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-border bg-background p-1 shadow-lg">
+                {activeEmployees.length === 0 ? (
+                  <div className="px-3 py-2 text-xs text-muted-foreground">
+                    ไม่พบรายชื่อพนักงานที่ทำงานอยู่
+                  </div>
+                ) : (
+                  activeEmployees.map((emp) => (
+                    <button
+                      key={emp.id}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setSelectedEmpId(emp.id);
+                        setEmpSearch(
+                          `${emp.employee_code} · ${emp.first_name} ${emp.last_name}`,
+                        );
+                        setEmpDropdownOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs transition-colors hover:bg-muted ${
+                        selectedEmpId === emp.id
+                          ? "bg-primary/10 font-semibold text-primary"
+                          : "text-foreground"
+                      }`}
+                    >
+                      <span>
+                        {emp.employee_code} · {emp.first_name} {emp.last_name}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {emp.department ?? "-"}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+          {/* ช่องค้นหา/เลือก อุปกรณ์ */}
+          <div className="relative flex-1">
+            <div className="relative">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                value={devSearch}
+                onFocus={() => {
+                  setDevDropdownOpen(true);
+                  setEmpDropdownOpen(false);
+                }}
+                onBlur={() => setDevDropdownOpen(false)}
+                onChange={(e) => {
+                  setDevSearch(e.target.value);
+                  setSelectedDevId(null);
+                  setDevDropdownOpen(true);
+                }}
+                placeholder="- ค้นหาชื่ออุปกรณ์, Serial หรือ TeamViewer ID -"
+                className="h-10 w-full rounded-lg border border-border bg-background pr-8 pl-9 text-xs text-foreground outline-none focus:border-primary"
+              />
+              {devSearch && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setDevSearch("");
+                    setSelectedDevId(null);
+                  }}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <XIcon className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {devDropdownOpen && (
+              <div className="absolute z-50 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-border bg-background p-1 shadow-lg">
+                {availableDevices.length === 0 ? (
+                  <div className="px-3 py-2 text-xs text-muted-foreground">
+                    ไม่พบอุปกรณ์ที่ตรงกับเงื่อนไข
+                  </div>
+                ) : (
+                  availableDevices.map((dev) => {
+                    const latest = latestAssignmentByDevice.get(dev.id);
+                    const isInUse = latest?.returned_at === null;
+                    return (
+                      <button
+                        key={dev.id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSelectedDevId(dev.id);
+                          setDevSearch(
+                            `${getDeviceDisplayName(dev)} (${dev.device_type})`,
+                          );
+                          setDevDropdownOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs transition-colors hover:bg-muted ${
+                          selectedDevId === dev.id
+                            ? "bg-primary/10 font-semibold text-primary"
+                            : "text-foreground"
+                        }`}
+                      >
+                        <div>
+                          <span className="font-medium">
+                            {getDeviceDisplayName(dev)}
+                          </span>
+                          <span className="ml-2 text-muted-foreground">
+                            {dev.device_type} ·{" "}
+                            {[dev.brand, dev.model].filter(Boolean).join(" ")}
+                          </span>
+                        </div>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                            isInUse
+                              ? "bg-amber-100 text-amber-800"
+                              : dev.status === "AVAILABLE"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-rose-100 text-rose-800"
+                          }`}
+                        >
+                          {isInUse
+                            ? "กำลังใช้งาน"
+                            : dev.status === "AVAILABLE"
+                              ? "ว่าง"
+                              : "ส่งซ่อม"}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
 
           {/* ปุ่มเพิ่มรายการลงตารางด้านล่าง */}
           <button
@@ -416,125 +423,128 @@ export function PairingView({
                   </td>
                 </tr>
               ) : (
-                  queue.map((item, idx) => {
-                    const last = item.latestAssignment;
-                    const isStillHeld = last?.returned_at === null;
-                    const isAvailable =
-                      item.device.status === 'AVAILABLE' && !isStillHeld;
-                    const isComputer =
-                      item.device.device_type === 'LAPTOP' ||
-                      item.device.device_type === 'DESKTOP';
+                queue.map((item, idx) => {
+                  const last = item.latestAssignment;
+                  const isStillHeld = last?.returned_at === null;
+                  const isAvailable =
+                    item.device.status === "AVAILABLE" && !isStillHeld;
+                  const isComputer =
+                    item.device.device_type === "LAPTOP" ||
+                    item.device.device_type === "DESKTOP";
 
-                    // รวมข้อมูลติดต่อพนักงาน
-                    const empContact = [
-                      item.employee.location,
-                      item.employee.phone,
-                      item.employee.email,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ');
+                  // รวมข้อมูลติดต่อพนักงาน
+                  const empContact = [
+                    item.employee.location,
+                    item.employee.phone,
+                    item.employee.email,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
 
-                    // รวมสเปกคอมพิวเตอร์ (แสดงเฉพาะ LAPTOP และ DESKTOP)
-                    const computerSpecs = isComputer
-                      ? [
-                          item.device.cpu && `CPU: ${item.device.cpu}`,
-                          item.device.ram && `RAM: ${item.device.ram}`,
-                          item.device.vga && `VGA: ${item.device.vga}`,
-                          item.device.color && `สี: ${item.device.color}`,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
-                      : '';
+                  // รวมสเปกคอมพิวเตอร์ (แสดงเฉพาะ LAPTOP และ DESKTOP)
+                  const computerSpecs = isComputer
+                    ? [
+                        item.device.cpu && `CPU: ${item.device.cpu}`,
+                        item.device.ram && `RAM: ${item.device.ram}`,
+                        item.device.vga && `VGA: ${item.device.vga}`,
+                        item.device.color && `สี: ${item.device.color}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : "";
 
-                    return (
-                      <tr key={item.device.id} className="align-top hover:bg-muted/35">
-                        <td className="px-4 py-3 text-center text-muted-foreground">
-                          {idx + 1}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-foreground">
-                            {item.employee.employee_code} ·{' '}
-                            {item.employee.first_name} {item.employee.last_name}
+                  return (
+                    <tr
+                      key={item.device.id}
+                      className="align-top hover:bg-muted/35"
+                    >
+                      <td className="px-4 py-3 text-center text-muted-foreground">
+                        {idx + 1}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-foreground">
+                          {item.employee.employee_code} ·{" "}
+                          {item.employee.first_name} {item.employee.last_name}
+                        </div>
+                        <div className="mt-0.5 text-xs text-muted-foreground">
+                          แผนก: {item.employee.department ?? "-"}
+                        </div>
+                        {empContact && (
+                          <div className="mt-0.5 text-[11px] text-muted-foreground/80">
+                            {empContact}
                           </div>
-                          <div className="mt-0.5 text-xs text-muted-foreground">
-                            แผนก: {item.employee.department ?? '-'}
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-foreground">
+                          {getDeviceDisplayName(item.device)}
+                        </div>
+                        <div className="mt-0.5 text-xs text-muted-foreground">
+                          {item.device.device_type} ·{" "}
+                          {[item.device.brand, item.device.model]
+                            .filter(Boolean)
+                            .join(" ") || "-"}
+                        </div>
+                        {computerSpecs && (
+                          <div className="mt-1 rounded bg-muted/50 px-2 py-0.5 text-[11px] text-muted-foreground">
+                            {computerSpecs}
                           </div>
-                          {empContact && (
-                            <div className="mt-0.5 text-[11px] text-muted-foreground/80">
-                              {empContact}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-foreground">
-                            {getDeviceDisplayName(item.device)}
-                          </div>
-                          <div className="mt-0.5 text-xs text-muted-foreground">
-                            {item.device.device_type} ·{' '}
-                            {[item.device.brand, item.device.model]
-                              .filter(Boolean)
-                              .join(' ') || '-'}
-                          </div>
-                          {computerSpecs && (
-                            <div className="mt-1 rounded bg-muted/50 px-2 py-0.5 text-[11px] text-muted-foreground">
-                              {computerSpecs}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                              isAvailable
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-rose-100 text-rose-800'
-                            }`}
-                          >
-                            {isAvailable
-                              ? 'พร้อมจับคู่'
-                              : isStillHeld
-                                ? 'ยังไม่คืนเครื่อง'
-                                : 'เครื่องส่งซ่อม'}
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                            isAvailable
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-rose-100 text-rose-800"
+                          }`}
+                        >
+                          {isAvailable
+                            ? "พร้อมจับคู่"
+                            : isStillHeld
+                              ? "ยังไม่คืนเครื่อง"
+                              : "เครื่องส่งซ่อม"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {!last ? (
+                          <span className="text-muted-foreground">
+                            ยังไม่เคยมีผู้ใช้งาน
                           </span>
-                        </td>
-                        <td className="px-4 py-3 text-xs">
-                          {!last ? (
-                            <span className="text-muted-foreground">
-                              ยังไม่เคยมีผู้ใช้งาน
-                            </span>
-                          ) : (
-                            <div>
-                              <div className="font-medium text-foreground">
-                                {last.employee_code} · {last.first_name}{' '}
-                                {last.last_name}
-                              </div>
-                              <div
-                                className={
-                                  isStillHeld
-                                    ? 'font-medium text-amber-600'
-                                    : 'text-emerald-600'
-                                }
-                              >
-                                {isStillHeld
-                                  ? `กำลังใช้งาน (เบิกเมื่อ ${last.assigned_at.slice(0, 10)})`
-                                  : `คืนแล้วเมื่อ ${last.returned_at?.slice(0, 10)}`}
-                              </div>
+                        ) : (
+                          <div>
+                            <div className="font-medium text-foreground">
+                              {last.employee_code} · {last.first_name}{" "}
+                              {last.last_name}
                             </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveFromQueue(item.device.id)}
-                            title="นำออกจากรายการ"
-                            className="rounded-lg p-1.5 text-rose-500 transition-colors hover:bg-rose-50"
-                          >
-                            <Trash2Icon className="h-4 w-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
+                            <div
+                              className={
+                                isStillHeld
+                                  ? "font-medium text-amber-600"
+                                  : "text-emerald-600"
+                              }
+                            >
+                              {isStillHeld
+                                ? `กำลังใช้งาน (เบิกเมื่อ ${last.assigned_at.slice(0, 10)})`
+                                : `คืนแล้วเมื่อ ${last.returned_at?.slice(0, 10)}`}
+                            </div>
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveFromQueue(item.device.id)}
+                          title="นำออกจากรายการ"
+                          className="rounded-lg p-1.5 text-rose-500 transition-colors hover:bg-rose-50"
+                        >
+                          <Trash2Icon className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -542,10 +552,15 @@ export function PairingView({
         {/* แถบสรุปจำนวนและปุ่ม "จับคู่อุปกรณ์" ด้านล่างตาราง */}
         <div className="flex flex-col justify-between gap-3 border-t border-border bg-muted/20 px-4 py-3 sm:flex-row sm:items-center">
           <div className="text-xs text-muted-foreground">
-            ทั้งหมด <span className="font-semibold text-foreground">{queue.length}</span> รายการ
+            ทั้งหมด{" "}
+            <span className="font-semibold text-foreground">
+              {queue.length}
+            </span>{" "}
+            รายการ
             {blockedItems.length > 0 && (
               <span className="ml-2 font-medium text-rose-600">
-                (มี {blockedItems.length} รายการที่อุปกรณ์ยังไม่พร้อมจับคู่ กรุณาลบออกก่อนบันทึก)
+                (มี {blockedItems.length} รายการที่อุปกรณ์ยังไม่พร้อมจับคู่
+                กรุณาลบออกก่อนบันทึก)
               </span>
             )}
           </div>
@@ -571,8 +586,10 @@ export function PairingView({
         >
           <div className="space-y-4 text-xs">
             <p className="text-foreground">
-              ยืนยันการบันทึกจับคู่อุปกรณ์จำนวน{' '}
-              <span className="font-semibold text-primary">{queue.length} รายการ</span>{' '}
+              ยืนยันการบันทึกจับคู่อุปกรณ์จำนวน{" "}
+              <span className="font-semibold text-primary">
+                {queue.length} รายการ
+              </span>{" "}
               ลงฐานข้อมูลใช่หรือไม่?
             </p>
 
@@ -618,7 +635,7 @@ export function PairingView({
                 onClick={handleConfirmPairing}
                 className="h-9 rounded-lg bg-emerald-600 px-4 font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
               >
-                {submitting ? 'กำลังบันทึก...' : 'ตกลง'}
+                {submitting ? "กำลังบันทึก..." : "ตกลง"}
               </button>
             </div>
           </div>

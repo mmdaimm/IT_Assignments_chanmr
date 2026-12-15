@@ -1,10 +1,6 @@
-import { Suspense } from 'react';
-import { 
-  getAssignments, 
-  getDevices, 
-  getEmployees 
-} from '@/lib/api';
-import { MatchedView } from './matched-view';
+import { Suspense } from "react";
+import { getAssignments, getDevices, getEmployees } from "@/lib/api";
+import { MatchedView } from "./matched-view";
 
 async function AssignmentsData() {
   const [assignments, devices, employees] = await Promise.all([
@@ -24,8 +20,10 @@ async function AssignmentsData() {
 
 export default function MatchedPage() {
   return (
-      <Suspense fallback={<p className="text-sm text-muted-foreground">กำลังโหลด...</p>}>
-        <AssignmentsData />
-      </Suspense>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">กำลังโหลด...</p>}
+    >
+      <AssignmentsData />
+    </Suspense>
   );
 }

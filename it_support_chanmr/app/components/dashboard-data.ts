@@ -259,14 +259,16 @@ export const LIVE_ACTIVITIES = [
     text: "Product 'MacBook Pro' reached 1K views today",
     timeAgo: "3 hours ago",
     iconKey: "eye",
-    badgeClass: "bg-purple-100 text-purple-600 dark:bg-purple-500/10 dark:text-purple-400",
+    badgeClass:
+      "bg-purple-100 text-purple-600 dark:bg-purple-500/10 dark:text-purple-400",
   },
   {
     id: 6,
     text: "Weekly revenue report generated for admins",
     timeAgo: "4 hours ago",
     iconKey: "activity",
-    badgeClass: "bg-pink-100 text-pink-600 dark:bg-pink-500/10 dark:text-pink-400",
+    badgeClass:
+      "bg-pink-100 text-pink-600 dark:bg-pink-500/10 dark:text-pink-400",
   },
 ];
 
@@ -459,10 +461,7 @@ export const PAIRED_DEVICES: PairedDevice[] = [
 ];
 
 export type InventoryDeviceStatus =
-  | "available"
-  | "assigned"
-  | "maintenance"
-  | "retired";
+  "available" | "assigned" | "maintenance" | "retired";
 
 export type DeviceAttachments = {
   requisitionForm?: string;
@@ -520,14 +519,7 @@ export const CPU_OPTIONS = [
   "ไม่ระบุ",
 ];
 
-export const RAM_OPTIONS = [
-  "4 GB",
-  "8 GB",
-  "16 GB",
-  "32 GB",
-  "64 GB",
-  "ไม่ระบุ",
-];
+export const RAM_OPTIONS = ["4 GB", "8 GB", "16 GB", "32 GB", "64 GB", "ไม่ระบุ"];
 
 export const HARDDISK_OPTIONS = [
   "256 GB SSD",

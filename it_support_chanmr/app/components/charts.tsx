@@ -551,7 +551,7 @@ export function SupportTicketsChart() {
           style={{
             left: `${Math.min(
               Math.max((openPts[hoveredIdx].x / width) * 100, 14),
-              84
+              84,
             )}%`,
             top: "12%",
             transform: "translate(-50%, 0)",

@@ -1,9 +1,6 @@
 "use client";
 import Link from "next/link";
-import { 
-  usePathname,
-  useRouter 
-} from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import {
   ChevronDownIcon,
@@ -44,10 +41,7 @@ function renderIcon(key: string, className = "", size = 16) {
   return <Icon size={size} className={className} />;
 }
 
-const PAGE_HEADINGS: Record<
-  string,
-  { title: string; breadcrumb: string }
-> = {
+const PAGE_HEADINGS: Record<string, { title: string; breadcrumb: string }> = {
   home: {
     title: "รายการอุปกรณ์ที่จับคู่กับพนักงาน",
     breadcrumb: "ข้อมูลอุปกรณ์ที่จับคู่กับพนักงาน",
@@ -70,9 +64,13 @@ const PAGE_HEADINGS: Record<
   },
 };
 
-export default function DashboardShell({ children }: { children: React.ReactNode }) {
+export default function DashboardShell({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const pathname = usePathname();
-  const router = useRouter(); 
+  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
@@ -184,7 +182,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
                           {renderIcon(
                             item.iconKey,
                             isActive ? "text-primary" : "text-muted-foreground",
-                            16
+                            16,
                           )}
                           <span className="flex-1 truncate">{item.label}</span>
                         </Link>
@@ -268,14 +266,19 @@ export default function DashboardShell({ children }: { children: React.ReactNode
 
         {/* Scrollable Main Content */}
         <main className="flex flex-1 flex-col justify-between overflow-y-auto p-4 lg:p-6">
-          
-          <div className="mx-auto w-full max-w-[1440px] space-y-5" key={pathname}>
+          <div
+            className="mx-auto w-full max-w-[1440px] space-y-5"
+            key={pathname}
+          >
             {/* ส่วนหัวข้อหน้าและ Breadcrumb จาก PAGE_HEADINGS */}
             <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
               <h1 className="text-lg font-bold tracking-tight text-foreground">
                 {currentHeading.title}
               </h1>
-              <nav aria-label="Breadcrumb" className="text-xs text-muted-foreground">
+              <nav
+                aria-label="Breadcrumb"
+                className="text-xs text-muted-foreground"
+              >
                 <span>หน้าหลัก</span>
                 <span className="mx-1.5">/</span>
                 <span className="font-medium text-foreground">
@@ -290,7 +293,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           <footer className="mx-auto mt-8 flex w-full max-w-[1440px] flex-col items-center justify-between gap-2 border-t border-border pt-4 text-xs text-muted-foreground sm:flex-row">
             <p>Copyrights © All Rights Reserved by Chan M&amp;R Management.</p>
             <p className="text-destructive">
-              ** ควรใช้ Google Chrome ในการเปิดใช้งานเพื่อให้ระบบทำงานได้อย่างเต็มประสิทธิภาพ
+              ** ควรใช้ Google Chrome
+              ในการเปิดใช้งานเพื่อให้ระบบทำงานได้อย่างเต็มประสิทธิภาพ
             </p>
           </footer>
         </main>

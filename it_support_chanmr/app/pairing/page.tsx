@@ -1,6 +1,6 @@
-import { Suspense } from 'react';
-import { getAssignments, getDevices, getEmployees } from '@/lib/api';
-import { PairingView } from './pairing-view';
+import { Suspense } from "react";
+import { getAssignments, getDevices, getEmployees } from "@/lib/api";
+import { PairingView } from "./pairing-view";
 
 async function PairingData() {
   const [employees, devices, assignments] = await Promise.all([
@@ -20,7 +20,11 @@ async function PairingData() {
 
 export default function PairingPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-muted-foreground">กำลังโหลดข้อมูล...</p>}>
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">กำลังโหลดข้อมูล...</p>
+      }
+    >
       <PairingData />
     </Suspense>
   );

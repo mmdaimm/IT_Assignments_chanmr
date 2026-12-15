@@ -9,10 +9,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "./icons";
-import {
-
-  DeviceAttachments,
-} from "./dashboard-data";
+import { DeviceAttachments } from "./dashboard-data";
 
 type SelectOption = { value: string; label: string };
 
