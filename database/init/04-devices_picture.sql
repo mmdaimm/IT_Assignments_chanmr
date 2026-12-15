@@ -1,4 +1,5 @@
-CREATE TABLE device_pictures (
+-- API สร้างตารางนี้ให้เองตอนเริ่มทำงานด้วย (it_support_api/src/migrate.ts) แก้โครงสร้างต้องแก้ทั้งสองที่
+CREATE TABLE IF NOT EXISTS device_pictures (
   id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   device_id  INT UNSIGNED NOT NULL,
   slot_key   VARCHAR(50) NOT NULL,   -- เก็บชื่อช่อง เช่น 'front', 'back', 'serial', 'extra1', 'extra2'

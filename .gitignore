@@ -1,7 +1,7 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
-# dependencies
-/node_modules
+# dependencies (ทุกโฟลเดอร์ ไม่ใช่แค่ที่ root)
+node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -30,9 +30,10 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# local env files
-.env*.local
+# env files: มีรหัสผ่าน ห้าม commit (ใช้ .env.example เป็นตัวอย่างแทน)
 .env
+.env.*
+!.env.example
 
 # vercel
 .vercel

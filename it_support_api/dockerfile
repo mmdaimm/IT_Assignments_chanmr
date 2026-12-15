@@ -12,6 +12,8 @@ ENV NODE_ENV=production
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
+# โฟลเดอร์เก็บรูปที่อัปโหลด: ต้องให้ user node เขียนได้ (ไม่งั้น API เปิดไม่ขึ้น)
+RUN mkdir -p uploads/devices && chown -R node:node uploads
 USER node
 EXPOSE 4000
 CMD ["node", "dist/server.js"]

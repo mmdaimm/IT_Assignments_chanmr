@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { pool } from './db';
+import { runMigrations } from './migrate';
 import { UPLOAD_ROOT } from './lib/uploads';
 import employeesRoutes from './routes/employees';
 import devicesRoutes from './routes/devices';
@@ -12,6 +13,8 @@ import settingsRoutes from './routes/settings';
 const app = Fastify({ logger: true });
 
 const start = async () => {
+  await runMigrations(app.log);
+
   await app.register(cors, {
     origin: (process.env.CORS_ORIGIN ?? 'http://localhost:3000').split(','),
     // ค่าเริ่มต้นของ cors ไม่รวม PATCH/DELETE ต้องระบุเอง

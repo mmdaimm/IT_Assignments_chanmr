@@ -1,0 +1,13 @@
+# dependencies (ติดตั้งใหม่ด้วย npm install)
+node_modules/
+
+# build output (npm run build)
+dist/
+
+# รูปที่ผู้ใช้อัปโหลด: เป็นข้อมูล ไม่ใช่โค้ด
+uploads/
+
+# รหัสผ่าน DB และค่าลับอื่น ๆ (ใช้ .env.example เป็นตัวอย่างแทน)
+.env
+.env.*
+!.env.example
