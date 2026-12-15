@@ -75,8 +75,9 @@ export type DeviceType =
   "LAPTOP" | "DESKTOP" | "MONITOR" | "PRINTER" | "NETWORK" | "PHONE" | "DESKTOP SET";
 export type DeviceStatus = "active" | "maintenance" | "inactive";
 
-// เรียกจากฝั่ง server ของ Next.js
-// ใน Docker ต้องใช้ http://api:4000 (ตัวแปร API_URL) ถ้ารันบนเครื่องจะ fallback เป็น localhost
+// ฝั่ง server ของ Next.js ใน Docker ใช้ API_URL (http://api:4000)
+// ฝั่ง browser ไม่เห็น API_URL จึงใช้ NEXT_PUBLIC_API_URL แล้ว fallback เป็น localhost
+// ทุกหน้าควรเรียก API ผ่านฟังก์ชันในไฟล์นี้ ไม่ต้อง fetch เอง
 const API_URL =
   process.env.API_URL ??
   process.env.NEXT_PUBLIC_API_URL ??
@@ -93,11 +94,16 @@ async function send<T>(
   path: string,
   body: unknown,
 ): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => null);
     throw new Error(err?.message ?? "บันทึกไม่สำเร็จ");
@@ -133,6 +139,27 @@ export const createDevice = (input: DeviceInput) =>
   send<Device>("POST", "/devices", input);
 export const updateDevice = (id: number, input: DeviceInput) =>
   send<Device>("PATCH", `/devices/${id}`, input);
+
+export type EmployeeInput = Partial<Omit<Employee, "id" | "device_count">>;
+
+export type AssignmentInput = {
+  device_id?: number;
+  employee_id?: number;
+  assigned_at?: string;
+  returned_at?: string | null;
+  note?: string | null;
+};
+
+// API คืนข้อมูลพนักงานโดยไม่มี device_count
+export const createEmployee = (input: EmployeeInput) =>
+  send<Omit<Employee, "device_count">>("POST", "/employees", input);
+export const updateEmployee = (id: number, input: EmployeeInput) =>
+  send<Omit<Employee, "device_count">>("PATCH", `/employees/${id}`, input);
+
+export const createAssignment = (input: AssignmentInput) =>
+  send<DeviceAssignmentRow>("POST", "/assignments", input);
+export const updateAssignment = (id: number, input: AssignmentInput) =>
+  send<DeviceAssignmentRow>("PATCH", `/assignments/${id}`, input);
 
 export const getEmployees = () => request<Employee[]>("/employees");
 export const getDevices = () => request<Device[]>("/devices");

@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { type Employee, getEmployees } from "@/lib/api";
+import {
+  type Employee,
+  createEmployee,
+  getEmployees,
+  updateEmployee,
+} from "@/lib/api";
 import {
   TableCardShell,
   FilterToolbarCard,
@@ -89,29 +94,18 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
       status,
     };
 
-    const url = editing
-      ? `${process.env.NEXT_PUBLIC_API_URL}/employees/${editing.id}`
-      : `${process.env.NEXT_PUBLIC_API_URL}/employees`;
-
-    const res = await fetch(url, {
-      method: editing ? "PATCH" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-
-    if (!res.ok) {
-      alert("บันทึกข้อมูลไม่สำเร็จ กรุณาตรวจสอบรหัสพนักงานซ้ำ");
+    let returned;
+    try {
+      returned = editing
+        ? await updateEmployee(editing.id, payload)
+        : await createEmployee(payload);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "บันทึกข้อมูลไม่สำเร็จ");
       return;
     }
-    const body = await res.json().catch(() => null);
-    const returned = body?.data ?? body;
 
     if (editing) {
-      const updated: Employee = {
-        ...editing,
-        ...payload,
-        ...(returned && typeof returned === "object" ? returned : {}),
-      };
+      const updated: Employee = { ...editing, ...returned };
       setFetchedEmployees((prev) =>
         (prev.length > 0 ? prev : listEmployees).map((emp) =>
           emp.id === editing.id ? updated : emp,
@@ -119,12 +113,7 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
       );
       setEditing(null);
     } else {
-      const created: Employee = {
-        id: returned?.id ?? Date.now(),
-        device_count: 0,
-        ...payload,
-        ...(returned && typeof returned === "object" ? returned : {}),
-      };
+      const created: Employee = { device_count: 0, ...returned };
       setFetchedEmployees((prev) => [
         created,
         ...(prev.length > 0 ? prev : listEmployees),
@@ -135,17 +124,10 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
 
   const handleDelete = async () => {
     if (!deleting) return;
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/employees/${deleting.id}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "INACTIVE" }),
-      },
-    );
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => null);
-      alert(errBody?.message ?? "อัปเดตสถานะไม่สำเร็จ");
+    try {
+      await updateEmployee(deleting.id, { status: "INACTIVE" });
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "อัปเดตสถานะไม่สำเร็จ");
       return;
     }
     setFetchedEmployees((prev) =>

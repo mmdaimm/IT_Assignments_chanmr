@@ -12,7 +12,7 @@ const bodyProps = {
   device_name: { type: 'string', minLength: 1 },
   device_type: {
     type: 'string',
-    enum: ['LAPTOP', 'DESKTOP', 'MONITOR', 'PRINTER', 'PHONE', 'NETWORK', 'OTHER'],
+    enum: ['LAPTOP', 'DESKTOP', 'MONITOR', 'PRINTER', 'PHONE', 'NETWORK', 'DESKTOP SET'],
   },
   brand: { type: ['string', 'null'] },
   model: { type: ['string', 'null'] },
@@ -22,6 +22,7 @@ const bodyProps = {
   cpu: { type: ['string', 'null'] },
   vga: { type: ['string', 'null'] },
   ram: { type: ['string', 'null'] },
+  hdd: { type: ['string', 'null']},
   monitor: { type: ['string', 'null'] },
   picture: { type: ['string', 'null'] },
   purchase_date: { type: ['string', 'null'] },
@@ -88,9 +89,12 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       const cols = UPDATABLE.filter((k) => req.body[k] !== undefined);
       const sets = cols.map((k) => `${k} = ?`).join(', ');
       const values = [...cols.map((k) => req.body[k]), req.params.id];
+      // ทุกคำสั่งใน transaction ต้องรันผ่าน conn ตัวเดียวกัน (ไม่ใช่ pool)
+      // ไม่งั้น commit/rollback จะไม่มีผลกับคำสั่งเหล่านั้น
       const conn = await pool.getConnection();
       try {
-        const [result] = await pool.execute<ResultSetHeader>(
+        await conn.beginTransaction();
+        const [result] = await conn.execute<ResultSetHeader>(
           `UPDATE devices SET ${sets} WHERE id = ?`,
           values,
         );

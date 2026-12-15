@@ -99,7 +99,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
 
       const [devices] = await pool.query<RowDataPacket[]>(
         `SELECT a.id AS assignment_id, a.assigned_at,
-                d.id AS device_id, d.device_type, d.brand, d.model,
+                d.id AS device_id, d.device_name, d.device_type, d.brand, d.model,
                 d.serial_number, d.teamview_id
          FROM device_assignments a
          JOIN devices d ON d.id = a.device_id

@@ -5,7 +5,7 @@ import {
   type DeviceAssignmentRow,
   Device,
   Employee,
-  getAssignments,
+  updateAssignment,
 } from "@/lib/api";
 import {
   TableCardShell,
@@ -137,30 +137,22 @@ export function MatchedView({
     e.preventDefault();
     if (!returning || !returnDate) return;
 
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/assignments/${returning.id}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ returned_at: returnDate }),
-      },
-    );
-
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => null);
-      alert(errBody?.message ?? "บันทึกการคืนอุปกรณ์ไม่สำเร็จ");
+    let saved: DeviceAssignmentRow;
+    try {
+      saved = await updateAssignment(returning.id, { returned_at: returnDate });
+    } catch (err) {
+      alert(
+        err instanceof Error ? err.message : "บันทึกการคืนอุปกรณ์ไม่สำเร็จ",
+      );
       return;
     }
 
-    const saved: DeviceAssignmentRow = await res.json();
+    // API คืนแถวที่อัปเดตครบทุกคอลัมน์แล้ว จึงแทนที่แถวเดิมได้เลย
     setFetchedAssignments((prev) =>
       (prev ?? deviceAssign ?? []).map((row) =>
-        row.id === returning.id ? saved : row,
+        row.id === saved.id ? saved : row,
       ),
     );
-    const latestAssignments = await getAssignments();
-    setFetchedAssignments(latestAssignments);
-    setReturning(null);
     setReturning(null);
   };
 

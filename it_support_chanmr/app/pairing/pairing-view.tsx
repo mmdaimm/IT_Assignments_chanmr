@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  createAssignment,
   getAssignments,
   getEmployees,
   getDevices,
@@ -160,34 +161,23 @@ export function PairingView({
     if (queue.length === 0 || !assignedAt) return;
     setSubmitting(true);
 
-    const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
     let successCount = 0;
     const errors: string[] = [];
 
     for (const item of queue) {
       try {
-        const res = await fetch(`${apiBase}/assignments`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            device_id: item.device.id,
-            employee_id: item.employee.id,
-            assigned_at: assignedAt,
-            returned_at: null,
-            note: note.trim() || null,
-          }),
+        await createAssignment({
+          device_id: item.device.id,
+          employee_id: item.employee.id,
+          assigned_at: assignedAt,
+          returned_at: null,
+          note: note.trim() || null,
         });
-
-        if (!res.ok) {
-          const errBody = await res.json().catch(() => null);
-          errors.push(
-            `${item.device.device_name}: ${errBody?.message ?? "บันทึกไม่สำเร็จ"}`,
-          );
-        } else {
-          successCount++;
-        }
-      } catch {
-        errors.push(`${item.device.device_name}: เชื่อมต่อเซิร์ฟเวอร์ไม่ได้`);
+        successCount++;
+      } catch (err) {
+        errors.push(
+          `${item.device.device_name}: ${err instanceof Error ? err.message : "บันทึกไม่สำเร็จ"}`,
+        );
       }
     }
 

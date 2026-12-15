@@ -169,41 +169,15 @@ export function DevicesView({ devices }: { devices: Device[] }) {
     };
     try {
       const editing = formMode === "edit" && editingId !== null;
-      const url = editing
-        ? `${process.env.NEXT_PUBLIC_API_URL}/devices/${editingId}`
-        : `${process.env.NEXT_PUBLIC_API_URL}/devices`;
-      const res = await fetch(url, {
-        method: editing ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => null);
-        throw new Error(errBody?.message ?? "บันทึกข้อมูลอุปกรณ์ไม่สำเร็จ");
-      }
-      const latest = await getDevices();
-      setFetchedDevices(latest);
-      const body = await res.json().catch(() => null);
-      const returned = body?.data ?? body;
       if (editing) {
-        setFetchedDevices(
-          listDevices.map((d) =>
-            d.id === editingId
-              ? { ...d, ...payload, ...(returned?.id ? returned : {}) }
-              : d,
-          ),
-        );
+        await updateDevice(editingId, payload);
       } else {
-        const created: Device = {
-          id: returned?.id ?? Date.now(),
-          purchase_date: null,
-          warranty_expiry: null,
-          ...payload,
-          ...(returned?.id ? returned : {}),
-        };
-        setFetchedDevices((prev) => [created, ...(prev ?? listDevices)]);
-        setCurrentPage(1);
+        await createDevice(payload);
       }
+      // ใช้ข้อมูลล่าสุดจาก DB เป็นแหล่งเดียว ไม่ประกอบแถวเองในหน้า
+      // (เคยทำให้แถวที่เพิ่งเพิ่มโผล่ซ้ำ หรือค่าเก่าทับค่าใหม่)
+      setFetchedDevices(await getDevices());
+      if (!editing) setCurrentPage(1);
       setFormMode("list");
     } catch (err) {
       setFormError(
@@ -216,26 +190,13 @@ export function DevicesView({ devices }: { devices: Device[] }) {
   const handleDelete = async () => {
     if (!deleting) return;
     try {
-      const apiBase =
-        process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
-      const res = await fetch(`${apiBase}/devices/${deleting.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "RETIRED" }),
-      });
-
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => null);
-        alert(errBody?.message ?? "เปลี่ยนสถานะอุปกรณ์ไม่สำเร็จ");
-        return;
-      }
-
-      const latest = await getDevices();
-      setFetchedDevices(latest);
+      await updateDevice(deleting.id, { status: "RETIRED" });
+      setFetchedDevices(await getDevices());
       setDeleting(null);
     } catch (err) {
-      console.error(err);
-      alert("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+      alert(
+        err instanceof Error ? err.message : "เปลี่ยนสถานะอุปกรณ์ไม่สำเร็จ",
+      );
     }
   };
   if (formMode !== "list") {
