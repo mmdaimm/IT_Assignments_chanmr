@@ -100,11 +100,9 @@ export function MatchedView({
     },
   });
 
-  const [fetchedAssignments, setFetchedAssignments] = useState<
-    DeviceAssignmentRow[]
-  >([]);
-  const listAssignments =
-    fetchedAssignments.length > 0 ? fetchedAssignments : (deviceAssign ?? []);
+  // เริ่มจากข้อมูลที่โหลดมาจาก server แล้วแก้ใน state นี้ทุกครั้งที่บันทึกคืน
+  const [listAssignments, setListAssignments] =
+    useState<DeviceAssignmentRow[]>(deviceAssign);
   const filtered = useMemo(() => {
     const qs = [applied.query, quickSearch]
       .map((s) => s.trim().toLowerCase())
@@ -167,10 +165,8 @@ export function MatchedView({
     }
 
     // API คืนแถวที่อัปเดตครบทุกคอลัมน์แล้ว จึงแทนที่แถวเดิมได้เลย
-    setFetchedAssignments((prev) =>
-      (prev ?? deviceAssign ?? []).map((row) =>
-        row.id === saved.id ? saved : row,
-      ),
+    setListAssignments((prev) =>
+      prev.map((row) => (row.id === saved.id ? saved : row)),
     );
     setReturnBusy(false);
     setReturning(null);
@@ -238,7 +234,7 @@ export function MatchedView({
             {paginated.length === 0 ? (
               <tr>
                 <td
-                  colSpan={5}
+                  colSpan={7}
                   className="px-4 py-10 text-center text-xs text-muted-foreground"
                 >
                   ไม่พบข้อมูลอุปกรณ์ที่ตรงกับเงื่อนไขการค้นหา
@@ -285,11 +281,18 @@ export function MatchedView({
                       <RowActions
                         label={`${deviceName} - ${employeeFullName}`}
                         onView={() => setViewing(item)}
-                        onDelete={() => {
-                          setReturnDate(new Date().toLocaleDateString("en-CA"));
-                          setReturnError(null);
-                          setReturning(item);
-                        }}
+                        // คืนแล้วไม่ต้องมีปุ่มลบ กันบันทึกวันที่คืนทับของเดิม
+                        onDelete={
+                          isActive
+                            ? () => {
+                                setReturnDate(
+                                  new Date().toLocaleDateString("en-CA"),
+                                );
+                                setReturnError(null);
+                                setReturning(item);
+                              }
+                            : undefined
+                        }
                       />
                     </td>
                   </tr>

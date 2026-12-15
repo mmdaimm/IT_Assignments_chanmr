@@ -43,7 +43,7 @@ export function PairingView({
   const [selectedEmpId, setSelectedEmpId] = useState<number | null>(null);
   const [empDropdownOpen, setEmpDropdownOpen] = useState(false);
 
-  // State สำหรับค้นหาและเลือกอุปกรณ์ (ไม่รวม RETIRED)
+  // State สำหรับค้นหาและเลือกอุปกรณ์ (เฉพาะที่ว่างหรือคืนแล้ว)
   const [devSearch, setDevSearch] = useState("");
   const [selectedDevId, setSelectedDevId] = useState<number | null>(null);
   const [devDropdownOpen, setDevDropdownOpen] = useState(false);
@@ -82,6 +82,19 @@ export function PairingView({
       .catch((err) => console.error("Failed to refresh pairing data:", err));
   }, []);
 
+  // หาประวัติการจับคู่ล่าสุดของอุปกรณ์แต่ละชิ้น (ไม่ว่าจะคืนแล้วหรือกำลังใช้งาน)
+  const latestAssignmentByDevice = useMemo(() => {
+    const map = new Map<number, DeviceAssignmentRow>();
+    for (const a of latestAssignments) {
+      const existing = map.get(a.device_id);
+      // เลือกรายการที่มี id ล่าสุด
+      if (!existing || a.id > existing.id) {
+        map.set(a.device_id, a);
+      }
+    }
+    return map;
+  }, [latestAssignments]);
+
   // 1. กรองพนักงานเฉพาะ ACTIVE + คำค้นหา (รหัส, ชื่อ, นามสกุล, แผนก)
   const activeEmployees = useMemo(() => {
     const q = empSearch.trim().toLowerCase();
@@ -94,11 +107,17 @@ export function PairingView({
     });
   }, [employees, empSearch]);
 
-  // 2. กรองอุปกรณ์ที่ไม่ใช่ RETIRED + คำค้นหา (ชื่ออุปกรณ์, serial, teamview, ยี่ห้อ, รุ่น, ประเภท)
+  // 2. กรองเฉพาะอุปกรณ์ที่ว่าง/คืนแล้ว + คำค้นหา (ชื่ออุปกรณ์, serial, teamview, ยี่ห้อ, รุ่น, ประเภท)
   const availableDevices = useMemo(() => {
     const q = devSearch.trim().toLowerCase();
-    return devices.filter((d) => {
-      if (d.status === "RETIRED") return false;
+    return latestDevices.filter((d) => {
+      // ตัด RETIRED และ REPAIR ออก
+      if (d.status !== "AVAILABLE") return false;
+      // ตัดอุปกรณ์ที่ยังถูกจับคู่อยู่ (รายการล่าสุดยังไม่มี returned_at)
+      const latest = latestAssignmentByDevice.get(d.id);
+      if (latest && latest.returned_at === null) return false;
+      // ตัดอุปกรณ์ที่เพิ่มลงตารางด้านล่างแล้ว
+      if (queue.some((item) => item.device.id === d.id)) return false;
       if (!q) return true;
       const text = [
         d.device_name,
@@ -114,20 +133,7 @@ export function PairingView({
         .toLowerCase();
       return text.includes(q);
     });
-  }, [devices, devSearch]);
-
-  // หาประวัติการจับคู่ล่าสุดของอุปกรณ์แต่ละชิ้น (ไม่ว่าจะคืนแล้วหรือกำลังใช้งาน)
-  const latestAssignmentByDevice = useMemo(() => {
-    const map = new Map<number, DeviceAssignmentRow>();
-    for (const a of latestAssignments) {
-      const existing = map.get(a.device_id);
-      // เลือกรายการที่มี id ล่าสุด
-      if (!existing || a.id > existing.id) {
-        map.set(a.device_id, a);
-      }
-    }
-    return map;
-  }, [latestAssignments]);
+  }, [latestDevices, devSearch, latestAssignmentByDevice, queue]);
 
   // กดปุ่ม "เพิ่ม" เพื่อนำข้อมูลลงตารางด้านล่าง
   const handleAddToQueue = () => {
@@ -140,7 +146,7 @@ export function PairingView({
     }
 
     const emp = employees.find((e) => e.id === selectedEmpId);
-    const dev = devices.find((d) => d.id === selectedDevId);
+    const dev = latestDevices.find((d) => d.id === selectedDevId);
     if (!emp || !dev) return;
 
     // ป้องกันเพิ่มอุปกรณ์ชิ้นเดิมซ้ำในตารางเดียวกัน
@@ -340,12 +346,11 @@ export function PairingView({
               <div className="absolute z-50 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-border bg-background p-1 shadow-lg">
                 {availableDevices.length === 0 ? (
                   <div className="px-3 py-2 text-xs text-muted-foreground">
-                    ไม่พบอุปกรณ์ที่ตรงกับเงื่อนไข
+                    ไม่มีอุปกรณ์ว่างที่ตรงกับเงื่อนไข
                   </div>
                 ) : (
+                  // อุปกรณ์ใน dropdown ว่างทั้งหมด (ไม่เคยจับคู่หรือคืนแล้ว)
                   availableDevices.map((dev) => {
-                    const latest = latestAssignmentByDevice.get(dev.id);
-                    const isInUse = latest?.returned_at === null;
                     return (
                       <button
                         key={dev.id}
@@ -373,20 +378,8 @@ export function PairingView({
                             {[dev.brand, dev.model].filter(Boolean).join(" ")}
                           </span>
                         </div>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                            isInUse
-                              ? "bg-amber-100 text-amber-800"
-                              : dev.status === "AVAILABLE"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-rose-100 text-rose-800"
-                          }`}
-                        >
-                          {isInUse
-                            ? "กำลังใช้งาน"
-                            : dev.status === "AVAILABLE"
-                              ? "ว่าง"
-                              : "ส่งซ่อม"}
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium text-emerald-800">
+                          ว่าง
                         </span>
                       </button>
                     );

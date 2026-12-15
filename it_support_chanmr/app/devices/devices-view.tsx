@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState, type ChangeEvent } from "react";
+import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   type Device,
+  type DeviceAssignmentRow,
+  getAssignments,
   type SettingCategory,
   type SettingOption,
   getDeviceDisplayName,
@@ -27,8 +29,13 @@ import {
   PencilIcon,
   ShapesIcon,
   ShieldCheckIcon,
+  UserIcon,
 } from "../components/icons";
-import { DetailDialog, RichContent } from "../components/detail-dialog";
+import {
+  DetailDialog,
+  DetailEmpty,
+  RichContent,
+} from "../components/detail-dialog";
 import { RichTextEditor } from "../components/rich-text-editor";
 import {
   ConfirmDialog,
@@ -87,6 +94,29 @@ export function DevicesView({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Device | null>(null);
+  // ประวัติการจับคู่ของอุปกรณ์ที่กำลังดู (ใหม่ไปเก่า): null = กำลังโหลด
+  const [history, setHistory] = useState<DeviceAssignmentRow[] | "error" | null>(
+    null,
+  );
+  // กันผลของอุปกรณ์ก่อนหน้ามาทับ ถ้าผู้ใช้ปิดแล้วเปิดดูชิ้นอื่นเร็ว ๆ
+  const viewRequest = useRef(0);
+  const openView = async (dev: Device) => {
+    const req = ++viewRequest.current;
+    setViewing(dev);
+    setHistory(null);
+    try {
+      const all = await getAssignments();
+      const rows = all
+        .filter((a) => a.device_id === dev.id)
+        .sort(
+          (a, b) =>
+            b.assigned_at.localeCompare(a.assigned_at) || b.id - a.id,
+        );
+      if (req === viewRequest.current) setHistory(rows);
+    } catch {
+      if (req === viewRequest.current) setHistory("error");
+    }
+  };
   const [deleting, setDeleting] = useState<Device | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [reloadFailed, setReloadFailed] = useState(false);
@@ -671,7 +701,7 @@ export function DevicesView({
                     <td className="px-4 py-3 text-center">
                       <RowActions
                         label={displayName}
-                        onView={() => setViewing(item)}
+                        onView={() => openView(item)}
                         onEdit={() => openEditForm(item)}
                         onDelete={() => openDelete(item)}
                       />
@@ -794,6 +824,53 @@ export function DevicesView({
                   },
                 ]
               : []),
+            {
+              title: `ประวัติการจับคู่${Array.isArray(history) ? ` (${history.length})` : ""}`,
+              content:
+                history === null ? (
+                  <DetailEmpty>กำลังโหลด...</DetailEmpty>
+                ) : history === "error" ? (
+                  <DetailEmpty>โหลดประวัติการจับคู่ไม่สำเร็จ</DetailEmpty>
+                ) : history.length === 0 ? (
+                  <DetailEmpty>ยังไม่เคยจับคู่กับพนักงาน</DetailEmpty>
+                ) : (
+                  <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+                    {history.map((a) => {
+                      const inUse = a.returned_at === null;
+                      return (
+                        <li
+                          key={a.id}
+                          className="flex items-center gap-3 bg-muted/40 px-4 py-3"
+                        >
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground ring-1 ring-border">
+                            <UserIcon size={16} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-foreground">
+                              {a.first_name} {a.last_name}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {[a.employee_code, a.department]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right text-xs text-muted-foreground">
+                            <p>เบิก {a.assigned_at}</p>
+                            {inUse ? (
+                              <p className="font-medium text-emerald-600 dark:text-emerald-400">
+                                กำลังใช้งาน
+                              </p>
+                            ) : (
+                              <p>คืน {a.returned_at}</p>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ),
+            },
           ]}
           footer={
             <button

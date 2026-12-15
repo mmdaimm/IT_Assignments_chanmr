@@ -229,7 +229,8 @@ export function RowActions({
   label: string;
   onView: () => void;
   onEdit?: () => void;
-  onDelete: () => void;
+  /** ไม่ส่งมา = ไม่แสดงปุ่มลบ */
+  onDelete?: () => void;
 }) {
   return (
     <div className="flex items-center justify-center gap-1.5">
@@ -253,15 +254,17 @@ export function RowActions({
           <PencilIcon size={14} />
         </button>
       )}
-      <button
-        type="button"
-        onClick={onDelete}
-        title="ลบรายการ"
-        aria-label={`ลบ ${label}`}
-        className="flex h-7 w-7 items-center justify-center rounded-md text-rose-500 transition-colors hover:bg-rose-500/10"
-      >
-        <Trash2Icon size={14} />
-      </button>
+      {onDelete && (
+        <button
+          type="button"
+          onClick={onDelete}
+          title="ลบรายการ"
+          aria-label={`ลบ ${label}`}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-rose-500 transition-colors hover:bg-rose-500/10"
+        >
+          <Trash2Icon size={14} />
+        </button>
+      )}
     </div>
   );
 }
