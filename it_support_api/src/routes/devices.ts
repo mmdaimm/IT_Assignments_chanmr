@@ -87,20 +87,36 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       const cols = UPDATABLE.filter((k) => req.body[k] !== undefined);
       const sets = cols.map((k) => `${k} = ?`).join(', ');
       const values = [...cols.map((k) => req.body[k]), req.params.id];
+      const conn = await pool.getConnection();
       try {
         const [result] = await pool.execute<ResultSetHeader>(
           `UPDATE devices SET ${sets} WHERE id = ?`,
           values,
         );
         if (result.affectedRows === 0) {
+          await conn.rollback();
           return reply.code(404).send({ message: 'ไม่พบอุปกรณ์' });
         }
+        // หากเปลี่ยนสถานะอุปกรณ์เป็น RETIRED ให้บันทึกคืนอุปกรณ์ที่ค้างอยู่ทันที
+        if (req.body.status === 'RETIRED') {
+          await conn.execute<ResultSetHeader>(
+            `UPDATE device_assignments
+             SET returned_at = CURDATE(),
+                 note = CONCAT_WS(' | ', note, 'คืนอัตโนมัติเนื่องจากปลดระวางอุปกรณ์')
+             WHERE device_id = ? AND returned_at IS NULL`,
+            [req.params.id],
+          );
+        }
+        await conn.commit();
         return { id: req.params.id, ...req.body };
       } catch (err: unknown) {
+        await conn.rollback();
         if ((err as { code?: string })?.code === 'ER_DUP_ENTRY') {
           return reply.code(409).send({ message: 'Serial Number ซ้ำในระบบ' });
         }
         throw err;
+      } finally {
+        conn.release();
       }
     },
   );

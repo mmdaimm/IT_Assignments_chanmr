@@ -1,7 +1,9 @@
 "use client";
-
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { 
+  usePathname,
+  useRouter 
+} from "next/navigation";
 import React, { useEffect, useState } from "react";
 import {
   ChevronDownIcon,
@@ -31,7 +33,7 @@ const ICON_MAP: Record<string, React.FC<IconProps>> = {
 
 const NAV_HREF: Record<string, string> = {
   home: "/",
-  "device-pairing": "/matched",
+  "device-pairing": "/pairing",
   devices: "/devices",
   employees: "/employees",
   settings: "/settings",
@@ -70,11 +72,11 @@ const PAGE_HEADINGS: Record<
 
 export default function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter(); 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-
   useEffect(() => {
     const root = document.documentElement;
     if (darkMode) {
@@ -107,8 +109,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       href === "/" ? pathname === "/" : pathname.startsWith(href),
     )?.[0] ?? "home";
 
-  const activeHeading = PAGE_HEADINGS[activeNav] ?? PAGE_HEADINGS.home;
-
+  const currentHeading = PAGE_HEADINGS[activeNav] ?? PAGE_HEADINGS.home;
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
       {/* Mobile Drawer Backdrop */}
@@ -169,7 +170,10 @@ export default function DashboardShell({ children }: { children: React.ReactNode
                       <li key={item.id}>
                         <Link
                           href={NAV_HREF[item.id] ?? "/"}
-                          onClick={() => setMobileMenuOpen(false)}
+                          onClick={() => {
+                            setMobileMenuOpen(false);
+                            router.refresh();
+                          }}
                           aria-current={isActive ? "page" : undefined}
                           className={`flex w-full items-center gap-2.5 rounded-md px-3 py-[7px] text-left text-[13px] font-medium transition-colors ${
                             isActive
@@ -264,7 +268,21 @@ export default function DashboardShell({ children }: { children: React.ReactNode
 
         {/* Scrollable Main Content */}
         <main className="flex flex-1 flex-col justify-between overflow-y-auto p-4 lg:p-6">
-          <div className="mx-auto w-full max-w-[1440px] space-y-5">
+          
+          <div className="mx-auto w-full max-w-[1440px] space-y-5" key={pathname}>
+            {/* ส่วนหัวข้อหน้าและ Breadcrumb จาก PAGE_HEADINGS */}
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+              <h1 className="text-lg font-bold tracking-tight text-foreground">
+                {currentHeading.title}
+              </h1>
+              <nav aria-label="Breadcrumb" className="text-xs text-muted-foreground">
+                <span>หน้าหลัก</span>
+                <span className="mx-1.5">/</span>
+                <span className="font-medium text-foreground">
+                  {currentHeading.breadcrumb}
+                </span>
+              </nav>
+            </div>
             {children}
           </div>
 

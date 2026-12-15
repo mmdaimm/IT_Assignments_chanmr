@@ -1,10 +1,25 @@
 import { Suspense } from 'react';
-import { getAssignments } from '@/lib/api';
+import { 
+  getAssignments, 
+  getDevices, 
+  getEmployees 
+} from '@/lib/api';
 import { MatchedView } from './matched-view';
 
 async function AssignmentsData() {
-  const assignments = await getAssignments();
-  return <MatchedView deviceAssign={assignments} />;
+  const [assignments, devices, employees] = await Promise.all([
+    getAssignments(),
+    getDevices(),
+    getEmployees(),
+  ]);
+  return (
+    <MatchedView
+      deviceAssign={assignments}
+      devices={devices}
+      employees={employees}
+      hideEdit
+    />
+  );
 }
 
 export default function MatchedPage() {

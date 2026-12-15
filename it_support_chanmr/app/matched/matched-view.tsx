@@ -1,16 +1,17 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import {
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type FormEvent
+} from 'react';
 import { 
-    DeviceType,
     type DeviceAssignmentRow,
-    DeviceStatus,
     getDeviceDisplayName,
-    getAssignments,
     Device,
     Employee,
-    getDevices,
-    getEmployees
+    getAssignments,
 } from '@/lib/api';
 import {
   TableCardShell,
@@ -18,46 +19,34 @@ import {
   ModalShell,
   RowActions
 } from '../components/management-views';
+import { 
+  DEVICE_ASSIGNMENT_ROW_EMPTY_FORM,
+  DEVICE_TYPES,
+  DeviceAssignmentRowForm,
+} from '@/lib/constants';
 
-const DEVICE_TYPES: DeviceType[] = [
-  "LAPTOP",
-  "DESKTOP",
-  "MONITOR",
-  "PRINTER",
-  "NETWORK",
-  "PHONE"
-];
+const toForm = (d: DeviceAssignmentRow): DeviceAssignmentRowForm => ({
+  device_id: d.device_id,
+  employee_id: d.employee_id,
+  assigned_at: d.assigned_at,
+  returned_at: d.returned_at ?? '',
+  note: d.note ?? '',
 
-export function MatchedView ({ 
-  deviceAssign, hideAdd = false,}: {
-    deviceAssign?: DeviceAssignmentRow[]; hideAdd?: boolean;}) {
-  const [fetchedAssignments, setFetchedAssignments] = useState<
-    DeviceAssignmentRow[] | null
-  >(null);
+  device_type: d.device_type,
+  brand: d.brand ?? '',
+  model: d.model ?? '',
+  serial_number: d.serial_number ?? '',
+  teamview_id: d.teamview_id ?? '',
 
-  const [deviceOptions, setDeviceOptions] = useState<Device[]>([]);
-  const [employeeOptions, setEmployeeOptions] = useState<Employee[]>([]);
-  
-  //list device assignment
-  useEffect(() => {
-    if (deviceAssign && deviceAssign.length > 0) return;
-    getAssignments()
-      .then(setFetchedAssignments)
-      .catch((err) => console.error('Failed to fetch assignments:', err));
-  }, [deviceAssign]);
+  employee_code: d.employee_code,
+  first_name: d.first_name,
+  last_name: d.last_name,
+  department: d.department ?? '',
+});
 
-  //list devices and employees
-  useEffect(() => {
-    getDevices()
-      .then(setDeviceOptions)
-      .catch((err) => console.error('Failed to fetch devices:', err));
-    getEmployees()
-      .then(setEmployeeOptions)
-      .catch((err) => console.error('Failed to fetch employees:', err));
-  }, []);
-
-  const listAssignments = fetchedAssignments ?? deviceAssign ?? [];
-
+export function MatchedView ({ deviceAssign = [], devices = [], employees = [], hideEdit = false}: {
+    deviceAssign?: DeviceAssignmentRow[]; devices?: Device[]; employees?: Employee[]; hideEdit?: boolean;}) {
+  const [formMode, setFormMode] = useState<"list" | "add" | "edit">("list");
   const [toolbarQuery, setToolbarQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -66,68 +55,55 @@ export function MatchedView ({
     type: "all",
     status: "all",
   });
-  const [addOpen, setAddOpen] = useState(false);
   const [quickSearch, setQuickSearch] = useState("");
   const [pageSize, setPageSize] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
-  const [serialNo, setSerialNo] = useState("");
-  const [assetCode, setAssetCode] = useState("");
-  const [employeeName, setEmployeeName] = useState("");
-  const [deviceId, setDeviceId] = useState("");
-  const [employeeId, setEmployeeId] = useState("");
-  const [assignedAt, setAssignedAt] = useState("");
-  const [returnedAt, setReturnedAt] = useState("");
-  const [note, setNote] = useState("");
-  const [department, setDepartment] = useState("");
-  const [deviceType, setDeviceType] = useState<DeviceType>("LAPTOP");
-  const [status, setStatus] = useState<DeviceStatus>("active");
-  const [editing, setEditing] = useState<DeviceAssignmentRow | null>(null);
+  const [form, setForm] = useState<DeviceAssignmentRowForm>(DEVICE_ASSIGNMENT_ROW_EMPTY_FORM);
   const [returning, setReturning] = useState<DeviceAssignmentRow | null>(null);
   const [returnDate, setReturnDate] = useState("");
+  const field = (name: keyof DeviceAssignmentRowForm) => ({
+    value: form[name] === '' ? '' : String(form[name]),
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+      {
+        const val = e.target.value;
+        // ถ้าเป็นช่อง ID ให้เก็บเป็นตัวเลข (หรือ '' ถ้าเลือกค่าว่าง)
+        const parsed =
+        (name === 'device_id' || name === 'employee_id') && val !== ''
+          ? Number(val)
+          : val;
+          setForm((f) => ({ ...f, [name]: parsed })
+        );
+      },
+    });
 
+  const [fetchedAssignments, setFetchedAssignments] = useState<DeviceAssignmentRow[]>([]);
+  const listAssignments = fetchedAssignments.length > 0 ? fetchedAssignments : (deviceAssign ?? []);
   const filtered = useMemo(() => {
-  const q1 = applied.query.trim().toLowerCase();
-  const q2 = quickSearch.trim().toLowerCase();
-  const typeFilter = applied.type.trim().toUpperCase();
-  const statusFilter = applied.status.trim().toUpperCase();
+    const qs = [applied.query, quickSearch]
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const typeFilter = applied.type.trim().toUpperCase();
+    const statusFilter = applied.status.trim().toUpperCase();
 
-  return listAssignments.filter((item) => {
-    if (
-      typeFilter &&
-      typeFilter !== 'ALL' &&
-      item.device_type.toUpperCase() !== typeFilter
-    ) {
-      return false;
-    }
+    return listAssignments.filter((d) => {
+      if (typeFilter && typeFilter !== 'ALL' && d.device_type.toUpperCase() !== typeFilter) return false;
+      const rowStatus = d.returned_at === null ? 'ACTIVE' : 'RETURNED';
+      if (statusFilter && statusFilter !== 'ALL' && rowStatus !== statusFilter) return false;
 
-    const rowStatus = item.returned_at === null ? 'ACTIVE' : 'RETURNED';
-    if (statusFilter && statusFilter !== 'ALL' && rowStatus !== statusFilter) {
-      return false;
-    }
-
-    const text = [
-      getDeviceDisplayName(item),
-      item.serial_number,
-      item.teamview_id,
-      item.brand,
-      item.model,
-      item.device_type,
-      item.employee_code,
-      item.first_name,
-      item.last_name,
-      item.note,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-
-    const compactTv = (item.teamview_id ?? '').replace(/\s+/g, '').toLowerCase();
-    const match = (q: string) =>
-      !q ||
-      text.includes(q) ||
-      (compactTv.length > 0 && compactTv.includes(q.replace(/\s+/g, '')));
-
-      return match(q1) && match(q2);
+      const text = [
+        getDeviceDisplayName(d),
+        d.serial_number,
+        d.teamview_id,
+        d.teamview_id?.replace(/\s+/g, ''),
+        d.brand,
+        d.model,
+        d.device_type,
+        d.employee_code,
+        d.first_name,
+        d.last_name,
+        d.note,
+      ].filter(Boolean).join(' ').toLowerCase();
+      return qs.every((q) => text.includes(q));
     });
   }, [listAssignments, applied, quickSearch]);
 
@@ -137,81 +113,12 @@ export function MatchedView ({
       () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
       [filtered, safePage, pageSize]
     );
-
-    const openAdd = () => {
-        setEditing(null);
-        setDeviceId('');
-        setEmployeeId('');
-        setAssignedAt(new Date().toISOString().slice(0, 10));
-        setReturnedAt('');
-        setNote('');
-        setAddOpen(true);
-      };
-    
-    const openEdit = (d: DeviceAssignmentRow) => {
-      setDeviceId(String(d.device_id));
-      setEmployeeId(String(d.employee_id));
-      setAssignedAt(d.assigned_at.slice(0, 10));
-      setReturnedAt(d.returned_at ? d.returned_at.slice(0, 10) : '');
-      setNote(d.note ?? '');
-      setEditing(d);
-    };
-
     const [viewing, setViewing] = useState<DeviceAssignmentRow | null>(null);
-    
-    const handleSave = async (e: React.FormEvent) => {
-      e.preventDefault();
-      const parsedDeviceId = Number(deviceId);
-      const parsedEmployeeId = Number(employeeId);
-      if (!parsedDeviceId || !parsedEmployeeId || !assignedAt) return;
-
-      const payload = {
-        device_id: parsedDeviceId,
-        employee_id: parsedEmployeeId,
-        assigned_at: assignedAt,
-        returned_at: returnedAt || null,
-        note: note.trim() || null,
-      };
-
-      const url = editing
-        ? `${process.env.NEXT_PUBLIC_API_URL}/assignments/${editing.id}`
-        : `${process.env.NEXT_PUBLIC_API_URL}/assignments`;
-
-      const res = await fetch(url, {
-        method: editing ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => null);
-        alert(errBody?.message ?? 'บันทึกรายการเบิก-จ่ายไม่สำเร็จ');
-        return;
-      }
-
-      const saved: DeviceAssignmentRow = await res.json();
-
-      if (editing) {
-        setFetchedAssignments((prev) =>
-          (prev ?? deviceAssign ?? []).map((row) =>
-            row.id === editing.id ? saved : row,
-        ),
-      );
-      setEditing(null);
-      } else {
-        setFetchedAssignments((prev) => [saved, ...(prev ?? deviceAssign ?? [])]);
-        setAddOpen(false);
-        setCurrentPage(1);
-      }
-    };
-
     const handleReturn = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!returning || !returnDate) return;
 
-      const apiBase =
-        process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
-      const res = await fetch(`${apiBase}/assignments/${returning.id}`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/assignments/${returning.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ returned_at: returnDate }),
@@ -229,8 +136,11 @@ export function MatchedView ({
           row.id === returning.id ? saved : row,
         ),
       );
+      const latestAssignments = await getAssignments();
+      setFetchedAssignments(latestAssignments);
       setReturning(null);
-    };
+      setReturning(null);
+    }
     
     return (
       <>
@@ -258,7 +168,6 @@ export function MatchedView ({
               });
               setCurrentPage(1);
             }}
-            onOpenAdd={hideAdd ? undefined : openAdd}
         />
         <TableCardShell
           pageSize={pageSize}
@@ -334,8 +243,10 @@ export function MatchedView ({
                           <RowActions
                             label={`${deviceName} - ${employeeFullName}`}
                             onView={() => setViewing(item)}
-                            onEdit={() => openEdit(item)}
-                            onDelete={() => setReturning(item)}
+                            onDelete={() => {
+                              setReturnDate(new Date().toLocaleDateString('en-CA'));
+                              setReturning(item);
+                            }}
                           />
                       </td>
                     </tr>);
@@ -394,107 +305,50 @@ export function MatchedView ({
               </dl>
             </ModalShell>
           )}
-          {(addOpen || editing) && (
-            <ModalShell
-              title={
-                editing ? "แก้ไขข้อมูลจับคู่อุปกรณ์" : "เพิ่มข้อมูลจับคู่อุปกรณ์"
-              }
-              onClose={() => {
-                setAddOpen(false);
-                setEditing(null);
-              }}
-            >
-            <form onSubmit={handleSave} className="space-y-3 text-xs">
-            <div>
-              <label className="mb-1 block font-medium text-foreground">
-                อุปกรณ์
-              </label>
-              <select
-                required
-                value={deviceId}
-                onChange={(e) => setDeviceId(e.target.value)}
-                className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-foreground outline-none focus:border-primary"
-              >
-                <option value="">- เลือกอุปกรณ์ -</option>
-                {deviceOptions.map((d) => (
-                  <option key={d.id} value={String(d.id)}>
-                    {getDeviceDisplayName(d)} · {d.device_type}
-                  </option>
-                ))}
-              </select>
+          {returning && (
+        <ModalShell
+          title="ยืนยันการคืนอุปกรณ์"
+          onClose={() => setReturning(null)}
+        >
+          <form onSubmit={handleReturn} className="space-y-4 text-xs">
+            <p className="text-foreground">
+              บันทึกคืน{' '}
+              <span className="font-semibold">
+                {getDeviceDisplayName(returning)}
+              </span>{' '}
+              จาก{' '}
+              <span className="font-semibold">
+                {returning.employee_code} · {returning.first_name}{' '}
+                {returning.last_name}
+              </span>
+            </p>
 
-            </div>
             <div>
               <label className="mb-1 block font-medium text-foreground">
-                  พนักงาน
-              </label>
-              <select
-                required
-                value={employeeId}
-                onChange={(e) => setEmployeeId(e.target.value)}
-                className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-foreground outline-none focus:border-primary"
-              >
-                <option value="">- เลือกพนักงาน -</option>
-                {employeeOptions.map((emp) => (
-                  <option key={emp.id} value={String(emp.id)}>
-                    {emp.employee_code} · {emp.first_name} {emp.last_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  วันที่เบิก
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={assignedAt}
-                  onChange={(e) => setAssignedAt(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  วันที่คืน (ว่าง = กำลังใช้งาน)
-                </label>
-                <input
-                  type="date"
-                  value={returnedAt}
-                  onChange={(e) => setReturnedAt(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block font-medium text-foreground">
-                หมายเหตุ
+                วันที่คืน
               </label>
               <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="เช่น เบิกใช้งานประจำตำแหน่ง"
+                type="date"
+                required
+                value={returnDate}
+                onChange={(e) => setReturnDate(e.target.value)}
                 className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setAddOpen(false);
-                  setEditing(null);
-                }}
+                onClick={() => setReturning(null)}
                 className="h-9 rounded-lg border border-border px-3.5 font-medium text-foreground hover:bg-muted"
               >
                 ยกเลิก
               </button>
               <button
                 type="submit"
-                className="h-9 rounded-lg bg-primary px-4 font-medium text-primary-foreground hover:opacity-90"
+                className="h-9 rounded-lg bg-rose-600 px-4 font-medium text-white hover:bg-rose-700"
               >
-                บันทึกข้อมูล
+                ยืนยันการคืน
               </button>
             </div>
           </form>

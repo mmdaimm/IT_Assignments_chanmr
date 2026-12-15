@@ -1,12 +1,19 @@
 'use client';
 
-import { useMemo, useState,useEffect, type ChangeEvent, type FormEvent } from 'react';
+import { 
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type FormEvent
+} from 'react';
 import { useRouter } from 'next/navigation';
 import {
     type Device,
     type DeviceType,
     getDeviceDisplayName,
-    getDevices
+    getDevices,
+    createDevice,
+    updateDevice,
 } from '@/lib/api';
 import {
   ChevronRightIcon,
@@ -25,222 +32,167 @@ import {
   MONITOR_OPTIONS,
   RAM_OPTIONS,
   CPU_OPTIONS,
-
 } from '../components/dashboard-data'
 import { 
   DEVICE_STATUS_DOT,
   DEVICE_STATUS_LABEL,
-  DEVICE_TYPES
+  DEVICE_TYPES,
+  COMPUTER_TYPES,
+  DeviceForm,
+  DEVICE_EMPTY_FORM
 } from '@/lib/constants';
 
-type DeviceForm = {
-  device_type: DeviceType | '';
-  brand: string;
-  model: string;
-  serial_number: string;
-  teamview_id: string;
-  color: string;
-  cpu: string;
-  ram: string;
-  vga: string;
-  monitor: string;
-  status: Device['status'];
-  notes: string;
-};
-
-const EMPTY_FORM: DeviceForm = {
-  device_type: '', brand: '', model: '', serial_number: '', teamview_id: '',
-  color: '', cpu: '', ram: '', vga: '', monitor: '', status: 'AVAILABLE', notes: '',
-};
-
-// const toForm = (d: Device): DeviceForm => ({
-//   device_type: d.device_type,
-//   brand: d.brand ?? '',
-//   model: d.model ?? '',
-//   serial_number: d.serial_number ?? '',
-//   teamview_id: d.teamview_id ?? '',
-//   color: d.color ?? '',
-//   cpu: d.cpu ?? '',
-//   ram: d.ram ?? '',
-//   vga: d.vga ?? '',
-//   monitor: d.monitor ?? '',
-//   status: d.status,            // ใช้ค่าจริง ไม่แปลง
-//   notes: d.notes ?? '',
-// });
+const toForm = (d: Device): DeviceForm => ({
+  device_type: d.device_type,
+  brand: d.brand ?? '',
+  model: d.model ?? '',
+  serial_number: d.serial_number ?? '',
+  teamview_id: d.teamview_id ?? '',
+  color: d.color ?? '',
+  cpu: d.cpu ?? '',
+  ram: d.ram ?? '',
+  vga: d.vga ?? '',
+  hdd: d.hdd ?? '',
+  monitor: d.monitor ?? '',
+  status: d.status,            // ใช้ค่าจริง ไม่แปลง
+  notes: d.notes ?? '',
+});
 
 const nz = (v: string) => v.trim() || null;
 
 export function DevicesView({ devices }: { devices: Device[] }) {
   const router = useRouter();
-  const [fetcheddevices, setFetchedDevices] = useState<Device[]>([]);
+  const [fetchedDevices, setFetchedDevices] = useState<Device[]>([]);
   const [formMode, setFormMode] = useState<"list" | "add" | "edit">("list");
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [deviceType, setDeviceType] = useState<string>("");
-  const [brand, setBrand] = useState("");
-  const [modelName, setModelName] = useState("");
-  const [serialNo, setSerialNo] = useState("");
-  const [color, setColor] = useState("");
-  const [cpu, setCpu] = useState("");
-  const [ram, setRam] = useState("");
-  const [vga, setVga] = useState("");
-  const [hdd, setHdd] = useState("");
-  const [monitor, setMonitor] = useState("");
-  const [activeRadio, setActiveRadio] = useState<"AVAILABLE" | "REPAIR" | "RETIRED">(
-      "AVAILABLE"
-  );
-  const [teamViewer, setTeamViewer] = useState("");
-  const [notes, setNotes] = useState("");
+  const [form, setForm] = useState<DeviceForm>(DEVICE_EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<Device | null>(null);
+  const [deleting, setDeleting] = useState<Device | null>(null);
   const [attachments, setAttachments] = useState<DeviceAttachments>({});
   const [currentPage, setCurrentPage] = useState(1);
   const [toolbarQuery, setToolbarQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
-  
-  useEffect(() => {
-    if (devices && devices.length > 0) return;
-    getDevices()
-      .then(setFetchedDevices)
-      .catch((err) => console.error('Failed to fetch devices:', err));
-  }, [devices]);
-  const listDevices = fetcheddevices.length > 0 ? fetcheddevices : (devices ?? []);
-  
   const [applied, setApplied] = useState({
-      query: "",
-      type: "all",
-      status: "all",
-    });
+    query: "",
+    type: "all",
+    status: "all",
+  });
+  const listDevices = fetchedDevices.length > 0 ? fetchedDevices : (devices ?? []);
   const [quickSearch, setQuickSearch] = useState("");
+
+  const field = (name: keyof DeviceForm) => ({
+    value: form[name],
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+      setForm((f) => ({ ...f, [name]: e.target.value })),
+  });
+
+  const isComputer = COMPUTER_TYPES.includes(form.device_type as DeviceType);
+  
   const filtered = useMemo(() => {
-      const qQuick = quickSearch.trim().toLowerCase();
-      const qToolbar = applied.query.trim().toLowerCase();
-      
-      return listDevices.filter((item) => {
-        if (applied.type !== "all" && item.device_type !== applied.type)
-          return false;
-        if (applied.status !== "all" && item.status !== applied.status)
-          return false;
-        const text =
-          `${item.serial_number} ${item.model} ${item.brand} ${item.device_type}`.toLowerCase();
-        if (qQuick && !text.includes(qQuick)) return false;
-        if (qToolbar && !text.includes(qToolbar)) return false;
-        return true;
-      });
+    const qs = [applied.query, quickSearch]
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+
+    return listDevices.filter((d) => {
+      if (applied.type !== 'all' && d.device_type !== applied.type) return false;
+      if (applied.status !== 'all' && d.status !== applied.status) return false;
+      const text = [
+        getDeviceDisplayName(d), d.serial_number, d.brand, d.model,
+        d.device_type, d.teamview_id,
+      ].filter(Boolean).join(' ').toLowerCase();
+      return qs.every((q) => text.includes(q));
+    });
   }, [listDevices, applied, quickSearch]);
-    const [pageSize, setPageSize] = useState(10);
-    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-    const safePage = Math.min(currentPage, totalPages);
-    const paginated = useMemo(
-        () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
-        [filtered, safePage, pageSize]
-    );
+
+  const [pageSize, setPageSize] = useState(10);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginated = useMemo(
+      () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
+      [filtered, safePage, pageSize]
+  );
+
   const openAddForm = () => {
     setEditingId(null);
-    setDeviceType("");
-    setBrand("");
-    setModelName("");
-    setSerialNo("");
-    setColor("");
-    setCpu("");
-    setRam("");
-    setVga("");
-    setHdd("");
-    setMonitor("");
-    setActiveRadio("AVAILABLE");
-    setTeamViewer("");
-    setNotes("");
-    setFormMode("add");
+    setForm(DEVICE_EMPTY_FORM);
+    setFormError(null);
+    setFormMode('add');
   };
 
   const openEditForm = (d: Device) => {
-      setEditingId(d.id);
-      setDeviceType(d.device_type);
-      setBrand(d.brand ?? "");
-      setModelName(d.model?? "");
-      setSerialNo(d.serial_number ?? "");
-      setColor(d.color ?? "");
-      setCpu(d.cpu ?? "");
-      setRam(d.ram ?? "");
-      setVga(d.vga ?? "");
-      setHdd(d.hdd ?? "");
-      setMonitor(d.monitor ?? "");
-      setActiveRadio(d.status === "AVAILABLE" ? "REPAIR" : "RETIRED");
-      setTeamViewer(d.teamview_id ?? "");
-      setNotes(d.notes ?? "");
-      setFormMode("edit");
+    setEditingId(d.id);
+    setForm(toForm(d));
+    setFormError(null);
+    setFormMode('edit');
+  };
+
+  const handleSave = async  (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.device_type) {
+      setFormError('กรุณาเลือกประเภทอุปกรณ์');
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    const payload = {
+      device_type: form.device_type,
+      brand: nz(form.brand),
+      model: nz(form.model),
+      serial_number: nz(form.serial_number),
+      teamview_id: nz(form.teamview_id),
+      color: nz(form.color),
+      cpu: nz(form.cpu),
+      ram: nz(form.ram),
+      vga: nz(form.vga),
+      hdd: nz(form.hdd),
+      monitor: nz(form.monitor),
+      status: form.status,
+      notes: nz(form.notes),
     };
-
-    const [deleting, setDeleting] = useState<Device | null>(null);
-    const [viewing, setViewing] = useState<Device | null>(null);
-
-    const handleSaveForm = async  (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!deviceType) return;
-    
-        const trimmed = {
-            device_type: deviceType as Device['device_type'],
-            brand: brand.trim() || null,
-            model: modelName.trim() || null,
-            serial_number: serialNo.trim() || null,
-            teamview_id: teamViewer.trim() || null,
+    try {
+      const editing = formMode === 'edit' && editingId !== null;
+      const url = editing
+        ? `${process.env.NEXT_PUBLIC_API_URL}/devices/${editingId}`
+        : `${process.env.NEXT_PUBLIC_API_URL}/devices`;
+      const res = await fetch(url, {
+        method: editing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        throw new Error(errBody?.message ?? 'บันทึกข้อมูลอุปกรณ์ไม่สำเร็จ');
+      }
+      const body = await res.json().catch(() => null);
+      const returned = body?.data ?? body;
+      if (editing) {
+        setFetchedDevices((listDevices.map((d)=>d.id === editingId
+          ? { ...d, ...payload, ...(returned?.id ? returned : {}) }
+          : d,
+        )))
+      } else {
+        const created: Device = {
+          id: returned?.id ?? Date.now(),
+          purchase_date: null,
+          warranty_expiry: null,
+          ...payload,
+          ...(returned?.id ? returned : {}),
         };
-        const resolvedTitle =
-            getDeviceDisplayName(trimmed);
-        if (!resolvedTitle) return;
-
-        const mappedStatus: Device['status'] =
-            activeRadio === 'AVAILABLE' ? 'AVAILABLE' : 'RETIRED';
-        
-        const payload = {
-            ...trimmed,
-           color: color.trim() || null,
-           cpu: cpu || null,
-           vga: vga.trim() || null,
-           ram: ram || null,
-           monitor: monitor || null,
-           picture: null,
-           status: mappedStatus,
-           notes: notes.trim() || null,
-        };
-
-        const isEdit = formMode === 'edit' && editingId !== null;
-        const url = isEdit ? `${process.env.NEXT_PUBLIC_API_URL}/devices/${editingId}`
-            : `${process.env.NEXT_PUBLIC_API_URL}/devices`;
-
-        const res = await fetch(url, {
-            method: isEdit ? 'PATCH' : 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-        });
-
-        if (!res.ok) {
-            const errBody = await res.json().catch(() => null);
-            alert(errBody?.message ?? 'บันทึกอุปกรณ์ไม่สำเร็จ');
-            return;
-        }
-
-        const body = await res.json().catch(() => null);
-        const returned = body?.data ?? body;
-
-        if (isEdit) {
-            setFetchedDevices((prev) =>
-                prev.map((d) =>
-                d.id === editingId ? { ...d, ...payload, ...(returned?.id ? returned : {}) } : d,
-                ),
-            );
-        } else {
-            const created: Device = {
-              id: returned?.id ?? Date.now(),
-              purchase_date: null,
-              warranty_expiry: null,
-              ...payload,
-              ...(returned?.id ? returned : {}),
-            };
-            setFetchedDevices((prev) => [created, ...prev]);
-            setCurrentPage(1);
-        }
-        setFormMode('list');
-    };
-
+        setFetchedDevices((prev) => [created, ...(prev ?? listDevices)]);
+        setCurrentPage(1);
+      }
+      setFormMode('list');
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
     if (formMode !== "list") {
         return (
           <div className="space-y-4">
@@ -255,7 +207,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
             </div>
     
             <form
-              onSubmit={handleSaveForm}
+              onSubmit={handleSave}
               className="overflow-hidden rounded-xl border border-cyan-500/40 bg-card shadow-card"
             >
               <div className="bg-cyan-500 px-5 py-3 text-sm font-semibold text-white">
@@ -273,15 +225,13 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                     <label className="mb-1.5 block text-xs font-semibold text-foreground">
                       ชื่ออุปกรณ์ <span className="text-rose-500">*</span>
                     </label>
-                    <input
-                      type="text"
-                      readOnly
+                    <input type="text" readOnly
                       value={getDeviceDisplayName({
-                          device_type: (deviceType || 'OTHER') as Device['device_type'],
-                          brand: brand.trim() || null,
-                          model: modelName.trim() || null,
-                          serial_number: serialNo.trim() || null,
-                          teamview_id: teamViewer.trim() || null,
+                          device_type: (form.device_type) as Device['device_type'],
+                          brand: nz(form.brand),
+                          model: nz(form.model),
+                          serial_number: nz(form.serial_number),
+                          teamview_id: nz(form.teamview_id),
                         })}
                       placeholder="ex. หน้าจอคอม, เครื่องปริ้น"
                       className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
@@ -295,8 +245,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                     </label>
                     <select
                       required
-                      value={deviceType}
-                      onChange={(e) => setDeviceType(e.target.value)}
+                      {...field('device_type')}
                       className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
                     >
                       <option value="">- ประเภท -</option>
@@ -316,8 +265,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                     <input
                       type="text"
                       required
-                      value={brand}
-                      onChange={(e) => setBrand(e.target.value)}
+                      {...field('brand')}
                       placeholder="ex. ยี่ห้อ dell, ยี่ห้อ hp"
                       className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
                     />
@@ -330,8 +278,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                     </label>
                     <input
                       type="text"
-                      value={modelName}
-                      onChange={(e) => setModelName(e.target.value)}
+                      {...field('model')}
                       placeholder="ex. รุ่น S2318H"
                       className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
                     />
@@ -346,8 +293,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                     <input
                       type="text"
                       required
-                      value={serialNo}
-                      onChange={(e) => setSerialNo(e.target.value)}
+                      {...field('serial_number')}
                       placeholder="ex. CN-0D5428-72201-467-6F9S"
                       className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
                     />
@@ -363,95 +309,104 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                     </label>
                     <input
                       type="text"
-                      value={color}
-                      onChange={(e) => setColor(e.target.value)}
+                      {...field('color')}
                       placeholder="ex. ดำ แดง ขาว"
                       className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
                     />
                   </div>
+                  {isComputer && (
+                  <>
+                    {/* CPU */}
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                        CPU <span className="text-rose-500">*</span>
+                      </label>
+                      <select
+                        required
+                        {...field('cpu')}
+                        className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                      >
+                        <option value="">- CPU -</option>
+                        {CPU_OPTIONS.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
     
-                  {/* CPU */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      CPU <span className="text-rose-500">*</span>
-                    </label>
-                    <select
-                      required
-                      value={cpu}
-                      onChange={(e) => setCpu(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                    >
-                      <option value="">- CPU -</option>
-                      {CPU_OPTIONS.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                    {/* RAM */}
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                        RAM
+                      </label>
+                      <select
+                        {...field('ram')}
+                        className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                      >
+                        <option value="">- RAM -</option>
+                        {RAM_OPTIONS.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
     
-                  {/* RAM */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      RAM
-                    </label>
-                    <select
-                      value={ram}
-                      onChange={(e) => setRam(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                    >
-                      <option value="">- RAM -</option>
-                      {RAM_OPTIONS.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                    {/* VGA */}
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                        VGA <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        {...field('vga')}
+                        placeholder="ex. Nvidia"
+                        className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                      />
+                    </div>
     
-                  {/* VGA */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      VGA <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={vga}
-                      onChange={(e) => setVga(e.target.value)}
-                      placeholder="ex. Nvidia"
-                      className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                    />
-                  </div>
+                    {/* HARDDISK */}
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                        HARDDISK
+                      </label>
+                      <select
+                        {...field('hdd')}
+                        className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                      >
+                        <option value="">- Harddisk -</option>
+                        {HARDDISK_OPTIONS.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
     
-                  {/* HARDDISK */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      HARDDISK
-                    </label>
-                    <select
-                      value={hdd}
-                      onChange={(e) => setHdd(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                    >
-                      <option value="">- Harddisk -</option>
-                      {HARDDISK_OPTIONS.map((h) => (
-                        <option key={h} value={h}>
-                          {h}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-    
-                  {/* Monitor */}
+                    {/* TEAM VIEWER */}
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                        TEAM VIEWER
+                      </label>
+                      <input
+                        type="text"
+                        {...field('teamview_id')}
+                        placeholder="ex. 1212221111"
+                        className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                      />
+                    </div>
+                  </>
+                  )}
+                </div>
+                {/* Monitor */}
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold text-foreground">
                       Monitor <span className="text-rose-500">*</span>
                     </label>
                     <select
-                      required
-                      value={monitor}
-                      onChange={(e) => setMonitor(e.target.value)}
+                      {...field('monitor')}
                       className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
                     >
                       <option value="">- Monitor -</option>
@@ -462,47 +417,23 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                       ))}
                     </select>
                   </div>
-    
-                  {/* TEAM VIEWER */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      TEAM VIEWER
-                    </label>
-                    <input
-                      type="text"
-                      value={teamViewer}
-                      onChange={(e) => setTeamViewer(e.target.value)}
-                      placeholder="ex. 1212221111"
-                      className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                    />
-                  </div>
-                </div>
-    
                 {/* สถานะ */}
                 <div className="flex flex-wrap items-center gap-6 pt-1">
                   <span className="text-xs font-semibold text-foreground">
                     สถานะ <span className="text-rose-500">*</span>
                   </span>
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                  {(['AVAILABLE', 'REPAIR', 'RETIRED'] as const).map((s) => (
+                  <label key={s} className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold">
                     <input
                       type="radio"
                       name="device-status"
-                      checked={activeRadio === "AVAILABLE"}
-                      onChange={() => setActiveRadio("AVAILABLE")}
-                      className="h-4 w-4 accent-emerald-600"
+                      checked={form.status === s}
+                      onChange={() => setForm((f) => ({ ...f, status: s }))}
+                      className="h-4 w-4"
                     />
-                    <span>ใช้งาน</span>
+                    <span>{DEVICE_STATUS_LABEL[s]}</span>
                   </label>
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-rose-500">
-                    <input
-                      type="radio"
-                      name="device-status"
-                      checked={activeRadio === "RETIRED"}
-                      onChange={() => setActiveRadio("RETIRED")}
-                      className="h-4 w-4 accent-rose-500"
-                    />
-                    <span>ไม่ใช้งาน</span>
-                  </label>
+                  ))}
                 </div>
     
                 {/* รายละเอียดเพิ่มเติม */}
@@ -525,8 +456,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                     </div>
                     <textarea
                       rows={6}
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
+                      {...field('notes')}
                       placeholder="กรอกรายละเอียดเพิ่มเติมเกี่ยวกับอุปกรณ์..."
                       className="w-full resize-y bg-transparent p-3.5 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
                     />
@@ -553,7 +483,10 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                     />
                   ))}
                 </div>
-    
+                {formError && (
+                  <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{formError}</p>
+                )}
+  
                 {/* Bottom Actions */}
                 <div className="flex justify-end gap-2 border-t border-border pt-4">
                   <button
@@ -563,11 +496,8 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                   >
                     กลับ
                   </button>
-                  <button
-                    type="submit"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sky-500 px-5 text-xs font-medium text-white transition-colors hover:bg-sky-600"
-                  >
-                    <span>บันทึก</span>
+                  <button type="submit" disabled={saving} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sky-500 px-5 text-xs font-medium text-white transition-colors hover:bg-sky-600 disabled:opacity-60">
+                    <span>{saving ? 'กำลังบันทึก...' : 'บันทึก'}</span>
                     <ChevronRightIcon size={14} />
                   </button>
                 </div>
@@ -593,12 +523,10 @@ export function DevicesView({ devices }: { devices: Device[] }) {
             filter2={statusFilter}
             onFilter2Change={setStatusFilter}
             filter2DefaultLabel="- สถานะอุปกรณ์ -"
-            filter2Options={[
-              { value: "available", label: "ใช้งาน" },
-              { value: "assigned", label: "ถูกเบิกใช้งาน" },
-              { value: "maintenance", label: "ส่งซ่อม" },
-              { value: "retired", label: "ไม่ใช้งาน" },
-            ]}
+            filter2Options={(Object.keys(DEVICE_STATUS_LABEL) as Device['status'][]).map((s) => ({
+              value: s,
+              label: DEVICE_STATUS_LABEL[s],
+            }))}
             onSearchSubmit={(e) => {
               e.preventDefault();
               setApplied({

@@ -231,7 +231,7 @@ export function RowActions({
 }: {
   label: string;
   onView: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -245,15 +245,17 @@ export function RowActions({
       >
         <SearchIcon size={14} />
       </button>
-      <button
-        type="button"
-        onClick={onEdit}
-        title="แก้ไขข้อมูล"
-        aria-label={`แก้ไข ${label}`}
-        className="flex h-7 w-7 items-center justify-center rounded-md text-amber-500 transition-colors hover:bg-amber-500/10"
-      >
-        <PencilIcon size={14} />
-      </button>
+      {onEdit && (
+        <button
+          type="button"
+          onClick={onEdit}
+          title="แก้ไขข้อมูล"
+          aria-label={`แก้ไข ${label}`}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-amber-500 transition-colors hover:bg-amber-500/10"
+        >
+          <PencilIcon size={14} />
+        </button>
+      )}
       <button
         type="button"
         onClick={onDelete}

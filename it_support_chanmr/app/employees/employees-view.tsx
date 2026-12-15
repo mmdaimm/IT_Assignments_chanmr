@@ -107,7 +107,6 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
       alert('บันทึกข้อมูลไม่สำเร็จ กรุณาตรวจสอบรหัสพนักงานซ้ำ');
       return;
     }
-
     const body = await res.json().catch(() => null);
     const returned = body?.data ?? body;
 

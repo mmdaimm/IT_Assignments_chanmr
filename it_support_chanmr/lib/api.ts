@@ -1,3 +1,5 @@
+export type DeviceInput = Partial<Omit<Device, 'id' | 'created_at' | 'updated_at'>>;
+
 export type Employee = {
   id: number;
   employee_code: string;
@@ -72,6 +74,19 @@ async function request<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function send<T>(method: 'POST' | 'PATCH', path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.message ?? 'บันทึกไม่สำเร็จ');
+  }
+  return res.json() as Promise<T>;
+}
+
 export function getDeviceDisplayName(d: {
   device_type: Device['device_type'];
   brand?: string | null;
@@ -95,6 +110,10 @@ export function getDeviceDisplayName(d: {
   if (tv) return tv;
   return d.device_type;
 }
+
+export const createDevice = (input: DeviceInput) => send<Device>('POST', '/devices', input);
+export const updateDevice = (id: number, input: DeviceInput) =>
+  send<Device>('PATCH', `/devices/${id}`, input);
 
 
 export const getEmployees = () => request<Employee[]>('/employees');
