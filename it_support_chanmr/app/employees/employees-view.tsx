@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   type Employee,
+  type SettingOption,
   createEmployee,
   getEmployees,
   updateEmployee,
@@ -13,12 +14,24 @@ import {
   ModalShell,
   RowActions,
 } from "../components/management-views";
-import { EMPLOYEE_DEPARTMENTS } from "../components/dashboard-data";
-import { EMPLOYEE_STATUS_DOT, EMPLOYEE_STATUS_LABEL } from "@/lib/constants";
+import {
+  EMPLOYEE_STATUS_DOT,
+  EMPLOYEE_STATUS_LABEL,
+  optionValues,
+  withCurrent,
+} from "@/lib/constants";
 
 type SelectOption = { value: string; label: string };
 
-export function EmployeesView({ employees }: { employees?: Employee[] }) {
+export function EmployeesView({
+  employees,
+  settings,
+}: {
+  employees?: Employee[];
+  settings: SettingOption[];
+}) {
+  const departments = optionValues(settings, "DEPARTMENT");
+  const locations = optionValues(settings, "LOCATION");
   const [fetchedEmployees, setFetchedEmployees] = useState<Employee[]>([]);
 
   useEffect(() => {
@@ -40,7 +53,7 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
   const [empCode, setEmpCode] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [department, setDepartment] = useState(EMPLOYEE_DEPARTMENTS[0]);
+  const [department, setDepartment] = useState("");
   const [location, setLocation] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -57,7 +70,7 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
     setEmpCode("");
     setFirstName("");
     setLastName("");
-    setDepartment(EMPLOYEE_DEPARTMENTS[0]);
+    setDepartment("");
     setLocation("");
     setPhone("");
     setEmail("");
@@ -71,7 +84,7 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
     setEmpCode(emp.employee_code);
     setFirstName(emp.first_name);
     setLastName(emp.last_name);
-    setDepartment(emp.department ?? EMPLOYEE_DEPARTMENTS[0]);
+    setDepartment(emp.department ?? "");
     setLocation(emp.location ?? "");
     setPhone(emp.phone ?? "");
     setEmail(emp.email ?? "");
@@ -202,7 +215,7 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
         filter1={deptFilter}
         onFilter1Change={setDeptFilter}
         filter1DefaultLabel="- แผนก -"
-        filter1Options={EMPLOYEE_DEPARTMENTS.map((d) => ({
+        filter1Options={departments.map((d) => ({
           value: d,
           label: d,
         }))}
@@ -429,7 +442,8 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
                   onChange={(e) => setDepartment(e.target.value)}
                   className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-foreground outline-none focus:border-primary"
                 >
-                  {EMPLOYEE_DEPARTMENTS.map((d) => (
+                  <option value="">- เลือกแผนก -</option>
+                  {withCurrent(departments, department).map((d) => (
                     <option key={d} value={d}>
                       {d}
                     </option>
@@ -440,13 +454,18 @@ export function EmployeesView({ employees }: { employees?: Employee[] }) {
                 <label className="mb-1 block font-medium text-foreground">
                   สถานที่ทำงาน
                 </label>
-                <input
-                  type="text"
+                <select
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
-                  placeholder="เช่น สำนักงานใหญ่ ชั้น 3"
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
-                />
+                  className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-foreground outline-none focus:border-primary"
+                >
+                  <option value="">- เลือกสถานที่ -</option>
+                  {withCurrent(locations, location).map((l) => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

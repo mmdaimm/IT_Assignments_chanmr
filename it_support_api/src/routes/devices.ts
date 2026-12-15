@@ -10,10 +10,8 @@ const idParams = {
 
 const bodyProps = {
   device_name: { type: 'string', minLength: 1 },
-  device_type: {
-    type: 'string',
-    enum: ['LAPTOP', 'DESKTOP', 'MONITOR', 'PRINTER', 'PHONE', 'NETWORK', 'DESKTOP SET'],
-  },
+  // ค่าที่ใช้ได้ตรวจกับตาราง setting_options ใน isKnownDeviceType
+  device_type: { type: 'string', minLength: 1, maxLength: 100 },
   brand: { type: ['string', 'null'] },
   model: { type: ['string', 'null'] },
   serial_number: { type: ['string', 'null'] },
@@ -32,6 +30,16 @@ const bodyProps = {
 } as const;
 
 const UPDATABLE = Object.keys(bodyProps);
+
+const UNKNOWN_TYPE_MSG = 'ไม่พบประเภทอุปกรณ์นี้ในหน้า Setting';
+
+const isKnownDeviceType = async (type: string) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT 1 FROM setting_options WHERE category = 'DEVICE_TYPE' AND value = ?",
+    [type],
+  );
+  return rows.length > 0;
+};
 
 const devicesRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', async () => {
@@ -57,6 +65,9 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       const cols = UPDATABLE.filter((k) => req.body[k] !== undefined);
       const placeholders = cols.map(() => '?').join(', ');
       const values = cols.map((k) => req.body[k]);
+      if (!(await isKnownDeviceType(req.body.device_type as string))) {
+        return reply.code(400).send({ message: UNKNOWN_TYPE_MSG });
+      }
       try {
         const [result] = await pool.execute<ResultSetHeader>(
           `INSERT INTO devices (${cols.join(', ')}) VALUES (${placeholders})`,
@@ -89,6 +100,12 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       const cols = UPDATABLE.filter((k) => req.body[k] !== undefined);
       const sets = cols.map((k) => `${k} = ?`).join(', ');
       const values = [...cols.map((k) => req.body[k]), req.params.id];
+      if (
+        typeof req.body.device_type === 'string' &&
+        !(await isKnownDeviceType(req.body.device_type))
+      ) {
+        return reply.code(400).send({ message: UNKNOWN_TYPE_MSG });
+      }
       // ทุกคำสั่งใน transaction ต้องรันผ่าน conn ตัวเดียวกัน (ไม่ใช่ pool)
       // ไม่งั้น commit/rollback จะไม่มีผลกับคำสั่งเหล่านั้น
       const conn = await pool.getConnection();

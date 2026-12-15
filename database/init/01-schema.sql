@@ -15,7 +15,7 @@ CREATE TABLE employees (
 CREATE TABLE devices (
   id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   device_name     VARCHAR(100) NULL,
-  device_type     ENUM('LAPTOP','DESKTOP','MONITOR','PRINTER','PHONE','NETWORK','DESKTOP SET') NOT NULL,
+  device_type     VARCHAR(100) NOT NULL, -- ค่าที่ใช้ได้กำหนดในหน้า Setting (ตาราง setting_options)
   brand           VARCHAR(100) NULL,
   model           VARCHAR(100) NULL,
   serial_number   VARCHAR(100) NULL UNIQUE,
@@ -23,7 +23,7 @@ CREATE TABLE devices (
   color           VARCHAR(50)  NULL,
   cpu             VARCHAR(100) NULL,
   vga             VARCHAR(100) NULL,
-  ram             VARCHAR(50)  NULL,
+  ram             VARCHAR(100) NULL,
   hdd             VARCHAR(100) NULL,
   monitor         VARCHAR(100) NULL,
   picture         VARCHAR(255) NULL,

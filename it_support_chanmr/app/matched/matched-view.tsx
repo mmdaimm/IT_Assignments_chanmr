@@ -5,6 +5,7 @@ import {
   type DeviceAssignmentRow,
   Device,
   Employee,
+  type SettingOption,
   updateAssignment,
 } from "@/lib/api";
 import {
@@ -15,8 +16,8 @@ import {
 } from "../components/management-views";
 import {
   DEVICE_ASSIGNMENT_ROW_EMPTY_FORM,
-  DEVICE_TYPES,
   DeviceAssignmentRowForm,
+  optionValues,
 } from "@/lib/constants";
 
 const toForm = (d: DeviceAssignmentRow): DeviceAssignmentRowForm => ({
@@ -43,11 +44,13 @@ export function MatchedView({
   devices = [],
   employees = [],
   hideEdit = false,
+  settings = [],
 }: {
   deviceAssign?: DeviceAssignmentRow[];
   devices?: Device[];
   employees?: Employee[];
   hideEdit?: boolean;
+  settings?: SettingOption[];
 }) {
   const [formMode, setFormMode] = useState<"list" | "add" | "edit">("list");
   const [toolbarQuery, setToolbarQuery] = useState("");
@@ -165,7 +168,10 @@ export function MatchedView({
         filter1={typeFilter}
         onFilter1Change={setTypeFilter}
         filter1DefaultLabel="- ประเภท -"
-        filter1Options={DEVICE_TYPES.map((t) => ({ value: t, label: t }))}
+        filter1Options={optionValues(settings, "DEVICE_TYPE").map((t) => ({
+          value: t,
+          label: t,
+        }))}
         filter2={statusFilter}
         onFilter2Change={setStatusFilter}
         filter2DefaultLabel="- สถานะการใช้งาน -"

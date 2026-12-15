@@ -1,11 +1,11 @@
 import { Suspense } from "react";
-import { getDevices } from "@/lib/api";
+import { getDevices, getSettings } from "@/lib/api";
 import { DevicesView } from "./devices-view";
 
 // 1. แยกส่วนดึงข้อมูลออกมาเป็น Component ย่อย
 async function DevicesContent() {
-  const devices = await getDevices();
-  return <DevicesView devices={devices} />;
+  const [devices, settings] = await Promise.all([getDevices(), getSettings()]);
+  return <DevicesView devices={devices} settings={settings} />;
 }
 
 // 2. หน้าหลักห่อด้วย <Suspense>

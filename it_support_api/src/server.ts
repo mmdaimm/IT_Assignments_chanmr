@@ -4,6 +4,7 @@ import { pool } from './db';
 import employeesRoutes from './routes/employees';
 import devicesRoutes from './routes/devices';
 import assignmentsRoutes from './routes/assignments';
+import settingsRoutes from './routes/settings';
 
 
 const app = Fastify({ logger: true });
@@ -39,6 +40,7 @@ const start = async () => {
   await app.register(employeesRoutes, { prefix: '/employees' });
   await app.register(devicesRoutes, { prefix: '/devices' });
   await app.register(assignmentsRoutes, { prefix: '/assignments' });
+  await app.register(settingsRoutes, { prefix: '/settings' });
   await app.listen({ port: Number(process.env.PORT ?? 4000), host: '0.0.0.0' });
 };
 

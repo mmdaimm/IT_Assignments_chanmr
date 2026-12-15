@@ -18,14 +18,7 @@ export type Employee = {
 export type Device = {
   id: number;
   device_name: string;
-  device_type:
-    | "LAPTOP"
-    | "DESKTOP"
-    | "MONITOR"
-    | "PRINTER"
-    | "PHONE"
-    | "NETWORK"
-    | "DESKTOP SET";
+  device_type: DeviceType;
   brand: string | null;
   model: string | null;
   serial_number: string | null;
@@ -71,8 +64,26 @@ export type DeviceAssignmentRow = {
   department: string | null;
 };
 
-export type DeviceType =
-  "LAPTOP" | "DESKTOP" | "MONITOR" | "PRINTER" | "NETWORK" | "PHONE" | "DESKTOP SET";
+// ประเภทอุปกรณ์เพิ่ม/แก้ได้จากหน้า Setting จึงเป็น string ไม่ใช่รายการตายตัว
+export type DeviceType = string;
+
+export type SettingCategory =
+  | "DEVICE_TYPE"
+  | "DEPARTMENT"
+  | "LOCATION"
+  | "CPU"
+  | "RAM"
+  | "HDD"
+  | "VGA"
+  | "MONITOR";
+
+export type SettingOption = {
+  id: number;
+  category: SettingCategory;
+  value: string;
+  has_specs: boolean; // ใช้กับ DEVICE_TYPE: แสดงช่องสเปคคอมในฟอร์มอุปกรณ์
+  usage_count: number; // จำนวนอุปกรณ์/พนักงานที่ใช้ค่านี้อยู่
+};
 export type DeviceStatus = "active" | "maintenance" | "inactive";
 
 // ฝั่ง server ของ Next.js ใน Docker ใช้ API_URL (http://api:4000)
@@ -90,16 +101,19 @@ async function request<T>(path: string): Promise<T> {
 }
 
 async function send<T>(
-  method: "POST" | "PATCH",
+  method: "POST" | "PATCH" | "DELETE",
   path: string,
-  body: unknown,
+  body?: unknown,
 ): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
       method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      // ห้ามส่ง Content-Type json ตอนไม่มี body (เช่น DELETE) เพราะ Fastify จะตอบ 400
+      ...(body !== undefined && {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
     });
   } catch {
     throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
@@ -108,6 +122,7 @@ async function send<T>(
     const err = await res.json().catch(() => null);
     throw new Error(err?.message ?? "บันทึกไม่สำเร็จ");
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
@@ -160,6 +175,19 @@ export const createAssignment = (input: AssignmentInput) =>
   send<DeviceAssignmentRow>("POST", "/assignments", input);
 export const updateAssignment = (id: number, input: AssignmentInput) =>
   send<DeviceAssignmentRow>("PATCH", `/assignments/${id}`, input);
+
+export const getSettings = () => request<SettingOption[]>("/settings");
+export const createSetting = (input: {
+  category: SettingCategory;
+  value: string;
+  has_specs?: boolean;
+}) => send<SettingOption>("POST", "/settings", input);
+export const updateSetting = (
+  id: number,
+  input: { value?: string; has_specs?: boolean },
+) => send<SettingOption>("PATCH", `/settings/${id}`, input);
+export const deleteSetting = (id: number) =>
+  send<void>("DELETE", `/settings/${id}`);
 
 export const getEmployees = () => request<Employee[]>("/employees");
 export const getDevices = () => request<Device[]>("/devices");

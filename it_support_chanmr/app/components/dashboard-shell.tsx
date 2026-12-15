@@ -33,7 +33,7 @@ const NAV_HREF: Record<string, string> = {
   "device-pairing": "/pairing",
   devices: "/devices",
   employees: "/employees",
-  settings: "/settings",
+  settings: "/setting",
 };
 
 function renderIcon(key: string, className = "", size = 16) {

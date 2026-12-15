@@ -507,37 +507,8 @@ export const INVENTORY_STATUS_LABELS: Record<InventoryDeviceStatus, string> = {
   retired: "ไม่ใช้งาน",
 };
 
-export const CPU_OPTIONS = [
-  "Intel Core i3-12100",
-  "Intel Core i5-13400",
-  "Intel Core i5-1335U",
-  "Intel Core i7-1365U",
-  "Intel Core i7-13700",
-  "AMD Ryzen 5 5600G",
-  "AMD Ryzen 7 7730U",
-  "Apple M2",
-  "ไม่ระบุ",
-];
-
-export const RAM_OPTIONS = ["4 GB", "8 GB", "16 GB", "32 GB", "64 GB", "ไม่ระบุ"];
-
-export const HARDDISK_OPTIONS = [
-  "256 GB SSD",
-  "512 GB SSD",
-  "1 TB SSD",
-  "1 TB HDD",
-  "2 TB HDD",
-  "ไม่ระบุ",
-];
-
-export const MONITOR_OPTIONS = [
-  '19"',
-  '21.5"',
-  '24"',
-  '27"',
-  "Built-in Laptop Display",
-  "ไม่มีหน้าจอ",
-];
+// ตัวเลือก CPU/RAM/HDD/VGA/Monitor/แผนก/สถานที่ ย้ายไปเก็บในตาราง setting_options
+// แก้ได้จากหน้า Setting (/setting)
 
 export type EmployeeStatus = "active" | "probation" | "resigned";
 
@@ -551,15 +522,6 @@ export type EmployeeRecord = {
   email: string;
   status: EmployeeStatus;
 };
-
-export const EMPLOYEE_DEPARTMENTS = [
-  "IT",
-  "HR",
-  "Accounting",
-  "Marketing",
-  "Sales",
-  "Engineering",
-];
 
 export const EMPLOYEE_STATUS_LABELS: Record<EmployeeStatus, string> = {
   active: "ปฏิบัติงาน",

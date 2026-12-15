@@ -4,7 +4,8 @@ import { useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   type Device,
-  type DeviceType,
+  type SettingCategory,
+  type SettingOption,
   getDeviceDisplayName,
   getDevices,
   createDevice,
@@ -19,20 +20,15 @@ import {
   ATTACHMENT_SLOTS,
   AttachmentUploadSlot,
 } from "../components/management-views";
-import {
-  DeviceAttachments,
-  HARDDISK_OPTIONS,
-  MONITOR_OPTIONS,
-  RAM_OPTIONS,
-  CPU_OPTIONS,
-} from "../components/dashboard-data";
+import { DeviceAttachments } from "../components/dashboard-data";
 import {
   DEVICE_STATUS_DOT,
   DEVICE_STATUS_LABEL,
-  DEVICE_TYPES,
-  COMPUTER_TYPES,
   DeviceForm,
   DEVICE_EMPTY_FORM,
+  hasSpecs,
+  optionValues,
+  withCurrent,
 } from "@/lib/constants";
 
 const toForm = (d: Device): DeviceForm => ({
@@ -54,7 +50,13 @@ const toForm = (d: Device): DeviceForm => ({
 
 const nz = (v: string) => v.trim() || null;
 
-export function DevicesView({ devices }: { devices: Device[] }) {
+export function DevicesView({
+  devices,
+  settings,
+}: {
+  devices: Device[];
+  settings: SettingOption[];
+}) {
   const router = useRouter();
   const [fetchedDevices, setFetchedDevices] = useState<Device[] | null>(null);
   const [formMode, setFormMode] = useState<"list" | "add" | "edit">("list");
@@ -86,7 +88,10 @@ export function DevicesView({ devices }: { devices: Device[] }) {
     ) => setForm((f) => ({ ...f, [name]: e.target.value })),
   });
 
-  const isComputer = COMPUTER_TYPES.includes(form.device_type as DeviceType);
+  const isComputer = hasSpecs(settings, form.device_type);
+  // ตัวเลือก dropdown จากหน้า Setting + ค่าเดิมของอุปกรณ์ที่กำลังแก้ (ถ้าไม่อยู่ในรายการ)
+  const options = (category: SettingCategory, current: string) =>
+    withCurrent(optionValues(settings, category), current);
 
   const filtered = useMemo(() => {
     const qs = [applied.query, quickSearch]
@@ -256,7 +261,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                   className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
                 >
                   <option value="">- ประเภท -</option>
-                  {DEVICE_TYPES.map((t) => (
+                  {options("DEVICE_TYPE", form.device_type).map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>
@@ -331,7 +336,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                       className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
                     >
                       <option value="">- CPU -</option>
-                      {CPU_OPTIONS.map((c) => (
+                      {options("CPU", form.cpu).map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>
@@ -349,7 +354,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                       className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
                     >
                       <option value="">- RAM -</option>
-                      {RAM_OPTIONS.map((r) => (
+                      {options("RAM", form.ram).map((r) => (
                         <option key={r} value={r}>
                           {r}
                         </option>
@@ -362,12 +367,17 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                     <label className="mb-1.5 block text-xs font-semibold text-foreground">
                       VGA <span className="text-rose-500">*</span>
                     </label>
-                    <input
-                      type="text"
+                    <select
                       {...field("vga")}
-                      placeholder="ex. Nvidia"
-                      className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                    />
+                      className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                    >
+                      <option value="">- VGA -</option>
+                      {options("VGA", form.vga).map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   {/* HARDDISK */}
@@ -380,7 +390,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                       className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
                     >
                       <option value="">- Harddisk -</option>
-                      {HARDDISK_OPTIONS.map((h) => (
+                      {options("HDD", form.hdd).map((h) => (
                         <option key={h} value={h}>
                           {h}
                         </option>
@@ -413,7 +423,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                 className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
               >
                 <option value="">- Monitor -</option>
-                {MONITOR_OPTIONS.map((m) => (
+                {options("MONITOR", form.monitor).map((m) => (
                   <option key={m} value={m}>
                     {m}
                   </option>
@@ -527,7 +537,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
         filter1={typeFilter}
         onFilter1Change={setTypeFilter}
         filter1DefaultLabel="- ประเภท -"
-        filter1Options={DEVICE_TYPES.map((t) => ({
+        filter1Options={optionValues(settings, "DEVICE_TYPE").map((t) => ({
           value: t,
           label: t,
         }))}

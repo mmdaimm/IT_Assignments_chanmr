@@ -1,18 +1,40 @@
-import type { Device, DeviceType, Employee } from "./api";
+import type { Device, Employee, SettingCategory, SettingOption } from "./api";
 
-/////////////////////////DEVICE/////////////////////////
-export const DEVICE_TYPES: DeviceType[] = [
-  "LAPTOP",
-  "DESKTOP",
-  "DESKTOP SET",
-  "MONITOR",
-  "PRINTER",
-  "NETWORK",
-  "PHONE",
+/////////////////////////SETTING/////////////////////////
+export const SETTING_CATEGORIES: {
+  key: SettingCategory;
+  label: string;
+  usedIn: string; // ข้อมูลที่ใช้ตัวเลือกนี้ แสดงในหน้า Setting
+}[] = [
+  { key: "DEVICE_TYPE", label: "ประเภทอุปกรณ์", usedIn: "อุปกรณ์" },
+  { key: "DEPARTMENT", label: "แผนก", usedIn: "พนักงาน" },
+  { key: "LOCATION", label: "สถานที่", usedIn: "พนักงาน" },
+  { key: "CPU", label: "CPU", usedIn: "อุปกรณ์" },
+  { key: "RAM", label: "RAM", usedIn: "อุปกรณ์" },
+  { key: "HDD", label: "Harddisk", usedIn: "อุปกรณ์" },
+  { key: "VGA", label: "VGA", usedIn: "อุปกรณ์" },
+  { key: "MONITOR", label: "Monitor", usedIn: "อุปกรณ์" },
 ];
 
-// ชนิดที่มีสเปคคอม (CPU/RAM/VGA/Monitor)
-export const COMPUTER_TYPES: DeviceType[] = ["LAPTOP", "DESKTOP", "DESKTOP SET"];
+// รายชื่อตัวเลือกของหมวดหนึ่ง สำหรับใส่ใน dropdown
+export const optionValues = (
+  settings: SettingOption[],
+  category: SettingCategory,
+): string[] =>
+  settings.filter((o) => o.category === category).map((o) => o.value);
+
+// ถ้าค่าเดิมของรายการไม่อยู่ในตัวเลือก (เช่น ข้อมูลเก่าก่อนมีหน้า Setting)
+// ให้ใส่ไว้ใน dropdown ด้วย ไม่งั้นค่านั้นจะหายตอนกดบันทึก
+export const withCurrent = (values: string[], current: string | null) =>
+  current && !values.includes(current) ? [...values, current] : values;
+
+// ประเภทที่ติ๊ก "มีสเปคคอม" ไว้ในหน้า Setting จะแสดงช่อง CPU/RAM/VGA/HDD/TeamViewer
+export const hasSpecs = (settings: SettingOption[], deviceType: string) =>
+  settings.some(
+    (o) => o.category === "DEVICE_TYPE" && o.value === deviceType && o.has_specs,
+  );
+
+/////////////////////////DEVICE/////////////////////////
 
 export const DEVICE_STATUS_DOT: Record<Device["status"], string> = {
   AVAILABLE: "bg-emerald-500 ring-emerald-500/20",
