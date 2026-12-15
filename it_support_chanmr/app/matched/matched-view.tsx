@@ -26,7 +26,7 @@ const toForm = (d: DeviceAssignmentRow): DeviceAssignmentRowForm => ({
   assigned_at: d.assigned_at,
   returned_at: d.returned_at ?? "",
   note: d.note ?? "",
-
+  device_name: d.device_name,
   device_type: d.device_type,
   brand: d.brand ?? "",
   model: d.model ?? "",

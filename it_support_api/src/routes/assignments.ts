@@ -10,6 +10,7 @@ const SELECT_SQL = `
     DATE_FORMAT(da.assigned_at, '%Y-%m-%d') AS assigned_at,
     DATE_FORMAT(da.returned_at, '%Y-%m-%d') AS returned_at,
     da.note,
+    d.device_name,
     d.device_type,
     d.brand,
     d.model,

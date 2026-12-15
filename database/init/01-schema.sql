@@ -14,7 +14,8 @@ CREATE TABLE employees (
 
 CREATE TABLE devices (
   id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  device_type     ENUM('LAPTOP','DESKTOP','MONITOR','PRINTER','PHONE','NETWORK','OTHER') NOT NULL,
+  device_name     VARCHAR(100) NULL,
+  device_type     ENUM('LAPTOP','DESKTOP','MONITOR','PRINTER','PHONE','NETWORK','DESKTOP SET') NOT NULL,
   brand           VARCHAR(100) NULL,
   model           VARCHAR(100) NULL,
   serial_number   VARCHAR(100) NULL UNIQUE,

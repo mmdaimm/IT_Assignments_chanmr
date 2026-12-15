@@ -4,6 +4,7 @@ import type { Device, DeviceType, Employee } from "./api";
 export const DEVICE_TYPES: DeviceType[] = [
   "LAPTOP",
   "DESKTOP",
+  "DESKTOP SET",
   "MONITOR",
   "PRINTER",
   "NETWORK",
@@ -11,7 +12,7 @@ export const DEVICE_TYPES: DeviceType[] = [
 ];
 
 // ชนิดที่มีสเปคคอม (CPU/RAM/VGA/Monitor)
-export const COMPUTER_TYPES: DeviceType[] = ["LAPTOP", "DESKTOP"];
+export const COMPUTER_TYPES: DeviceType[] = ["LAPTOP", "DESKTOP", "DESKTOP SET"];
 
 export const DEVICE_STATUS_DOT: Record<Device["status"], string> = {
   AVAILABLE: "bg-emerald-500 ring-emerald-500/20",
@@ -26,6 +27,7 @@ export const DEVICE_STATUS_LABEL: Record<Device["status"], string> = {
 };
 
 export type DeviceForm = {
+  device_name: string;
   device_type: "" | Device["device_type"];
   brand: string;
   model: string;
@@ -42,6 +44,7 @@ export type DeviceForm = {
 };
 
 export const DEVICE_EMPTY_FORM: DeviceForm = {
+  device_name: "",
   device_type: "",
   brand: "",
   model: "",
@@ -74,13 +77,12 @@ export const DEVICE_ASSIGNMENT_ROW_EMPTY_FORM: DeviceAssignmentRowForm = {
   assigned_at: "",
   returned_at: "",
   note: "",
-
+  device_name: "",
   device_type: "",
   brand: "",
   model: "",
   serial_number: "",
   teamview_id: "",
-
   employee_code: "",
   first_name: "",
   last_name: "",
@@ -93,6 +95,7 @@ export type DeviceAssignmentRowForm = {
   assigned_at: string;
   returned_at: string | "";
   note: string;
+  device_name: string;
   device_type: "" | Device["device_type"];
   brand: string;
   model: string;

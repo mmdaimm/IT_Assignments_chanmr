@@ -17,6 +17,7 @@ export type Employee = {
 
 export type Device = {
   id: number;
+  device_name: string;
   device_type:
     | "LAPTOP"
     | "DESKTOP"
@@ -24,7 +25,7 @@ export type Device = {
     | "PRINTER"
     | "PHONE"
     | "NETWORK"
-    | "OTHER";
+    | "DESKTOP SET";
   brand: string | null;
   model: string | null;
   serial_number: string | null;
@@ -58,6 +59,7 @@ export type DeviceAssignmentRow = {
   assigned_at: string;
   returned_at: string | null;
   note: string | null;
+  device_name: string;
   device_type: Device["device_type"];
   brand: string | null;
   model: string | null;
@@ -70,7 +72,7 @@ export type DeviceAssignmentRow = {
 };
 
 export type DeviceType =
-  "LAPTOP" | "DESKTOP" | "MONITOR" | "PRINTER" | "NETWORK" | "PHONE";
+  "LAPTOP" | "DESKTOP" | "MONITOR" | "PRINTER" | "NETWORK" | "PHONE" | "DESKTOP SET";
 export type DeviceStatus = "active" | "maintenance" | "inactive";
 
 // เรียกจากฝั่ง server ของ Next.js

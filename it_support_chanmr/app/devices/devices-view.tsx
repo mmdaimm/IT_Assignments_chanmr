@@ -36,6 +36,7 @@ import {
 } from "@/lib/constants";
 
 const toForm = (d: Device): DeviceForm => ({
+  device_name: d.device_name,
   device_type: d.device_type,
   brand: d.brand ?? "",
   model: d.model ?? "",
@@ -139,9 +140,19 @@ export function DevicesView({ devices }: { devices: Device[] }) {
       setFormError("กรุณาเลือกประเภทอุปกรณ์");
       return;
     }
+    const finalDeviceName =
+      form.device_name.trim() ||
+      getDeviceDisplayName({
+        device_type: form.device_type as Device['device_type'],
+        brand: nz(form.brand),
+        model: nz(form.model),
+        serial_number: nz(form.serial_number),
+        teamview_id: nz(form.teamview_id),
+      });
     setSaving(true);
     setFormError(null);
     const payload = {
+      device_name: finalDeviceName,
       device_type: form.device_type,
       brand: nz(form.brand),
       model: nz(form.model),
@@ -296,7 +307,6 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                 </label>
                 <input
                   type="text"
-                  required
                   {...field("brand")}
                   placeholder="ex. ยี่ห้อ dell, ยี่ห้อ hp"
                   className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
@@ -324,7 +334,6 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                 </label>
                 <input
                   type="text"
-                  required
                   {...field("serial_number")}
                   placeholder="ex. CN-0D5428-72201-467-6F9S"
                   className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
@@ -354,7 +363,6 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                       CPU <span className="text-rose-500">*</span>
                     </label>
                     <select
-                      required
                       {...field("cpu")}
                       className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
                     >
@@ -392,7 +400,6 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                     </label>
                     <input
                       type="text"
-                      required
                       {...field("vga")}
                       placeholder="ex. Nvidia"
                       className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"

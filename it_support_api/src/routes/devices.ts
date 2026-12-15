@@ -9,6 +9,7 @@ const idParams = {
 } as const;
 
 const bodyProps = {
+  device_name: { type: 'string', minLength: 1 },
   device_type: {
     type: 'string',
     enum: ['LAPTOP', 'DESKTOP', 'MONITOR', 'PRINTER', 'PHONE', 'NETWORK', 'OTHER'],
