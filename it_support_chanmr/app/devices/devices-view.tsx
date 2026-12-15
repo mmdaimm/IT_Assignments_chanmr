@@ -98,7 +98,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
         return false;
       if (applied.status !== "all" && d.status !== applied.status) return false;
       const text = [
-        getDeviceDisplayName(d),
+        d.device_name,
         d.serial_number,
         d.brand,
         d.model,
@@ -269,15 +269,18 @@ export function DevicesView({ devices }: { devices: Device[] }) {
                 </label>
                 <input
                   type="text"
-                  readOnly
-                  value={getDeviceDisplayName({
-                    device_type: form.device_type as Device["device_type"],
-                    brand: nz(form.brand),
-                    model: nz(form.model),
-                    serial_number: nz(form.serial_number),
-                    teamview_id: nz(form.teamview_id),
-                  })}
-                  placeholder="ex. หน้าจอคอม, เครื่องปริ้น"
+                  {...field('device_name')}
+                  placeholder={
+                    form.device_type
+                      ? `อัตโนมัติ: ${getDeviceDisplayName({
+                          device_type: form.device_type as Device['device_type'],
+                          brand: nz(form.brand),
+                          model: nz(form.model),
+                          serial_number: nz(form.serial_number),
+                          teamview_id: nz(form.teamview_id),
+                        })}`
+                      : 'ex. หน้าจอคอม, เลข Serial หรือ TeamViewer ID'
+                  }
                   className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
                 />
               </div>
@@ -627,7 +630,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
               </tr>
             ) : (
               paginated.map((item, idx) => {
-                const displayName = getDeviceDisplayName(item);
+                const displayName = item.device_name;
                 return (
                   <tr
                     key={item.id}
@@ -675,7 +678,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
             <div className="flex justify-between gap-4">
               <dt className="text-muted-foreground">ชื่ออุปกรณ์:</dt>
               <dd className="font-semibold text-foreground">
-                {getDeviceDisplayName(viewing)}
+                {viewing.device_name}
               </dd>
             </div>
             <div className="flex justify-between gap-4">
@@ -736,7 +739,7 @@ export function DevicesView({ devices }: { devices: Device[] }) {
             <p className="text-foreground">
               ต้องการเปลี่ยนสถานะอุปกรณ์{" "}
               <span className="font-semibold">
-                {getDeviceDisplayName(deleting)}
+                {deleting.device_name}
               </span>{" "}
               เป็น{" "}
               <span className="font-semibold text-rose-600">

@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   getAssignments,
-  getDeviceDisplayName,
   getEmployees,
   getDevices,
   type Device,
@@ -85,7 +84,7 @@ export function PairingView({
       if (d.status === "RETIRED") return false;
       if (!q) return true;
       const text = [
-        getDeviceDisplayName(d),
+        d.device_name,
         d.serial_number,
         d.teamview_id,
         d.teamview_id?.replace(/\s+/g, ""),
@@ -182,13 +181,13 @@ export function PairingView({
         if (!res.ok) {
           const errBody = await res.json().catch(() => null);
           errors.push(
-            `${getDeviceDisplayName(item.device)}: ${errBody?.message ?? "บันทึกไม่สำเร็จ"}`,
+            `${item.device.device_name}: ${errBody?.message ?? "บันทึกไม่สำเร็จ"}`,
           );
         } else {
           successCount++;
         }
       } catch {
-        errors.push(`${getDeviceDisplayName(item.device)}: เชื่อมต่อเซิร์ฟเวอร์ไม่ได้`);
+        errors.push(`${item.device.device_name}: เชื่อมต่อเซิร์ฟเวอร์ไม่ได้`);
       }
     }
 
@@ -344,7 +343,7 @@ export function PairingView({
                           e.preventDefault();
                           setSelectedDevId(dev.id);
                           setDevSearch(
-                            `${getDeviceDisplayName(dev)} (${dev.device_type})`,
+                            `${dev.device_name} (${dev.device_type})`,
                           );
                           setDevDropdownOpen(false);
                         }}
@@ -356,7 +355,7 @@ export function PairingView({
                       >
                         <div>
                           <span className="font-medium">
-                            {getDeviceDisplayName(dev)}
+                            {dev.device_name}
                           </span>
                           <span className="ml-2 text-muted-foreground">
                             {dev.device_type} ·{" "}
@@ -477,7 +476,7 @@ export function PairingView({
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-medium text-foreground">
-                          {getDeviceDisplayName(item.device)}
+                          {item.device.device_name}
                         </div>
                         <div className="mt-0.5 text-xs text-muted-foreground">
                           {item.device.device_type} ·{" "}

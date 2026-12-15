@@ -3,7 +3,6 @@
 import { useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   type DeviceAssignmentRow,
-  getDeviceDisplayName,
   Device,
   Employee,
   getAssignments,
@@ -108,7 +107,7 @@ export function MatchedView({
         return false;
 
       const text = [
-        getDeviceDisplayName(d),
+        d.device_name,
         d.serial_number,
         d.teamview_id,
         d.teamview_id?.replace(/\s+/g, ""),
@@ -232,7 +231,7 @@ export function MatchedView({
               </tr>
             ) : (
               paginated.map((item, idx) => {
-                const deviceName = getDeviceDisplayName(item);
+                const deviceName = item.device_name;
                 const employeeFullName = `${item.first_name} ${item.last_name}`;
                 const isActive = item.returned_at === null;
                 return (
@@ -340,7 +339,7 @@ export function MatchedView({
             <p className="text-foreground">
               บันทึกคืน{" "}
               <span className="font-semibold">
-                {getDeviceDisplayName(returning)}
+                {returning.device_name}
               </span>{" "}
               จาก{" "}
               <span className="font-semibold">
