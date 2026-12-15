@@ -9,7 +9,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "./icons";
-import { DeviceAttachments } from "./dashboard-data";
+import { PICTURE_ACCEPT, PICTURE_MAX_BYTES } from "@/lib/api";
 
 type SelectOption = { value: string; label: string };
 
@@ -337,47 +337,48 @@ export function useModalBehavior(onClose: () => void) {
 /* Attachment Field Helper for Add/Edit Device Form                           */
 /* ========================================================================== */
 
-export const ATTACHMENT_SLOTS: {
-  key: keyof DeviceAttachments;
-  label: string;
-}[] = [
-  { key: "requisitionForm", label: "รูปใบเบิกอุปกรณ์" },
-  { key: "receiptForm", label: "รูปใบรับอุปกรณ์" },
-  { key: "devicePhoto1", label: "รูปอุปกรณ์" },
-  { key: "devicePhoto2", label: "รูปอุปกรณ์" },
-  { key: "devicePhoto3", label: "รูปอุปกรณ์" },
-];
-
 export function AttachmentUploadSlot({
   label,
   fileName,
+  required = false,
   onSelectFile,
   onClearFile,
 }: {
   label: string;
+  /** ชื่อไฟล์ที่เลือกใหม่ หรือชื่อไฟล์เดิมที่บันทึกไว้แล้ว */
   fileName?: string;
-  onSelectFile: (name: string) => void;
-  onClearFile: () => void;
+  required?: boolean;
+  onSelectFile: (file: File) => void;
+  /** ไม่ส่งมา = ไม่มีปุ่มล้างไฟล์ (เช่น รูปเดิมที่บันทึกแล้ว ให้เลือกไฟล์ใหม่แทนที่ได้อย่างเดียว) */
+  onClearFile?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const [sizeError, setSizeError] = useState("");
+  const [fileError, setFileError] = useState("");
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setSizeError("ไฟล์มีขนาดเกิน 5 MB");
+    if (!PICTURE_ACCEPT.split(",").includes(file.type)) {
+      setFileError("รองรับเฉพาะไฟล์ .jpg, .png, .webp");
       e.target.value = "";
       return;
     }
-    setSizeError("");
-    onSelectFile(file.name);
+    if (file.size > PICTURE_MAX_BYTES) {
+      setFileError("ไฟล์มีขนาดเกิน 5 MB");
+      e.target.value = "";
+      return;
+    }
+    setFileError("");
+    onSelectFile(file);
   };
 
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-foreground">{label}</span>
+        <span className="text-xs font-semibold text-foreground">
+          {label}
+          {required && <span className="ml-0.5 text-rose-500">*</span>}
+        </span>
         <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-500 dark:bg-rose-500/10">
           *รูปภาพควรมีขนาดไม่เกิน 5 MB
         </span>
@@ -390,7 +391,7 @@ export function AttachmentUploadSlot({
           placeholder="ยังไม่ได้เลือกไฟล์"
           className="h-9 min-w-0 flex-1 bg-transparent px-3 text-xs text-foreground outline-none placeholder:text-muted-foreground/60"
         />
-        {fileName && (
+        {fileName && onClearFile && (
           <button
             type="button"
             onClick={() => {
@@ -407,7 +408,7 @@ export function AttachmentUploadSlot({
         <input
           ref={inputRef}
           type="file"
-          accept="image/*"
+          accept={PICTURE_ACCEPT}
           onChange={handleFileChange}
           className="hidden"
         />
@@ -419,7 +420,7 @@ export function AttachmentUploadSlot({
           อัพโหลดไฟล์
         </button>
       </div>
-      {sizeError && <p className="text-[11px] text-rose-500">{sizeError}</p>}
+      {fileError && <p className="text-[11px] text-rose-500">{fileError}</p>}
     </div>
   );
 }

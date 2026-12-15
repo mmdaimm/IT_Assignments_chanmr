@@ -5,7 +5,14 @@ import { useRouter } from "next/navigation";
 import {
   type Device,
   type DeviceAssignmentRow,
+  type DevicePicture,
+  type PictureSlot,
+  PICTURE_SLOTS,
+  fileNameOf,
+  fileUrl,
   getAssignments,
+  getDevicePictures,
+  uploadDevicePictures,
   type SettingCategory,
   type SettingOption,
   getDeviceDisplayName,
@@ -46,15 +53,14 @@ import {
   TableCardShell,
   FilterToolbarCard,
   RowActions,
-  ATTACHMENT_SLOTS,
   AttachmentUploadSlot,
 } from "../components/management-views";
-import { DeviceAttachments } from "../components/dashboard-data";
 import {
   DEVICE_STATUS_DOT,
   DEVICE_STATUS_LABEL,
   DeviceForm,
   DEVICE_EMPTY_FORM,
+  hasMonitor,
   hasSpecs,
   optionValues,
   withCurrent,
@@ -73,6 +79,8 @@ const toForm = (d: Device): DeviceForm => ({
   vga: d.vga ?? "",
   hdd: d.hdd ?? "",
   monitor: d.monitor ?? "",
+  purchase_date: d.purchase_date ?? "",
+  warranty_expiry: d.warranty_expiry ?? "",
   status: d.status, // ใช้ค่าจริง ไม่แปลง
   notes: d.notes ?? "",
 });
@@ -100,10 +108,23 @@ export function DevicesView({
   );
   // กันผลของอุปกรณ์ก่อนหน้ามาทับ ถ้าผู้ใช้ปิดแล้วเปิดดูชิ้นอื่นเร็ว ๆ
   const viewRequest = useRef(0);
+  // รูปของอุปกรณ์ที่กำลังดู: null = กำลังโหลด
+  const [viewPictures, setViewPictures] = useState<
+    DevicePicture[] | "error" | null
+  >(null);
   const openView = async (dev: Device) => {
     const req = ++viewRequest.current;
     setViewing(dev);
     setHistory(null);
+    setViewPictures(null);
+    // โหลดรูปพร้อมกับประวัติ ไม่ต้องรอกัน
+    getDevicePictures(dev.id)
+      .then((pics) => {
+        if (req === viewRequest.current) setViewPictures(pics);
+      })
+      .catch(() => {
+        if (req === viewRequest.current) setViewPictures("error");
+      });
     try {
       const all = await getAssignments();
       const rows = all
@@ -121,7 +142,15 @@ export function DevicesView({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [reloadFailed, setReloadFailed] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [attachments, setAttachments] = useState<DeviceAttachments>({});
+  // รูปที่เลือกใหม่ในฟอร์ม (ยังไม่ได้อัปโหลด)
+  const [newPictures, setNewPictures] = useState<
+    Partial<Record<PictureSlot, File>>
+  >({});
+  // รูปที่บันทึกไว้แล้วของอุปกรณ์ที่กำลังแก้ไข: null = กำลังโหลด
+  const [savedPictures, setSavedPictures] = useState<
+    DevicePicture[] | "error" | null
+  >([]);
+  const formRequest = useRef(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [toolbarQuery, setToolbarQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -144,6 +173,7 @@ export function DevicesView({
   });
 
   const isComputer = hasSpecs(settings, form.device_type);
+  const showMonitor = hasMonitor(form.device_type);
   // ตัวเลือก dropdown จากหน้า Setting + ค่าเดิมของอุปกรณ์ที่กำลังแก้ (ถ้าไม่อยู่ในรายการ)
   const options = (category: SettingCategory, current: string) =>
     withCurrent(optionValues(settings, category), current);
@@ -181,17 +211,38 @@ export function DevicesView({
   );
 
   const openAddForm = () => {
+    ++formRequest.current;
     setEditingId(null);
     setForm(DEVICE_EMPTY_FORM);
+    setNewPictures({});
+    setSavedPictures([]);
     setFormError(null);
     setFormMode("add");
   };
 
-  const openEditForm = (d: Device) => {
+  const openEditForm = async (d: Device) => {
+    const req = ++formRequest.current;
     setEditingId(d.id);
     setForm(toForm(d));
+    setNewPictures({});
+    setSavedPictures(null);
     setFormError(null);
     setFormMode("edit");
+    try {
+      const pics = await getDevicePictures(d.id);
+      if (req === formRequest.current) setSavedPictures(pics);
+    } catch {
+      if (req === formRequest.current) setSavedPictures("error");
+    }
+  };
+
+  // ชื่อไฟล์ที่แสดงในแต่ละช่อง: ไฟล์ที่เลือกใหม่ก่อน ถ้าไม่มีใช้ชื่อไฟล์เดิมที่บันทึกไว้
+  const pictureFileName = (slot: PictureSlot) => {
+    const picked = newPictures[slot];
+    if (picked) return picked.name;
+    if (!Array.isArray(savedPictures)) return undefined;
+    const saved = savedPictures.find((p) => p.slot_key === slot);
+    return saved ? fileNameOf(saved.file_path) : undefined;
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -199,6 +250,27 @@ export function DevicesView({
     if (!form.device_type) {
       setFormError("กรุณาเลือกประเภทอุปกรณ์");
       return;
+    }
+    if (
+      form.purchase_date &&
+      form.warranty_expiry &&
+      form.warranty_expiry < form.purchase_date
+    ) {
+      setFormError("วันหมดประกันต้องไม่ก่อนวันที่ซื้อ");
+      return;
+    }
+    const editing = formMode === "edit" && editingId !== null;
+    // เพิ่มอุปกรณ์ใหม่ต้องมีรูปครบทุกช่อง (แก้ไขไม่บังคับ เลือกเฉพาะช่องที่ต้องการเปลี่ยน)
+    if (!editing) {
+      const missing = PICTURE_SLOTS.filter((s) => !newPictures[s.key]);
+      if (missing.length > 0) {
+        setFormError(
+          `กรุณาเลือกรูปให้ครบ ${PICTURE_SLOTS.length} รูป (ยังขาด: ${missing
+            .map((s) => s.label)
+            .join(", ")})`,
+        );
+        return;
+      }
     }
     const finalDeviceName =
       form.device_name.trim() ||
@@ -223,16 +295,20 @@ export function DevicesView({
       ram: nz(form.ram),
       vga: nz(form.vga),
       hdd: nz(form.hdd),
-      monitor: nz(form.monitor),
+      // ประเภทที่ไม่มีช่อง Monitor ไม่ต้องเก็บค่า (กันค่าค้างตอนเปลี่ยนประเภท)
+      monitor: showMonitor ? nz(form.monitor) : null,
+      purchase_date: nz(form.purchase_date),
+      warranty_expiry: nz(form.warranty_expiry),
       status: form.status,
       notes: nz(form.notes),
     };
-    const editing = formMode === "edit" && editingId !== null;
+    let deviceId: number;
     try {
       if (editing) {
         await updateDevice(editingId, payload);
+        deviceId = editingId;
       } else {
-        await createDevice(payload);
+        deviceId = (await createDevice(payload)).id;
       }
     } catch (err) {
       setFormError(
@@ -240,6 +316,25 @@ export function DevicesView({
       );
       setSaving(false);
       return;
+    }
+
+    if (Object.keys(newPictures).length > 0) {
+      try {
+        await uploadDevicePictures(deviceId, newPictures);
+      } catch (err) {
+        // ข้อมูลอุปกรณ์บันทึกแล้ว: สลับเป็นโหมดแก้ไขของชิ้นนี้ กดบันทึกอีกครั้งเพื่ออัปโหลดรูปซ้ำ
+        // (ไม่ให้กดแล้วสร้างอุปกรณ์ซ้ำ)
+        setEditingId(deviceId);
+        setFormMode("edit");
+        setFormError(
+          `บันทึกข้อมูลอุปกรณ์แล้ว แต่อัปโหลดรูปไม่สำเร็จ: ${
+            err instanceof Error ? err.message : "ไม่ทราบสาเหตุ"
+          } กรุณากดบันทึกอีกครั้ง`,
+        );
+        setSaving(false);
+        await reloadDevices();
+        return;
+      }
     }
     // บันทึกสำเร็จแล้ว ออกจากฟอร์มทันที ป้องกันผู้ใช้กดบันทึกซ้ำจนได้อุปกรณ์ซ้ำ
     setSaving(false);
@@ -498,22 +593,48 @@ export function DevicesView({
                 </>
               )}
             </div>
-            {/* Monitor */}
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                Monitor
-              </label>
-              <select
-                {...field("monitor")}
-                className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
-              >
-                <option value="">- Monitor -</option>
-                {options("MONITOR", form.monitor).map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+            {/* Monitor: เฉพาะ MONITOR, LAPTOP, DESKTOP SET */}
+            {showMonitor && (
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                  Monitor
+                </label>
+                <select
+                  {...field("monitor")}
+                  className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                >
+                  <option value="">- Monitor -</option>
+                  {options("MONITOR", form.monitor).map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {/* วันที่ซื้อ / หมดประกัน */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                  วันที่ซื้อ
+                </label>
+                <input
+                  type="date"
+                  {...field("purchase_date")}
+                  className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                  วันหมดประกัน
+                </label>
+                <input
+                  type="date"
+                  {...field("warranty_expiry")}
+                  min={form.purchase_date || undefined}
+                  className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                />
+              </div>
             </div>
             {/* สถานะ */}
             <div className="flex flex-wrap items-center gap-6 pt-1">
@@ -549,22 +670,35 @@ export function DevicesView({
               />
             </div>
 
-            {/* รูปภาพประกอบ 5 ช่อง */}
+            {/* รูปภาพประกอบ 5 ช่อง: หน้าแก้ไขแสดงแค่ชื่อไฟล์เดิม เลือกไฟล์ใหม่เพื่อแทนที่ */}
+            {savedPictures === null && (
+              <p className="text-xs text-muted-foreground">กำลังโหลดรายชื่อรูป...</p>
+            )}
+            {savedPictures === "error" && (
+              <p className="text-xs text-rose-500">
+                โหลดรายชื่อรูปเดิมไม่สำเร็จ (ยังเลือกไฟล์ใหม่เพื่อแทนที่ได้)
+              </p>
+            )}
             <div className="grid gap-4 pt-1 md:grid-cols-2">
-              {ATTACHMENT_SLOTS.map((slot) => (
+              {PICTURE_SLOTS.map((slot) => (
                 <AttachmentUploadSlot
                   key={slot.key}
                   label={slot.label}
-                  fileName={attachments[slot.key]}
-                  onSelectFile={(name) =>
-                    setAttachments((prev) => ({ ...prev, [slot.key]: name }))
+                  required={formMode === "add"}
+                  fileName={pictureFileName(slot.key)}
+                  onSelectFile={(file) =>
+                    setNewPictures((prev) => ({ ...prev, [slot.key]: file }))
                   }
-                  onClearFile={() =>
-                    setAttachments((prev) => {
-                      const next = { ...prev };
-                      delete next[slot.key];
-                      return next;
-                    })
+                  // ล้างได้เฉพาะไฟล์ที่เพิ่งเลือก (กลับไปใช้รูปเดิม) รูปที่บันทึกแล้วลบไม่ได้
+                  onClearFile={
+                    newPictures[slot.key]
+                      ? () =>
+                          setNewPictures((prev) => {
+                            const next = { ...prev };
+                            delete next[slot.key];
+                            return next;
+                          })
+                      : undefined
                   }
                 />
               ))}
@@ -779,18 +913,23 @@ export function DevicesView({
                       { label: "RAM", value: viewing.ram, icon: LayersIcon },
                       { label: "Harddisk", value: viewing.hdd, icon: PackageIcon },
                       { label: "VGA", value: viewing.vga, icon: MonitorIcon },
-                      { label: "Monitor", value: viewing.monitor, icon: MonitorIcon, wide: true },
+                      // Monitor แสดงเฉพาะประเภทที่มีจอ (หรือข้อมูลเก่าที่บันทึกไว้แล้ว)
+                      ...(hasMonitor(viewing.device_type) || viewing.monitor
+                        ? [{ label: "Monitor", value: viewing.monitor, icon: MonitorIcon, wide: true }]
+                        : []),
                     ],
                   },
                 ]
-              : [
-                  {
-                    title: "หน้าจอ",
-                    fields: [
-                      { label: "Monitor", value: viewing.monitor, icon: MonitorIcon, wide: true },
-                    ],
-                  },
-                ]),
+              : hasMonitor(viewing.device_type) || viewing.monitor
+                ? [
+                    {
+                      title: "หน้าจอ",
+                      fields: [
+                        { label: "Monitor", value: viewing.monitor, icon: MonitorIcon, wide: true },
+                      ],
+                    },
+                  ]
+                : []),
             ...(viewing.purchase_date || viewing.warranty_expiry
               ? [
                   {
@@ -824,6 +963,50 @@ export function DevicesView({
                   },
                 ]
               : []),
+            {
+              title: "รูปภาพ",
+              content:
+                viewPictures === null ? (
+                  <DetailEmpty>กำลังโหลด...</DetailEmpty>
+                ) : viewPictures === "error" ? (
+                  <DetailEmpty>โหลดรูปภาพไม่สำเร็จ</DetailEmpty>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {PICTURE_SLOTS.map((slot) => {
+                      const pic = viewPictures.find((p) => p.slot_key === slot.key);
+                      return (
+                        <figure key={slot.key} className="space-y-1.5">
+                          {pic ? (
+                            // กดเพื่อเปิดรูปขนาดเต็มในแท็บใหม่
+                            <a
+                              href={fileUrl(pic.file_path)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block overflow-hidden rounded-xl border border-border bg-muted/40 transition-opacity hover:opacity-90"
+                            >
+                              {/* รูปมาจากเซิร์ฟเวอร์ API (คนละ origin) จึงใช้ img ธรรมดาแทน next/image */}
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={fileUrl(pic.file_path)}
+                                alt={slot.label}
+                                loading="lazy"
+                                className="aspect-[4/3] w-full object-cover"
+                              />
+                            </a>
+                          ) : (
+                            <div className="flex aspect-[4/3] items-center justify-center rounded-xl border border-dashed border-border text-xs text-muted-foreground">
+                              ไม่มีรูป
+                            </div>
+                          )}
+                          <figcaption className="text-center text-xs text-muted-foreground">
+                            {slot.label}
+                          </figcaption>
+                        </figure>
+                      );
+                    })}
+                  </div>
+                ),
+            },
             {
               title: `ประวัติการจับคู่${Array.isArray(history) ? ` (${history.length})` : ""}`,
               content:

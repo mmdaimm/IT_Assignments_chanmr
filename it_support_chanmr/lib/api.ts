@@ -158,6 +158,66 @@ export const updateDevice = (id: number, input: DeviceInput) =>
 export const deleteDevice = (id: number) =>
   send<void>("DELETE", `/devices/${id}`);
 
+/* ---------------------------- รูปภาพอุปกรณ์ ---------------------------- */
+
+// ช่องรูปของอุปกรณ์ทุกชิ้น (key ต้องตรงกับ slot_key ที่เก็บใน DB)
+export const PICTURE_SLOTS = [
+  { key: "requisitionForm", label: "รูปใบเบิกอุปกรณ์" },
+  { key: "receiptForm", label: "รูปใบรับอุปกรณ์" },
+  { key: "devicePhoto1", label: "รูปอุปกรณ์ 1" },
+  { key: "devicePhoto2", label: "รูปอุปกรณ์ 2" },
+  { key: "devicePhoto3", label: "รูปอุปกรณ์ 3" },
+] as const;
+
+export type PictureSlot = (typeof PICTURE_SLOTS)[number]["key"];
+
+export type DevicePicture = {
+  id: number;
+  device_id: number;
+  slot_key: string;
+  file_path: string; // เช่น /uploads/devices/dev-1-receiptForm-1734250000.jpg
+  created_at: string;
+};
+
+// ต้องตรงกับที่ API รับ (multipart limit 5 MB, jpg/png/webp)
+export const PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+export const PICTURE_ACCEPT = "image/jpeg,image/png,image/webp";
+
+/** URL เต็มของไฟล์ที่อัปโหลด (file_path จาก API เป็น path ของเซิร์ฟเวอร์ API) */
+export const fileUrl = (filePath: string) => `${API_URL}${filePath}`;
+
+/** ชื่อไฟล์จาก file_path สำหรับแสดงในฟอร์มแก้ไข */
+export const fileNameOf = (filePath: string) =>
+  filePath.slice(filePath.lastIndexOf("/") + 1);
+
+export const getDevicePictures = (deviceId: number) =>
+  request<DevicePicture[]>(`/devices/${deviceId}/pictures`);
+
+/** อัปโหลดหลายรูปในครั้งเดียว ช่องเดิมที่มีรูปอยู่แล้วจะถูกแทนที่ */
+export async function uploadDevicePictures(
+  deviceId: number,
+  files: Partial<Record<PictureSlot, File>>,
+) {
+  const body = new FormData();
+  for (const [slot, file] of Object.entries(files)) {
+    if (file) body.append(slot, file);
+  }
+  let res: Response;
+  try {
+    // ไม่ต้องตั้ง Content-Type เอง browser จะใส่ boundary ของ multipart ให้
+    res = await fetch(`${API_URL}/devices/${deviceId}/pictures`, {
+      method: "POST",
+      body,
+    });
+  } catch {
+    throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.message ?? "อัปโหลดรูปไม่สำเร็จ");
+  }
+}
+
 export type EmployeeInput = Partial<Omit<Employee, "id" | "device_count">>;
 
 export type AssignmentInput = {

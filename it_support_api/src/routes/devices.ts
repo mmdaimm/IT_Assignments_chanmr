@@ -1,145 +1,208 @@
 import type { FastifyPluginAsync } from 'fastify';
-import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import type { RowDataPacket } from 'mysql2';
+import fs from 'fs/promises';
+import path from 'path';
 import { pool } from '../db';
+import { DB_ERR, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
+import {
+  createBody,
+  idParams,
+  nullableDate,
+  nullableText,
+  patchBody,
+  text,
+} from '../lib/schema';
+import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
+import {
+  DEVICE_UPLOAD_DIR,
+  IMAGE_EXT,
+  looksLikeImage,
+  removeUpload,
+} from '../lib/uploads';
 
-const idParams = {
-  type: 'object',
-  required: ['id'],
-  properties: { id: { type: 'integer', minimum: 1 } },
-} as const;
-
+// ใช้เป็น schema ตรวจ input และเป็น whitelist ชื่อคอลัมน์ที่อนุญาตให้บันทึก
+// ความยาวตรงกับคอลัมน์ในตาราง devices
 const bodyProps = {
-  device_name: { type: 'string', minLength: 1 },
-  // ค่าที่ใช้ได้ตรวจกับตาราง setting_options ใน isKnownDeviceType
-  device_type: { type: 'string', minLength: 1, maxLength: 100 },
-  brand: { type: ['string', 'null'] },
-  model: { type: ['string', 'null'] },
-  serial_number: { type: ['string', 'null'] },
-  teamview_id: { type: ['string', 'null'] },
-  color: { type: ['string', 'null'] },
-  cpu: { type: ['string', 'null'] },
-  vga: { type: ['string', 'null'] },
-  ram: { type: ['string', 'null'] },
-  hdd: { type: ['string', 'null']},
-  monitor: { type: ['string', 'null'] },
-  picture: { type: ['string', 'null'] },
-  purchase_date: { type: ['string', 'null'] },
-  warranty_expiry: { type: ['string', 'null'] },
+  device_name: text(100),
+  // ค่าที่ใช้ได้ตรวจกับตาราง setting_options ใน assertKnownDeviceType
+  device_type: text(100),
+  brand: nullableText(100),
+  model: nullableText(100),
+  serial_number: nullableText(100),
+  teamview_id: nullableText(50),
+  color: nullableText(50),
+  cpu: nullableText(100),
+  vga: nullableText(100),
+  ram: nullableText(100),
+  hdd: nullableText(100),
+  monitor: nullableText(100),
+  picture: nullableText(255),
+  purchase_date: nullableDate,
+  warranty_expiry: nullableDate,
   status: { type: 'string', enum: ['AVAILABLE', 'REPAIR', 'RETIRED'] },
-  notes: { type: ['string', 'null'] },
+  notes: nullableText(),
 } as const;
 
-const UPDATABLE = Object.keys(bodyProps);
+const COLUMNS = Object.keys(bodyProps);
 
-const UNKNOWN_TYPE_MSG = 'ไม่พบประเภทอุปกรณ์นี้ในหน้า Setting';
+const DB_MESSAGES = { [DB_ERR.DUPLICATE]: 'Serial Number ซ้ำในระบบ' };
 
-const isKnownDeviceType = async (type: string) => {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT 1 FROM setting_options WHERE category = 'DEVICE_TYPE' AND value = ?",
+// ชื่อช่องรูป (เช่น devicePhoto1) ใช้เป็นส่วนหนึ่งของชื่อไฟล์ จึงรับเฉพาะตัวอักษร/ตัวเลข/_/-
+const SLOT_PATTERN = /^[A-Za-z0-9_-]{1,50}$/;
+
+type DeviceBody = Record<string, string | null>;
+
+const findDevice = async (id: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM devices WHERE id = ?', [id]);
+  return rows[0];
+};
+
+const assertKnownDeviceType = async (type: unknown) => {
+  if (typeof type !== 'string') return;
+  const n = await count(
+    "SELECT COUNT(*) AS n FROM setting_options WHERE category = 'DEVICE_TYPE' AND value = ?",
     [type],
   );
-  return rows.length > 0;
+  if (n === 0) throw badRequest('ไม่พบประเภทอุปกรณ์นี้ในหน้า Setting');
 };
 
 const devicesRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', async () => {
-    const [rows] = await pool.query<RowDataPacket[]>(
-      'SELECT * FROM devices ORDER BY id DESC',
-    );
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM devices ORDER BY id DESC');
     return rows;
   });
 
-  app.post<{ Body: Record<string, string | null> }>(
+  app.post<{ Body: DeviceBody }>(
     '/',
-    {
-      schema: {
-        body: {
-          type: 'object',
-          required: ['device_type'],
-          additionalProperties: false,
-          properties: bodyProps,
-        },
-      },
-    },
+    { schema: { body: createBody(bodyProps, ['device_type']) } },
     async (req, reply) => {
-      const cols = UPDATABLE.filter((k) => req.body[k] !== undefined);
-      const placeholders = cols.map(() => '?').join(', ');
-      const values = cols.map((k) => req.body[k]);
-      if (!(await isKnownDeviceType(req.body.device_type as string))) {
-        return reply.code(400).send({ message: UNKNOWN_TYPE_MSG });
-      }
-      try {
-        const [result] = await pool.execute<ResultSetHeader>(
-          `INSERT INTO devices (${cols.join(', ')}) VALUES (${placeholders})`,
-          values,
-        );
-        return reply.code(201).send({ id: result.insertId, ...req.body });
-      } catch (err: unknown) {
-        if ((err as { code?: string })?.code === 'ER_DUP_ENTRY') {
-          return reply.code(409).send({ message: 'Serial Number ซ้ำในระบบ' });
-        }
-        throw err;
-      }
+      await assertKnownDeviceType(req.body.device_type);
+      const id = await insertRow('devices', req.body, COLUMNS).catch((err) =>
+        rethrowDbError(err, DB_MESSAGES),
+      );
+      return reply.code(201).send(await findDevice(id));
     },
   );
 
-  app.patch<{ Params: { id: number }; Body: Record<string, string | null> }>(
+  app.patch<{ Params: { id: number }; Body: DeviceBody }>(
     '/:id',
-    {
-      schema: {
-        params: idParams,
-        body: {
-          type: 'object',
-          minProperties: 1,
-          additionalProperties: false,
-          properties: bodyProps,
-        },
-      },
-    },
-    async (req, reply) => {
-      const cols = UPDATABLE.filter((k) => req.body[k] !== undefined);
-      const sets = cols.map((k) => `${k} = ?`).join(', ');
-      const values = [...cols.map((k) => req.body[k]), req.params.id];
-      if (
-        typeof req.body.device_type === 'string' &&
-        !(await isKnownDeviceType(req.body.device_type))
-      ) {
-        return reply.code(400).send({ message: UNKNOWN_TYPE_MSG });
-      }
-      // ทุกคำสั่งใน transaction ต้องรันผ่าน conn ตัวเดียวกัน (ไม่ใช่ pool)
-      // ไม่งั้น commit/rollback จะไม่มีผลกับคำสั่งเหล่านั้น
-      const conn = await pool.getConnection();
-      try {
-        await conn.beginTransaction();
-        const [result] = await conn.execute<ResultSetHeader>(
-          `UPDATE devices SET ${sets} WHERE id = ?`,
-          values,
+    { schema: { params: idParams, body: patchBody(bodyProps) } },
+    async (req) => {
+      const { id } = req.params;
+      await assertKnownDeviceType(req.body.device_type);
+      await withTransaction(async (conn) => {
+        const found = await updateRow('devices', id, req.body, COLUMNS, conn).catch((err) =>
+          rethrowDbError(err, DB_MESSAGES),
         );
-        if (result.affectedRows === 0) {
-          await conn.rollback();
-          return reply.code(404).send({ message: 'ไม่พบอุปกรณ์' });
-        }
+        if (found === 0) throw notFound('ไม่พบอุปกรณ์');
         // หากเปลี่ยนสถานะอุปกรณ์เป็น RETIRED ให้บันทึกคืนอุปกรณ์ที่ค้างอยู่ทันที
         if (req.body.status === 'RETIRED') {
-          await conn.execute<ResultSetHeader>(
+          await conn.execute(
             `UPDATE device_assignments
              SET returned_at = CURDATE(),
                  note = CONCAT_WS(' | ', note, 'คืนอัตโนมัติเนื่องจากปลดระวางอุปกรณ์')
              WHERE device_id = ? AND returned_at IS NULL`,
-            [req.params.id],
+            [id],
           );
         }
-        await conn.commit();
-        return { id: req.params.id, ...req.body };
-      } catch (err: unknown) {
-        await conn.rollback();
-        if ((err as { code?: string })?.code === 'ER_DUP_ENTRY') {
-          return reply.code(409).send({ message: 'Serial Number ซ้ำในระบบ' });
+      });
+      return findDevice(id);
+    },
+  );
+
+  app.get<{ Params: { id: number } }>(
+    '/:id/pictures',
+    { schema: { params: idParams } },
+    async (req) => {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        'SELECT id, device_id, slot_key, file_path, created_at FROM device_pictures WHERE device_id = ? ORDER BY id ASC',
+        [req.params.id],
+      );
+      return rows;
+    },
+  );
+
+  app.post<{ Params: { id: number } }>(
+    '/:id/pictures',
+    { schema: { params: idParams } },
+    async (req, reply) => {
+      const deviceId = req.params.id;
+      if (!(await findDevice(deviceId))) throw notFound('ไม่พบอุปกรณ์');
+
+      const saved: { slot_key: string; file_path: string }[] = [];
+      for await (const part of req.files()) {
+        const slotKey = part.fieldname;
+        const ext = IMAGE_EXT[part.mimetype];
+        if (!SLOT_PATTERN.test(slotKey)) {
+          part.file.resume(); // ระบาย stream ทิ้งเพื่อไม่ให้ request ค้าง
+          throw badRequest('ชื่อช่องรูปไม่ถูกต้อง');
         }
-        throw err;
-      } finally {
-        conn.release();
+        if (!ext) {
+          part.file.resume();
+          throw badRequest('รองรับเฉพาะไฟล์รูปภาพ (.jpg, .png, .webp) เท่านั้น');
+        }
+
+        // ไฟล์ถูกจำกัดขนาดไว้ที่ multipart (5 MB) จึงอ่านเข้าหน่วยความจำได้
+        const data = await part.toBuffer();
+        if (!looksLikeImage(part.mimetype, data)) {
+          throw badRequest('ไฟล์ไม่ใช่รูปภาพที่ถูกต้อง');
+        }
+
+        const fileName = `dev-${deviceId}-${slotKey}-${Date.now()}${ext}`;
+        const publicUrl = `/uploads/devices/${fileName}`;
+        await fs.writeFile(path.join(DEVICE_UPLOAD_DIR, fileName), data);
+
+        // บันทึก DB ก่อน แล้วค่อยลบไฟล์เก่า: ถ้า DB ล้มเหลวรูปเดิมยังอยู่ครบ
+        const [old] = await pool.query<RowDataPacket[]>(
+          'SELECT file_path FROM device_pictures WHERE device_id = ? AND slot_key = ?',
+          [deviceId, slotKey],
+        );
+        try {
+          await pool.execute(
+            `INSERT INTO device_pictures (device_id, slot_key, file_path)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE file_path = VALUES(file_path), created_at = CURRENT_TIMESTAMP`,
+            [deviceId, slotKey, publicUrl],
+          );
+        } catch (err) {
+          await removeUpload(publicUrl);
+          throw err;
+        }
+        await removeUpload(old[0]?.file_path);
+
+        saved.push({ slot_key: slotKey, file_path: publicUrl });
       }
+
+      return reply.code(201).send({ uploaded: saved });
+    },
+  );
+
+  app.delete<{ Params: { id: number; slotKey: string } }>(
+    '/:id/pictures/:slotKey',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'slotKey'],
+          properties: {
+            id: idParams.properties.id,
+            slotKey: { type: 'string', pattern: SLOT_PATTERN.source },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const { id, slotKey } = req.params;
+      const [rows] = await pool.query<RowDataPacket[]>(
+        'SELECT file_path FROM device_pictures WHERE device_id = ? AND slot_key = ?',
+        [id, slotKey],
+      );
+      await pool.execute('DELETE FROM device_pictures WHERE device_id = ? AND slot_key = ?', [
+        id,
+        slotKey,
+      ]);
+      await removeUpload(rows[0]?.file_path);
+      return reply.code(204).send();
     },
   );
 
@@ -149,35 +212,28 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
     '/:id',
     { schema: { params: idParams } },
     async (req, reply) => {
-      const [devices] = await pool.query<RowDataPacket[]>(
-        'SELECT status FROM devices WHERE id = ?',
-        [req.params.id],
-      );
-      if (devices.length === 0) return reply.code(404).send({ message: 'ไม่พบอุปกรณ์' });
-      if (devices[0].status !== 'RETIRED') {
-        return reply
-          .code(409)
-          .send({ message: 'ต้องปลดระวางอุปกรณ์ก่อน จึงจะลบออกจากระบบได้' });
+      const { id } = req.params;
+      const device = await findDevice(id);
+      if (!device) throw notFound('ไม่พบอุปกรณ์');
+      if (device.status !== 'RETIRED') {
+        throw conflict('ต้องปลดระวางอุปกรณ์ก่อน จึงจะลบออกจากระบบได้');
       }
 
       const historyMsg = (n: number) =>
         `อุปกรณ์นี้มีประวัติการเบิก ${n} รายการ ไม่สามารถลบได้ (เก็บไว้เป็นประวัติ)`;
-      const [history] = await pool.query<RowDataPacket[]>(
-        'SELECT COUNT(*) AS n FROM device_assignments WHERE device_id = ?',
-        [req.params.id],
-      );
-      const n = Number(history[0].n);
-      if (n > 0) return reply.code(409).send({ message: historyMsg(n) });
+      const n = await count('SELECT COUNT(*) AS n FROM device_assignments WHERE device_id = ?', [id]);
+      if (n > 0) throw conflict(historyMsg(n));
 
-      try {
-        await pool.execute('DELETE FROM devices WHERE id = ?', [req.params.id]);
-      } catch (err) {
-        // มีคนเบิกอุปกรณ์นี้ระหว่างที่ตรวจกับลบ: foreign key กันไว้ให้
-        if ((err as { code?: string })?.code === 'ER_ROW_IS_REFERENCED_2') {
-          return reply.code(409).send({ message: historyMsg(1) });
-        }
-        throw err;
-      }
+      // แถวใน device_pictures ถูกลบตาม (ON DELETE CASCADE) แต่ไฟล์บนดิสก์ต้องลบเอง
+      const [pictures] = await pool.query<RowDataPacket[]>(
+        'SELECT file_path FROM device_pictures WHERE device_id = ?',
+        [id],
+      );
+      // มีคนเบิกอุปกรณ์นี้ระหว่างที่ตรวจกับลบ: foreign key กันไว้ให้
+      await pool
+        .execute('DELETE FROM devices WHERE id = ?', [id])
+        .catch((err) => rethrowDbError(err, { [DB_ERR.REFERENCED]: historyMsg(1) }));
+      await Promise.all(pictures.map((p) => removeUpload(p.file_path)));
       return reply.code(204).send();
     },
   );

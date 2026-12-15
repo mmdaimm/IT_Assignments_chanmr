@@ -1,6 +1,16 @@
-import { FastifyPluginAsync } from 'fastify';
-import { ResultSetHeader, RowDataPacket } from 'mysql2';
+import type { FastifyPluginAsync } from 'fastify';
+import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db';
+import { DB_ERR, badRequest, notFound, rethrowDbError } from '../lib/http';
+import {
+  createBody,
+  date,
+  idParams,
+  nullableDate,
+  nullableText,
+  patchBody,
+} from '../lib/schema';
+import { insertRow, updateRow } from '../lib/sql';
 
 const SELECT_SQL = `
   SELECT
@@ -25,58 +35,67 @@ const SELECT_SQL = `
   JOIN employees e ON e.id = da.employee_id
 `;
 
-const idParams = {
-  type: 'object',
-  required: ['id'],
-  properties: { id: { type: 'integer', minimum: 1 } },
-} as const;
-
-const datePattern = '^\\d{4}-\\d{2}-\\d{2}$';
-
+// ใช้เป็น schema ตรวจ input และเป็น whitelist ชื่อคอลัมน์ที่อนุญาตให้บันทึก
 const bodyProps = {
-  device_id: { type: 'integer', minimum: 1 },
-  employee_id: { type: 'integer', minimum: 1 },
-  assigned_at: { type: 'string', pattern: datePattern },
-  returned_at: {
-    anyOf: [{ type: 'string', pattern: datePattern }, { type: 'null' }],
-  },
-  note: { type: ['string', 'null'] },
+  device_id: idParams.properties.id,
+  employee_id: idParams.properties.id,
+  assigned_at: date,
+  returned_at: nullableDate,
+  note: nullableText(255),
 } as const;
 
-const UPDATABLE = Object.keys(bodyProps);
+const COLUMNS = Object.keys(bodyProps);
+
+type AssignmentBody = {
+  device_id?: number;
+  employee_id?: number;
+  assigned_at?: string;
+  returned_at?: string | null;
+  note?: string | null;
+};
+
+const DB_MESSAGES = {
+  [DB_ERR.DUPLICATE]: 'อุปกรณ์นี้ถูกเบิกใช้งานอยู่แล้ว',
+  [DB_ERR.MISSING_REF]: 'ไม่พบอุปกรณ์หรือพนักงานที่เลือก',
+};
 
 const DEVICE_BLOCKED_MSG: Record<string, string> = {
   REPAIR: 'อุปกรณ์นี้อยู่ระหว่างส่งซ่อม ไม่สามารถเบิกได้',
   RETIRED: 'อุปกรณ์นี้ถูกปลดระวางแล้ว ไม่สามารถเบิกได้',
 };
 
+const findAssignment = async (id: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(`${SELECT_SQL} WHERE da.id = ?`, [id]);
+  return rows[0];
+};
+
 // ตรวจซ้ำฝั่ง API โดยไม่พึ่งการกรองของหน้าเว็บ
-// (หน้าอาจเปิดค้างไว้กับข้อมูลเก่า หรือมีการเรียก API ตรง)
-// คืนข้อความ error หรือ null ถ้าผ่าน ตรวจเฉพาะค่าที่ส่งมา
-const checkAssignable = async (
-  deviceId: number | undefined,
-  employeeId: number | undefined,
-): Promise<string | null> => {
+// (หน้าอาจเปิดค้างไว้กับข้อมูลเก่า หรือมีการเรียก API ตรง) ตรวจเฉพาะค่าที่ส่งมา
+const assertAssignable = async (deviceId?: number, employeeId?: number) => {
   if (deviceId !== undefined) {
-    const [rows] = await pool.query<RowDataPacket[]>(
-      'SELECT status FROM devices WHERE id = ?',
-      [deviceId],
-    );
-    if (rows.length === 0) return 'ไม่พบอุปกรณ์ที่เลือก';
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT status FROM devices WHERE id = ?', [
+      deviceId,
+    ]);
+    if (rows.length === 0) throw badRequest('ไม่พบอุปกรณ์ที่เลือก');
     const msg = DEVICE_BLOCKED_MSG[rows[0].status];
-    if (msg) return msg;
+    if (msg) throw badRequest(msg);
   }
   if (employeeId !== undefined) {
-    const [rows] = await pool.query<RowDataPacket[]>(
-      'SELECT status FROM employees WHERE id = ?',
-      [employeeId],
-    );
-    if (rows.length === 0) return 'ไม่พบพนักงานที่เลือก';
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT status FROM employees WHERE id = ?', [
+      employeeId,
+    ]);
+    if (rows.length === 0) throw badRequest('ไม่พบพนักงานที่เลือก');
     if (rows[0].status !== 'ACTIVE') {
-      return 'พนักงานคนนี้ลาออกแล้ว ไม่สามารถเบิกอุปกรณ์ได้';
+      throw badRequest('พนักงานคนนี้ลาออกแล้ว ไม่สามารถเบิกอุปกรณ์ได้');
     }
   }
-  return null;
+};
+
+// วันที่คืนต้องไม่ก่อนวันที่เบิก (รูปแบบ YYYY-MM-DD เทียบแบบข้อความได้)
+const assertDates = (assignedAt?: string | null, returnedAt?: string | null) => {
+  if (assignedAt && returnedAt && returnedAt < assignedAt) {
+    throw badRequest('วันที่คืนต้องไม่ก่อนวันที่เบิก');
+  }
 };
 
 const assignmentsRoutes: FastifyPluginAsync = async (app) => {
@@ -87,108 +106,36 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
     return rows;
   });
 
-  app.post<{ Body: Record<string, string | number | null> }>(
+  app.post<{ Body: AssignmentBody }>(
     '/',
-    {
-      schema: {
-        body: {
-          type: 'object',
-          required: ['device_id', 'employee_id', 'assigned_at'],
-          additionalProperties: false,
-          properties: bodyProps,
-        },
-      },
-    },
+    { schema: { body: createBody(bodyProps, ['device_id', 'employee_id', 'assigned_at']) } },
     async (req, reply) => {
-      const cols = UPDATABLE.filter((k) => req.body[k] !== undefined);
-      const placeholders = cols.map(() => '?').join(', ');
-      const values = cols.map((k) => req.body[k]);
-      const blocked = await checkAssignable(
-        req.body.device_id as number,
-        req.body.employee_id as number,
+      await assertAssignable(req.body.device_id, req.body.employee_id);
+      assertDates(req.body.assigned_at, req.body.returned_at);
+      const id = await insertRow('device_assignments', req.body, COLUMNS).catch((err) =>
+        rethrowDbError(err, DB_MESSAGES),
       );
-      if (blocked) return reply.code(400).send({ message: blocked });
-      try {
-        const [result] = await pool.execute<ResultSetHeader>(
-          `INSERT INTO device_assignments (${cols.join(', ')}) VALUES (${placeholders})`,
-          values,
-        );
-        const [rows] = await pool.query<RowDataPacket[]>(
-          `${SELECT_SQL} WHERE da.id = ?`,
-          [result.insertId],
-        );
-        return reply.code(201).send(rows[0]);
-      } catch (err: unknown) {
-        const code = (err as { code?: string })?.code;
-        if (code === 'ER_DUP_ENTRY') {
-          return reply
-            .code(409)
-            .send({ message: 'อุปกรณ์นี้ถูกเบิกใช้งานอยู่แล้ว' });
-        }
-        if (code === 'ER_NO_REFERENCED_ROW_2') {
-          return reply
-            .code(400)
-            .send({ message: 'ไม่พบอุปกรณ์หรือพนักงานที่เลือก' });
-        }
-        throw err;
-      }
+      return reply.code(201).send(await findAssignment(id));
     },
   );
 
-  app.patch<{
-    Params: { id: number };
-    Body: Record<string, string | number | null>;
-  }>(
+  app.patch<{ Params: { id: number }; Body: AssignmentBody }>(
     '/:id',
-    {
-      schema: {
-        params: idParams,
-        body: {
-          type: 'object',
-          minProperties: 1,
-          additionalProperties: false,
-          properties: bodyProps,
-        },
-      },
-    },
-    async (req, reply) => {
-      const cols = UPDATABLE.filter((k) => req.body[k] !== undefined);
-      const sets = cols.map((k) => `${k} = ?`).join(', ');
-      const values = [...cols.map((k) => req.body[k]), req.params.id];
+    { schema: { params: idParams, body: patchBody(bodyProps) } },
+    async (req) => {
+      const current = await findAssignment(req.params.id);
+      if (!current) throw notFound('ไม่พบรายการเบิก-จ่าย');
       // ตรวจเฉพาะตอนเปลี่ยนอุปกรณ์หรือพนักงาน ส่วนการบันทึกคืน (returned_at) ต้องทำได้เสมอ
       // แม้พนักงานจะลาออกหรืออุปกรณ์ส่งซ่อมไปแล้ว
-      const blocked = await checkAssignable(
-        req.body.device_id as number | undefined,
-        req.body.employee_id as number | undefined,
+      await assertAssignable(req.body.device_id, req.body.employee_id);
+      assertDates(
+        req.body.assigned_at ?? current.assigned_at,
+        req.body.returned_at === undefined ? current.returned_at : req.body.returned_at,
       );
-      if (blocked) return reply.code(400).send({ message: blocked });
-      try {
-        const [result] = await pool.execute<ResultSetHeader>(
-          `UPDATE device_assignments SET ${sets} WHERE id = ?`,
-          values,
-        );
-        if (result.affectedRows === 0) {
-          return reply.code(404).send({ message: 'ไม่พบรายการเบิก-จ่าย' });
-        }
-        const [rows] = await pool.query<RowDataPacket[]>(
-          `${SELECT_SQL} WHERE da.id = ?`,
-          [req.params.id],
-        );
-        return rows[0];
-      } catch (err: unknown) {
-        const code = (err as { code?: string })?.code;
-        if (code === 'ER_DUP_ENTRY') {
-          return reply
-            .code(409)
-            .send({ message: 'อุปกรณ์นี้ถูกเบิกใช้งานอยู่แล้ว' });
-        }
-        if (code === 'ER_NO_REFERENCED_ROW_2') {
-          return reply
-            .code(400)
-            .send({ message: 'ไม่พบอุปกรณ์หรือพนักงานที่เลือก' });
-        }
-        throw err;
-      }
+      await updateRow('device_assignments', req.params.id, req.body, COLUMNS).catch((err) =>
+        rethrowDbError(err, DB_MESSAGES),
+      );
+      return findAssignment(req.params.id);
     },
   );
 };

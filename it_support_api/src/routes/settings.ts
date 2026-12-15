@@ -1,6 +1,9 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db';
+import { DB_ERR, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
+import { createBody, idParams, patchBody } from '../lib/schema';
+import { count, withTransaction } from '../lib/sql';
 
 // แต่ละหมวดตัวเลือกเก็บเป็นข้อความในคอลัมน์ไหน
 // ชื่อ table/column ใน SQL มาจาก map นี้เท่านั้น ไม่รับจาก client
@@ -24,27 +27,37 @@ type OptionRow = RowDataPacket & {
   has_specs: number;
 };
 
-const idParams = {
-  type: 'object',
-  required: ['id'],
-  properties: { id: { type: 'integer', minimum: 1 } },
-} as const;
-
 const valueSchema = { type: 'string', minLength: 1, maxLength: 100 } as const;
 
-const isDuplicate = (err: unknown) => (err as { code?: string })?.code === 'ER_DUP_ENTRY';
+const DB_MESSAGES = { [DB_ERR.DUPLICATE]: 'มีตัวเลือกนี้อยู่แล้ว' };
 
 // collation ของ DB ไม่สนตัวพิมพ์เล็ก-ใหญ่ จึงเทียบ key แบบตัวพิมพ์เล็ก
 const usageKey = (category: string, value: string) => `${category}\u0000${value.toLowerCase()}`;
 
-const countUsage = async (category: Category, value: string) => {
+const countUsage = (category: Category, value: string) => {
   const { table, column } = CATEGORIES[category];
-  const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`,
-    [value],
-  );
-  return Number(rows[0].n);
+  return count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`, [value]);
 };
+
+// ตัดช่องว่างหัวท้าย ถ้าเหลือแต่ช่องว่างถือว่าไม่ได้กรอก
+const cleanValue = (value: string) => {
+  const v = value.trim();
+  if (!v) throw badRequest('กรุณากรอกชื่อตัวเลือก');
+  return v;
+};
+
+const toOption = async (o: {
+  id: number;
+  category: Category;
+  value: string;
+  has_specs: boolean | number;
+}) => ({
+  id: o.id,
+  category: o.category,
+  value: o.value,
+  has_specs: Boolean(o.has_specs),
+  usage_count: await countUsage(o.category, o.value),
+});
 
 const settingsRoutes: FastifyPluginAsync = async (app) => {
   // ตัวเลือกทั้งหมด พร้อมจำนวนข้อมูลที่ใช้ค่านั้นอยู่ (usage_count)
@@ -53,6 +66,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
       'SELECT id, category, value, has_specs FROM setting_options ORDER BY category, value',
     );
 
+    // นับทีละหมวดด้วย GROUP BY แทนการนับทีละตัวเลือก
     const usage = new Map<string, number>();
     await Promise.all(
       (Object.keys(CATEGORIES) as Category[]).map(async (category) => {
@@ -78,37 +92,28 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
     '/',
     {
       schema: {
-        body: {
-          type: 'object',
-          required: ['category', 'value'],
-          additionalProperties: false,
-          properties: {
+        body: createBody(
+          {
             category: { type: 'string', enum: Object.keys(CATEGORIES) },
             value: valueSchema,
             has_specs: { type: 'boolean' },
           },
-        },
+          ['category', 'value'],
+        ),
       },
     },
     async (req, reply) => {
-      const value = req.body.value.trim();
-      if (!value) return reply.code(400).send({ message: 'กรุณากรอกชื่อตัวเลือก' });
-      try {
-        const [result] = await pool.execute<ResultSetHeader>(
+      const value = cleanValue(req.body.value);
+      const hasSpecs = req.body.has_specs ?? false;
+      const [result] = await pool
+        .execute<ResultSetHeader>(
           'INSERT INTO setting_options (category, value, has_specs) VALUES (?, ?, ?)',
-          [req.body.category, value, req.body.has_specs ?? false],
-        );
-        return reply.code(201).send({
-          id: result.insertId,
-          category: req.body.category,
-          value,
-          has_specs: req.body.has_specs ?? false,
-          usage_count: await countUsage(req.body.category, value),
-        });
-      } catch (err) {
-        if (isDuplicate(err)) return reply.code(409).send({ message: 'มีตัวเลือกนี้อยู่แล้ว' });
-        throw err;
-      }
+          [req.body.category, value, hasSpecs],
+        )
+        .catch((err) => rethrowDbError(err, DB_MESSAGES));
+      return reply.code(201).send(
+        await toOption({ id: result.insertId, category: req.body.category, value, has_specs: hasSpecs }),
+      );
     },
   );
 
@@ -118,39 +123,27 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
     {
       schema: {
         params: idParams,
-        body: {
-          type: 'object',
-          minProperties: 1,
-          additionalProperties: false,
-          properties: { value: valueSchema, has_specs: { type: 'boolean' } },
-        },
+        body: patchBody({ value: valueSchema, has_specs: { type: 'boolean' } }),
       },
     },
-    async (req, reply) => {
-      const newValue = req.body.value?.trim();
-      if (req.body.value !== undefined && !newValue) {
-        return reply.code(400).send({ message: 'กรุณากรอกชื่อตัวเลือก' });
-      }
+    async (req) => {
+      const newValue = req.body.value === undefined ? undefined : cleanValue(req.body.value);
 
-      const conn = await pool.getConnection();
-      try {
-        await conn.beginTransaction();
+      const updated = await withTransaction(async (conn) => {
         const [rows] = await conn.query<OptionRow[]>(
           'SELECT id, category, value, has_specs FROM setting_options WHERE id = ? FOR UPDATE',
           [req.params.id],
         );
         const current = rows[0];
-        if (!current) {
-          await conn.rollback();
-          return reply.code(404).send({ message: 'ไม่พบตัวเลือก' });
-        }
+        if (!current) throw notFound('ไม่พบตัวเลือก');
 
         const value = newValue ?? current.value;
         const hasSpecs = req.body.has_specs ?? Boolean(current.has_specs);
-        await conn.execute(
-          'UPDATE setting_options SET value = ?, has_specs = ? WHERE id = ?',
-          [value, hasSpecs, current.id],
-        );
+        await conn.execute('UPDATE setting_options SET value = ?, has_specs = ? WHERE id = ?', [
+          value,
+          hasSpecs,
+          current.id,
+        ]);
         // เปลี่ยนทุกค่าที่ตรงกับชื่อเดิม แม้ต่างกันแค่ตัวพิมพ์เล็ก-ใหญ่ (ตาม collation)
         if (value !== current.value) {
           const { table, column } = CATEGORIES[current.category];
@@ -159,22 +152,10 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
             current.value,
           ]);
         }
-        await conn.commit();
+        return { id: current.id, category: current.category, value, has_specs: hasSpecs };
+      }).catch((err) => rethrowDbError(err, DB_MESSAGES));
 
-        return {
-          id: current.id,
-          category: current.category,
-          value,
-          has_specs: hasSpecs,
-          usage_count: await countUsage(current.category, value),
-        };
-      } catch (err) {
-        await conn.rollback();
-        if (isDuplicate(err)) return reply.code(409).send({ message: 'มีตัวเลือกนี้อยู่แล้ว' });
-        throw err;
-      } finally {
-        conn.release();
-      }
+      return toOption(updated);
     },
   );
 
@@ -188,13 +169,13 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
         [req.params.id],
       );
       const option = rows[0];
-      if (!option) return reply.code(404).send({ message: 'ไม่พบตัวเลือก' });
+      if (!option) throw notFound('ไม่พบตัวเลือก');
 
       const used = await countUsage(option.category, option.value);
       if (used > 0) {
-        return reply.code(409).send({
-          message: `ยังมีข้อมูล ${used} รายการใช้ "${option.value}" อยู่ ไม่สามารถลบได้ (เปลี่ยนชื่อแทนได้)`,
-        });
+        throw conflict(
+          `ยังมีข้อมูล ${used} รายการใช้ "${option.value}" อยู่ ไม่สามารถลบได้ (เปลี่ยนชื่อแทนได้)`,
+        );
       }
       await pool.execute('DELETE FROM setting_options WHERE id = ?', [option.id]);
       return reply.code(204).send();

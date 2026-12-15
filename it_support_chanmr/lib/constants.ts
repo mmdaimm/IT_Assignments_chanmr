@@ -34,6 +34,11 @@ export const hasSpecs = (settings: SettingOption[], deviceType: string) =>
     (o) => o.category === "DEVICE_TYPE" && o.value === deviceType && o.has_specs,
   );
 
+// ประเภทที่มีช่อง Monitor (ตัวจอเอง และเครื่องที่มีจอติดมา)
+const MONITOR_DEVICE_TYPES = ["MONITOR", "LAPTOP", "DESKTOP SET"];
+export const hasMonitor = (deviceType: string) =>
+  MONITOR_DEVICE_TYPES.includes(deviceType);
+
 /////////////////////////DEVICE/////////////////////////
 
 export const DEVICE_STATUS_DOT: Record<Device["status"], string> = {
@@ -61,6 +66,8 @@ export type DeviceForm = {
   vga: string;
   hdd: string;
   monitor: string;
+  purchase_date: string;
+  warranty_expiry: string;
   status: Device["status"];
   notes: string;
 };
@@ -78,6 +85,8 @@ export const DEVICE_EMPTY_FORM: DeviceForm = {
   vga: "",
   hdd: "",
   monitor: "",
+  purchase_date: "",
+  warranty_expiry: "",
   status: "AVAILABLE",
   notes: "",
 };

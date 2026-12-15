@@ -1,11 +1,13 @@
-import Fastify, { FastifyError } from 'fastify';
+import Fastify, { type FastifyError } from 'fastify';
 import cors from '@fastify/cors';
+import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
 import { pool } from './db';
+import { UPLOAD_ROOT } from './lib/uploads';
 import employeesRoutes from './routes/employees';
 import devicesRoutes from './routes/devices';
 import assignmentsRoutes from './routes/assignments';
 import settingsRoutes from './routes/settings';
-
 
 const app = Fastify({ logger: true });
 
@@ -16,9 +18,32 @@ const start = async () => {
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 
-    // ไม่ส่งข้อความ error ภายใน (เช่น SQL) กลับไปให้ client
+  await app.register(multipart, {
+    limits: {
+      fileSize: 5 * 1024 * 1024, // 5 MB
+      files: 5,
+    },
+    // ไฟล์เกินขนาดให้ error แทนการตัดไฟล์ทิ้งเงียบ ๆ
+    throwFileSizeLimit: true,
+  });
+
+  await app.register(fastifyStatic, {
+    root: UPLOAD_ROOT,
+    prefix: '/uploads/',
+    // ไม่แสดงรายชื่อไฟล์ในโฟลเดอร์ และไม่ให้ browser เดาชนิดไฟล์เอง
+    list: false,
+    setHeaders: (res) => {
+      res.header('X-Content-Type-Options', 'nosniff');
+      res.header('Content-Security-Policy', "default-src 'none'");
+    },
+  });
+
+  // ทุก error ตอบเป็น { message } รูปแบบเดียวกัน
+  // error 4xx (เช่น HttpError, schema ไม่ผ่าน) ส่งข้อความกลับได้
+  // error อื่น (เช่น SQL) ไม่ส่งรายละเอียดภายในกลับไปให้ client
   app.setErrorHandler((err: FastifyError, req, reply) => {
-    if (err.statusCode && err.statusCode < 500) return reply.send(err);
+    const status = err.statusCode ?? 500;
+    if (status < 500) return reply.code(status).send({ message: err.message });
     req.log.error(err);
     return reply.code(500).send({ message: 'เกิดข้อผิดพลาดภายในระบบ' });
   });
@@ -30,10 +55,10 @@ const start = async () => {
   app.get('/health', async (_req, reply) => {
     try {
       await pool.query('SELECT 1');
-      return {status: 'ok', db: 'up'};
-    } catch (err){
+      return { status: 'ok', db: 'up' };
+    } catch (err) {
       app.log.error(err);
-      return reply.code(503).send({status: 'error', db: 'down'});
+      return reply.code(503).send({ status: 'error', db: 'down' });
     }
   });
 
