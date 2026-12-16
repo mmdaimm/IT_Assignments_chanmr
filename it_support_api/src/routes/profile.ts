@@ -1,0 +1,86 @@
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { RowDataPacket } from 'mysql2';
+import { pool } from '../db';
+import { HttpError } from '../lib/http';
+import { nullableText, patchBody, text } from '../lib/schema';
+import { updateRow } from '../lib/sql';
+
+/* ========================================================================== */
+/* ข้อมูลของพนักงานที่ log in อยู่ (หน้า "ข้อมูลส่วนตัว")                          */
+/* ใช้ id จาก session เท่านั้น ไม่รับ id จาก client จึงดู/แก้ได้แค่ของตัวเอง          */
+/* ========================================================================== */
+
+// ช่องที่พนักงานแก้เองได้ (รหัสพนักงาน/สถานะ/LINE แก้ได้เฉพาะ admin ในหน้าพนักงาน)
+// เป็นทั้ง schema และ whitelist คอลัมน์: ช่องอื่นที่ส่งมาจะถูกตัดทิ้งก่อนถึง SQL
+const editableProps = {
+  first_name: text(100),
+  last_name: text(100),
+  department: nullableText(100),
+  location: nullableText(100),
+  email: nullableText(255),
+  phone: nullableText(20),
+} as const;
+const EDITABLE_COLUMNS = Object.keys(editableProps);
+
+const requireUser = (req: FastifyRequest) => {
+  if (!req.user) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
+  return req.user;
+};
+
+async function loadProfile(employeeId: number) {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT id, employee_code, first_name, last_name, department, location,
+            email, phone, status, line_display_name, line_picture_url, line_linked_at,
+            created_at
+     FROM employees WHERE id = ?`,
+    [employeeId],
+  );
+  const employee = rows[0];
+  if (!employee) throw new HttpError(404, 'ไม่พบข้อมูลพนักงาน');
+
+  // อุปกรณ์ที่ถืออยู่ตอนนี้ (ยังไม่คืน) พร้อมรายละเอียดทั้งหมด
+  const [devices] = await pool.query<RowDataPacket[]>(
+    `SELECT a.id AS assignment_id, a.assigned_at, a.note AS assignment_note,
+            d.id, d.device_name, d.device_type, d.brand, d.model, d.serial_number,
+            d.teamview_id, d.color, d.cpu, d.vga, d.ram, d.hdd, d.monitor,
+            d.purchase_date, d.warranty_expiry, d.status, d.notes
+     FROM device_assignments a
+     JOIN devices d ON d.id = a.device_id
+     WHERE a.employee_id = ? AND a.returned_at IS NULL
+     ORDER BY a.assigned_at DESC, a.id DESC`,
+    [employeeId],
+  );
+
+  // รูปของอุปกรณ์ทุกชิ้นในครั้งเดียว แล้วแจกให้แต่ละชิ้น
+  const ids = devices.map((d) => d.id as number);
+  const pictures: Record<number, RowDataPacket[]> = {};
+  if (ids.length > 0) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT id, device_id, slot_key, file_path, created_at
+       FROM device_pictures WHERE device_id IN (?) ORDER BY id`,
+      [ids],
+    );
+    for (const p of rows) (pictures[p.device_id] ??= []).push(p);
+  }
+
+  return {
+    ...employee,
+    devices: devices.map((d) => ({ ...d, pictures: pictures[d.id] ?? [] })),
+  };
+}
+
+const profileRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/', async (req) => loadProfile(requireUser(req).id));
+
+  app.patch<{ Body: Record<string, string | null> }>(
+    '/',
+    { schema: { body: patchBody(editableProps) } },
+    async (req) => {
+      const user = requireUser(req);
+      await updateRow('employees', user.id, req.body, EDITABLE_COLUMNS);
+      return loadProfile(user.id);
+    },
+  );
+};
+
+export default profileRoutes;

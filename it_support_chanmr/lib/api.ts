@@ -352,3 +352,42 @@ export async function linkLineAccount(input: { employee_code: string; phone: str
     });
   }
 }
+
+/* ---------------------------- ข้อมูลส่วนตัว ---------------------------- */
+
+/** อุปกรณ์ที่พนักงานถืออยู่ พร้อมรายละเอียดและรูป (แสดงอย่างเดียว แก้ไม่ได้) */
+export type ProfileDevice = Omit<Device, "picture"> & {
+  assignment_id: number;
+  assigned_at: string;
+  assignment_note: string | null;
+  pictures: DevicePicture[];
+};
+
+/** ข้อมูลของพนักงานที่ log in อยู่ (GET /profile) */
+export type Profile = {
+  id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department: string | null;
+  location: string | null;
+  email: string | null;
+  phone: string | null;
+  status: Employee["status"];
+  line_display_name: string | null;
+  line_picture_url: string | null;
+  line_linked_at: string | null;
+  created_at: string;
+  devices: ProfileDevice[];
+};
+
+/** ช่องที่พนักงานแก้เองได้ (ช่องอื่น API ไม่รับ) */
+export type ProfileInput = Partial<
+  Pick<Profile, "first_name" | "last_name" | "department" | "location" | "email" | "phone">
+>;
+
+export const updateProfile = (input: ProfileInput) =>
+  send<Profile>("PATCH", "/profile", input);
+
+/** แจ้งเมนูผู้ใช้มุมขวาบนให้โหลดชื่อใหม่ หลังแก้ข้อมูลส่วนตัว */
+export const CURRENT_USER_CHANGED = "current-user-changed";

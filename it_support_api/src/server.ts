@@ -11,6 +11,7 @@ import devicesRoutes from './routes/devices';
 import assignmentsRoutes from './routes/assignments';
 import settingsRoutes from './routes/settings';
 import authRoutes from './routes/auth';
+import profileRoutes from './routes/profile';
 import { findSessionUser } from './lib/auth';
 
 const app = Fastify({ logger: true });
@@ -90,6 +91,7 @@ const start = async () => {
   });
 
   await app.register(authRoutes, { prefix: '/auth' });
+  await app.register(profileRoutes, { prefix: '/profile' });
   await app.register(employeesRoutes, { prefix: '/employees' });
   await app.register(devicesRoutes, { prefix: '/devices' });
   await app.register(assignmentsRoutes, { prefix: '/assignments' });

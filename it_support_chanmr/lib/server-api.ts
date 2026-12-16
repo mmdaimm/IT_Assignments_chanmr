@@ -7,6 +7,7 @@ import type {
   Device,
   DeviceAssignmentRow,
   Employee,
+  Profile,
   SettingOption,
 } from "./api";
 
@@ -28,3 +29,4 @@ export const getEmployees = () => serverGet<Employee[]>("/employees");
 export const getDevices = () => serverGet<Device[]>("/devices");
 export const getAssignments = () => serverGet<DeviceAssignmentRow[]>("/assignments");
 export const getSettings = () => serverGet<SettingOption[]>("/settings");
+export const getProfile = () => serverGet<Profile>("/profile");

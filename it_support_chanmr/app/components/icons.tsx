@@ -33,34 +33,6 @@ function createIcon(
   return IconComponent;
 }
 
-export function DropXLogo({ className = "" }: { className?: string }) {
-  return (
-    <svg
-      width="36"
-      height="33"
-      viewBox="0 0 36 33"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      aria-label="DropX Admin Logo"
-    >
-      <path
-        d="M17.5 1.5L33 10.5V22.5L17.5 31.5L2 22.5V10.5L17.5 1.5Z"
-        fill="#0F172A"
-        className="dark:fill-slate-800"
-      />
-      <path
-        d="M17.5 5.5L29 12.2V20.8L17.5 27.5L6 20.8V12.2L17.5 5.5Z"
-        fill="#F97316"
-      />
-      <path
-        d="M17.5 10.2L24.2 14.1V19.9L17.5 23.8L10.8 19.9V14.1L17.5 10.2Z"
-        fill="#FFFFFF"
-      />
-    </svg>
-  );
-}
-
 export const LayoutDashboardIcon = createIcon(
   <>
     <rect width="7" height="9" x="3" y="3" rx="1" />

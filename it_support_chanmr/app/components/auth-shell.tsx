@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DropXLogo } from "./icons";
+import { BrandLogo } from "./brand-logo";
 
 /** กรอบหน้า log in / สมัคร (ไม่มี sidebar) */
 export function AuthShell({
@@ -15,7 +15,7 @@ export function AuthShell({
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-3 text-center">
-          <DropXLogo />
+          <BrandLogo height={80} />
           <p className="text-[15px] font-semibold tracking-tight text-foreground">
             Chan M&amp;R Management
           </p>

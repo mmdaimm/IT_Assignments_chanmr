@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import {
   ChevronDownIcon,
-  DropXLogo,
+  ChevronRightIcon,
   HomeIcon,
   IconProps,
   LaptopIcon,
@@ -18,7 +18,13 @@ import {
   XIcon,
 } from "./icons";
 import { SIDEBAR_SECTIONS } from "./navigation";
-import { getCurrentUser, logout, type CurrentUser } from "@/lib/api";
+import { BrandLogo } from "./brand-logo";
+import {
+  CURRENT_USER_CHANGED,
+  getCurrentUser,
+  logout,
+  type CurrentUser,
+} from "@/lib/api";
 
 // หน้าที่ไม่ต้องมี sidebar/header (ยังไม่ log in)
 const BARE_PATHS = ["/login", "/register"];
@@ -40,6 +46,8 @@ const NAV_HREF: Record<string, string> = {
   devices: "/devices",
   employees: "/employees",
   settings: "/setting",
+  // ไม่อยู่ใน sidebar เข้าจากเมนูผู้ใช้มุมขวาบน
+  profile: "/profile",
 };
 
 function renderIcon(key: string, className = "", size = 16) {
@@ -68,6 +76,10 @@ const PAGE_HEADINGS: Record<string, { title: string; breadcrumb: string }> = {
     title: "Setting",
     breadcrumb: "Setting",
   },
+  profile: {
+    title: "ข้อมูลส่วนตัว",
+    breadcrumb: "ข้อมูลส่วนตัว",
+  },
 };
 
 export default function DashboardShell({
@@ -88,14 +100,19 @@ export default function DashboardShell({
   useEffect(() => {
     if (isBare || !AUTH_ENABLED) return;
     let active = true;
-    getCurrentUser().then((u) => {
-      if (!active) return;
-      // cookie หมดอายุ/ถูกยกเลิก: กลับไปหน้า log in
-      if (!u) window.location.replace("/login");
-      else setUser(u);
-    });
+    const load = () =>
+      getCurrentUser().then((u) => {
+        if (!active) return;
+        // cookie หมดอายุ/ถูกยกเลิก: กลับไปหน้า log in
+        if (!u) window.location.replace("/login");
+        else setUser(u);
+      });
+    load();
+    // หน้าข้อมูลส่วนตัวแก้ชื่อแล้ว: โหลดชื่อใหม่
+    window.addEventListener(CURRENT_USER_CHANGED, load);
     return () => {
       active = false;
+      window.removeEventListener(CURRENT_USER_CHANGED, load);
     };
   }, [isBare]);
 
@@ -152,7 +169,7 @@ export default function DashboardShell({
       )}
 
       {/* barด้านข้าง */}
-      {/* Left Sidebar (DropX Admin Style) */}
+      {/* Left Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 flex w-[252px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-all duration-200 lg:sticky lg:top-0 lg:h-screen ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
@@ -163,18 +180,8 @@ export default function DashboardShell({
         }`}
       >
         {/* Brand Header */}
-        <div className="flex h-[68px] shrink-0 items-center justify-between border-b border-sidebar-border px-4">
-          <div className="flex items-center gap-2.5">
-            <DropXLogo />
-            <div>
-              <p className="text-[15px] font-bold leading-none text-foreground">
-                DropX Admin
-              </p>
-              <p className="mt-1 text-2xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                by DataDropX
-              </p>
-            </div>
-          </div>
+        <div className="flex h-[68px] shrink-0 items-center justify-between border-b border-sidebar-border px-3">
+          <BrandLogo />
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
@@ -282,15 +289,23 @@ export default function DashboardShell({
               </button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 mt-2 w-48 rounded-xl border border-border bg-card p-1.5 shadow-dropdown">
-                  <div className="border-b border-border px-2.5 py-2">
-                    <p className="text-xs font-semibold text-foreground">
-                      {user ? `${user.first_name} ${user.last_name}` : ""}
-                    </p>
-                    <p className="text-2xs text-muted-foreground">
-                      {[user?.employee_code, user?.department].filter(Boolean).join(" · ")}
-                    </p>
-                  </div>
+                <div className="absolute right-0 mt-2 w-56 rounded-xl border border-border bg-card p-1.5 shadow-dropdown">
+                  {/* กดชื่อเพื่อไปหน้าข้อมูลส่วนตัว */}
+                  <Link
+                    href="/profile"
+                    onClick={() => setUserMenuOpen(false)}
+                    className="group flex items-center justify-between gap-2 rounded-lg border-b border-border px-2.5 py-2 transition-colors hover:bg-muted"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-semibold text-foreground group-hover:text-primary">
+                        {user ? `${user.first_name} ${user.last_name}` : ""}
+                      </span>
+                      <span className="block truncate text-2xs text-muted-foreground">
+                        {[user?.employee_code, user?.department].filter(Boolean).join(" · ")}
+                      </span>
+                    </span>
+                    <ChevronRightIcon size={14} className="shrink-0 text-muted-foreground" />
+                  </Link>
                   <Link
                     href="/setting"
                     onClick={() => setUserMenuOpen(false)}

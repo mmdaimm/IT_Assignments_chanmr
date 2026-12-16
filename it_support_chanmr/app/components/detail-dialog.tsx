@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import DOMPurify from "dompurify";
 import { XIcon, type IconProps } from "./icons";
 import { useModalBehavior } from "./management-views";
@@ -191,12 +191,23 @@ export function DetailEmpty({ children }: { children: ReactNode }) {
   );
 }
 
+// true เฉพาะใน browser (ตอน render ฝั่ง server และตอน hydrate เป็น false)
+const noopSubscribe = () => () => {};
+const useIsBrowser = () =>
+  useSyncExternalStore(noopSubscribe, () => true, () => false);
+
 /**
  * แสดง HTML จาก TinyMCE (เช่น notes ของอุปกรณ์)
  * ต้องผ่าน DOMPurify ทุกครั้ง: เนื้อหามาจากผู้ใช้ อาจมี script แฝงมา
+ * DOMPurify ใช้ได้แค่ใน browser (ต้องมี DOM) ฝั่ง server จึงยังไม่แสดงอะไร
+ * แล้วค่อยใส่เนื้อหาหลังหน้าโหลดเสร็จ (ไม่ทำให้ HTML server/browser ไม่ตรงกัน)
  */
 export function RichContent({ html }: { html: string }) {
-  const clean = useMemo(() => DOMPurify.sanitize(html), [html]);
+  const isBrowser = useIsBrowser();
+  const clean = useMemo(
+    () => (isBrowser ? DOMPurify.sanitize(html) : ""),
+    [html, isBrowser],
+  );
   return (
     <div
       className="rich-content rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm text-foreground"
