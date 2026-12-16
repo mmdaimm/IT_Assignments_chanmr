@@ -1,6 +1,7 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ArrowUpDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   PencilIcon,
@@ -123,6 +124,8 @@ export function TableCardShell({
   totalPages,
   totalCount,
   onPageChange,
+  newestFirst,
+  onToggleSort,
   children,
 }: {
   pageSize: number;
@@ -133,6 +136,9 @@ export function TableCardShell({
   totalPages: number;
   totalCount: number;
   onPageChange: (page: number) => void;
+  /** ไม่ส่ง onToggleSort มา = ไม่มีปุ่มเรียงข้อมูล */
+  newestFirst?: boolean;
+  onToggleSort?: () => void;
   children: React.ReactNode;
 }) {
   const startEntry = totalCount === 0 ? 0 : (currentPage - 1) * pageSize + 1;
@@ -153,6 +159,17 @@ export function TableCardShell({
             <option value={25}>25</option>
             <option value={50}>50</option>
           </select>
+          {onToggleSort && (
+            <button
+              type="button"
+              onClick={onToggleSort}
+              title="สลับลำดับการเรียง"
+              className="ml-2 inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <ArrowUpDownIcon size={13} />
+              <span>{newestFirst ? "NEW → OLD" : "OLD → NEW"}</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2 text-xs text-muted-foreground">

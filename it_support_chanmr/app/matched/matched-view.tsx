@@ -57,6 +57,8 @@ export function MatchedView({
     ],
     filter1: (d, type) => d.device_type === type,
     filter2: (d, status) => rowStatus(d) === status,
+    // ใหม่/เก่า ตามวันที่เบิก ถ้าวันเดียวกันใช้ลำดับที่บันทึก
+    sortBy: (d) => [d.assigned_at, d.id],
   });
 
   const [viewing, setViewing] = useState<DeviceAssignmentRow | null>(null);

@@ -11,6 +11,17 @@ export const ALL = "all";
 
 type FilterFn<T> = (item: T, value: string) => boolean;
 
+/** ค่าที่ใช้เรียง "ใหม่ -> เก่า": ตัวเลขหรือข้อความ (เช่น id หรือวันที่ YYYY-MM-DD) */
+type SortValue = number | string;
+
+const compare = (a: SortValue[], b: SortValue[]) => {
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] < b[i]) return -1;
+    if (a[i] > b[i]) return 1;
+  }
+  return 0;
+};
+
 /**
  * state ทั้งหมดของ FilterToolbarCard + TableCardShell
  * ใช้: <FilterToolbarCard {...list.toolbar} .../> และ <TableCardShell {...list.table}>
@@ -24,13 +35,20 @@ export function useTableList<T>(
     searchText,
     filter1,
     filter2,
+    sortBy,
   }: {
     /** ข้อความของแต่ละแถวที่ใช้ค้นหา */
     searchText: (item: T) => (string | null | undefined)[];
     filter1?: FilterFn<T>;
     filter2?: FilterFn<T>;
+    /**
+     * ค่าที่บอกว่าแถวไหนใหม่กว่า (ค่ามาก = ใหม่) เทียบทีละตัวตามลำดับ เช่น [วันที่, id]
+     * ไม่ส่งมา = ไม่มีปุ่มเรียง ใช้ลำดับจาก API
+     */
+    sortBy?: (item: T) => SortValue[];
   },
 ) {
+  const [newestFirst, setNewestFirst] = useState(true);
   // ค่าที่กำลังพิมพ์/เลือกในแถบค้นหา (ยังไม่มีผลจนกดค้นหา)
   const [draft, setDraft] = useState({ query: "", f1: ALL, f2: ALL });
   const [applied, setApplied] = useState(draft);
@@ -42,16 +60,19 @@ export function useTableList<T>(
     const qs = [applied.query, quickSearch]
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
-    return items.filter((item) => {
+    const rows = items.filter((item) => {
       if (filter1 && applied.f1 !== ALL && !filter1(item, applied.f1)) return false;
       if (filter2 && applied.f2 !== ALL && !filter2(item, applied.f2)) return false;
       if (qs.length === 0) return true;
       const text = searchText(item).filter(Boolean).join(" ").toLowerCase();
       return qs.every((q) => text.includes(q));
     });
-    // searchText/filter เป็นฟังก์ชันที่สร้างใหม่ทุก render แต่ logic ไม่เปลี่ยน
+    if (!sortBy) return rows;
+    const dir = newestFirst ? -1 : 1;
+    return rows.sort((a, b) => dir * compare(sortBy(a), sortBy(b)));
+    // searchText/filter/sortBy เป็นฟังก์ชันที่สร้างใหม่ทุก render แต่ logic ไม่เปลี่ยน
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, applied, quickSearch]);
+  }, [items, applied, quickSearch, newestFirst]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(currentPage, totalPages);
@@ -92,6 +113,13 @@ export function useTableList<T>(
       totalPages,
       totalCount: filtered.length,
       onPageChange: setCurrentPage,
+      ...(sortBy && {
+        newestFirst,
+        onToggleSort: () => {
+          setNewestFirst((v) => !v);
+          setCurrentPage(1);
+        },
+      }),
     },
   };
 }

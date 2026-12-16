@@ -115,6 +115,8 @@ export function EmployeesView({
     ],
     filter1: (e, dept) => (e.department ?? "").trim() === dept,
     filter2: (e, status) => e.status === status,
+    // ใหม่/เก่า ตามลำดับที่เพิ่มเข้าระบบ
+    sortBy: (e) => [e.id],
   });
 
   // ดูรายละเอียด + อุปกรณ์ที่ถืออยู่

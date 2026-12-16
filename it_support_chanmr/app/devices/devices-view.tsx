@@ -128,6 +128,8 @@ export function DevicesView({
     ],
     filter1: (d, type) => d.device_type === type,
     filter2: (d, status) => d.status === status,
+    // ใหม่/เก่า ตามลำดับที่เพิ่มเข้าระบบ
+    sortBy: (d) => [d.id],
   });
 
   // ใช้ข้อมูลล่าสุดจาก DB เป็นแหล่งเดียว ไม่ประกอบแถวเองในหน้า

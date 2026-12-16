@@ -576,3 +576,13 @@ export const MonitorIcon = createIcon(
     <line x1="12" x2="12" y1="17" y2="21" />
   </>,
 );
+
+// ลูกศรขึ้น-ลง (ปุ่มเรียงข้อมูล)
+export const ArrowUpDownIcon = createIcon(
+  <>
+    <path d="m21 16-4 4-4-4" />
+    <path d="M17 20V4" />
+    <path d="m3 8 4-4 4 4" />
+    <path d="M7 4v16" />
+  </>,
+);
