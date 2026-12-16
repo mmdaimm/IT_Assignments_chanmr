@@ -1,13 +1,14 @@
 import { Suspense } from "react";
-import { getEmployees, getSettings } from "@/lib/server-api";
+import { getCanManage, getEmployees, getSettings } from "@/lib/server-api";
 import { EmployeesView } from "./employees-view";
 
 async function EmployeesData() {
-  const [employees, settings] = await Promise.all([
+  const [employees, settings, canManage] = await Promise.all([
     getEmployees(),
     getSettings(),
+    getCanManage(),
   ]);
-  return <EmployeesView employees={employees} settings={settings} />;
+  return <EmployeesView employees={employees} settings={settings} canManage={canManage} />;
 }
 
 export default function EmployeesPage() {

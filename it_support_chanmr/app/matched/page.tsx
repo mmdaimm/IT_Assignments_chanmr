@@ -1,13 +1,14 @@
 import { Suspense } from "react";
-import { getAssignments, getSettings } from "@/lib/server-api";
+import { getAssignments, getCanManage, getSettings } from "@/lib/server-api";
 import { MatchedView } from "./matched-view";
 
 async function AssignmentsData() {
-  const [assignments, settings] = await Promise.all([
+  const [assignments, settings, canManage] = await Promise.all([
     getAssignments(),
     getSettings(),
+    getCanManage(),
   ]);
-  return <MatchedView deviceAssign={assignments} settings={settings} />;
+  return <MatchedView deviceAssign={assignments} settings={settings} canManage={canManage} />;
 }
 
 export default function MatchedPage() {

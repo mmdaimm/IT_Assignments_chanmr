@@ -70,6 +70,63 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
         created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )`,
   },
+  {
+    // ใบคำขอเบิกอุปกรณ์จากหน้า "ขอเบิกอุปกรณ์" (ตรงกับ database/init/06-requests.sql)
+    name: 'device_requests',
+    sql: `
+      CREATE TABLE IF NOT EXISTS device_requests (
+        id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        request_no     VARCHAR(30)  NOT NULL UNIQUE,          -- REQ-YYYYMMDD-XXXXXX
+        employee_id    INT UNSIGNED NOT NULL,
+        requester_name VARCHAR(201) NOT NULL,
+        employee_code  VARCHAR(20)  NOT NULL,
+        department     VARCHAR(100) NULL,
+        location       VARCHAR(100) NULL,
+        phone          VARCHAR(20)  NULL,
+        request_type   ENUM('WITHDRAW','BORROW','RETURN','TRANSFER') NOT NULL DEFAULT 'WITHDRAW',
+        device_type    VARCHAR(100) NOT NULL,
+        quantity       SMALLINT UNSIGNED NOT NULL,
+        needed_date    DATE NOT NULL,
+        return_due     DATE NULL,                              -- กำหนดคืน (เฉพาะคำขอยืม)
+        details        TEXT NULL,
+        programs       TEXT NULL,
+        status         ENUM('PENDING','APPROVED','REJECTED') NOT NULL DEFAULT 'PENDING',
+        created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_requests_employee (employee_id),
+        CONSTRAINT fk_request_employee FOREIGN KEY (employee_id) REFERENCES employees(id)
+      )`,
+  },
+  {
+    // ผู้ขอยกเลิกใบขอเบิกของตัวเองได้ (เก็บใบไว้ แค่เปลี่ยนสถานะ)
+    // MODIFY COLUMN รันซ้ำได้ ถ้า ENUM ตรงอยู่แล้วก็ไม่เปลี่ยนอะไร
+    name: 'device_requests_cancel',
+    run: async () => {
+      await pool.query(
+        `ALTER TABLE device_requests MODIFY COLUMN status
+           ENUM('PENDING','APPROVED','REJECTED','CANCELLED') NOT NULL DEFAULT 'PENDING'`,
+      );
+      await addColumnIfMissing('device_requests', 'cancelled_at', 'DATETIME NULL');
+    },
+  },
+  {
+    // ใบขอเบิกที่ผู้ขอเซ็นแล้วอัปโหลดกลับมา (ไฟล์อยู่ใน uploads/requests ไม่เปิดผ่าน /uploads/)
+    name: 'device_requests_signed',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'signed_file', 'VARCHAR(255) NULL');
+      await addColumnIfMissing('device_requests', 'signed_mime', 'VARCHAR(50) NULL');
+      await addColumnIfMissing('device_requests', 'signed_uploaded_at', 'DATETIME NULL');
+    },
+  },
+  {
+    // แผนก IT ตรวจใบขอเบิก: ใครดำเนินการ เมื่อไร และเหตุผล
+    name: 'device_requests_review',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'reviewed_by', 'INT UNSIGNED NULL');
+      await addColumnIfMissing('device_requests', 'reviewed_by_name', 'VARCHAR(201) NULL');
+      await addColumnIfMissing('device_requests', 'reviewed_at', 'DATETIME NULL');
+      await addColumnIfMissing('device_requests', 'review_note', 'VARCHAR(255) NULL');
+    },
+  },
 ];
 
 /**

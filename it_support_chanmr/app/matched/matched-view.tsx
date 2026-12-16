@@ -35,9 +35,12 @@ const rowStatus = (d: DeviceAssignmentRow) =>
 export function MatchedView({
   deviceAssign,
   settings,
+  canManage,
 }: {
   deviceAssign: DeviceAssignmentRow[];
   settings: SettingOption[];
+  /** แผนก IT เท่านั้น: แผนกอื่นไม่เห็นปุ่มคืนอุปกรณ์ (ดูรายละเอียดได้อย่างเดียว) */
+  canManage: boolean;
 }) {
   // เริ่มจากข้อมูลที่โหลดมาจาก server แล้วแก้ใน state นี้ทุกครั้งที่บันทึกคืน
   const [assignments, setAssignments] = useState(deviceAssign);
@@ -177,7 +180,7 @@ export function MatchedView({
                         label={`${deviceName} - ${employeeFullName}`}
                         onView={() => setViewing(item)}
                         // คืนแล้วไม่ต้องมีปุ่มลบ กันบันทึกวันที่คืนทับของเดิม
-                        onDelete={isActive ? () => openReturn(item) : undefined}
+                        onDelete={canManage && isActive ? () => openReturn(item) : undefined}
                       />
                     </td>
                   </tr>

@@ -43,3 +43,26 @@ export async function removeUpload(publicUrl: string | null | undefined) {
   if (!full) return;
   await fs.rm(full, { force: true });
 }
+
+/* ------------------------ เอกสารใบขอเบิกที่เซ็นแล้ว ------------------------ */
+// อยู่ใน volume เดียวกับรูปอุปกรณ์ (ไม่หายตอน rebuild) แต่ "ไม่เปิด" ผ่าน /uploads/
+// (server.ts กันโฟลเดอร์นี้ไว้) ต้องโหลดผ่าน GET /requests/:id/signed ที่ตรวจสิทธิ์ก่อนเท่านั้น
+// เพราะมีลายเซ็น: ผู้ขอกับแผนก IT เท่านั้นที่เปิดได้
+export const REQUEST_UPLOAD_SUBDIR = 'requests';
+export const REQUEST_UPLOAD_DIR = path.join(UPLOAD_ROOT, REQUEST_UPLOAD_SUBDIR);
+mkdirSync(REQUEST_UPLOAD_DIR, { recursive: true });
+
+/** ขนาดไฟล์เอกสารสูงสุด (สแกน PDF มักใหญ่กว่ารูปอุปกรณ์) */
+export const SIGNED_DOC_MAX_BYTES = 8 * 1024 * 1024;
+
+export const SIGNED_DOC_EXT: Record<string, string> = {
+  'application/pdf': '.pdf',
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+};
+
+/** ตรวจไบต์แรกว่าเป็น PDF/รูปจริงตามที่อ้าง */
+export function looksLikeSignedDoc(mime: string, head: Buffer): boolean {
+  if (mime === 'application/pdf') return head.toString('ascii', 0, 5) === '%PDF-';
+  return looksLikeImage(mime, head);
+}

@@ -4,6 +4,8 @@ import { usePathname, useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import {
   ChevronDownIcon,
+  ClipboardCheckIcon,
+  FilePlusIcon,
   ChevronRightIcon,
   HomeIcon,
   IconProps,
@@ -14,6 +16,7 @@ import {
   PanelLeftIcon,
   SettingsIcon,
   SunIcon,
+  UserIcon,
   UsersIcon,
   XIcon,
 } from "./icons";
@@ -38,6 +41,9 @@ const ICON_MAP: Record<string, React.FC<IconProps>> = {
   users: UsersIcon,
   "link-2": Link2Icon,
   settings: SettingsIcon,
+  user: UserIcon,
+  "file-plus": FilePlusIcon,
+  "clipboard-check": ClipboardCheckIcon,
 };
 
 const NAV_HREF: Record<string, string> = {
@@ -46,8 +52,10 @@ const NAV_HREF: Record<string, string> = {
   devices: "/devices",
   employees: "/employees",
   settings: "/setting",
-  // ไม่อยู่ใน sidebar เข้าจากเมนูผู้ใช้มุมขวาบน
+  // เข้าได้ทั้งจาก sidebar และจากชื่อในเมนูผู้ใช้มุมขวาบน
   profile: "/profile",
+  request: "/request",
+  "handle-request": "/handle-request",
 };
 
 function renderIcon(key: string, className = "", size = 16) {
@@ -79,6 +87,14 @@ const PAGE_HEADINGS: Record<string, { title: string; breadcrumb: string }> = {
   profile: {
     title: "ข้อมูลส่วนตัว",
     breadcrumb: "ข้อมูลส่วนตัว",
+  },
+  request: {
+    title: "ขอเบิกอุปกรณ์",
+    breadcrumb: "ขอเบิกอุปกรณ์",
+  },
+  "handle-request": {
+    title: "จัดการใบเบิกอุปกรณ์",
+    breadcrumb: "จัดการใบเบิกอุปกรณ์",
   },
 };
 
@@ -201,7 +217,10 @@ export default function DashboardShell({
                   {section.title}
                 </p>
                 <ul className="space-y-0.5">
-                  {section.items.map((item) => {
+                  {section.items
+                    // ซ่อนเมนูที่ต้องเป็นแผนก IT (ปิดระบบ log in อยู่ = แสดงทุกเมนู)
+                    .filter((item) => !item.manageOnly || !AUTH_ENABLED || user?.can_manage)
+                    .map((item) => {
                     const isActive = activeNav === item.id;
                     return (
                       <li key={item.id}>

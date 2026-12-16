@@ -42,7 +42,6 @@ import {
 type ProfileForm = {
   first_name: string;
   last_name: string;
-  department: string;
   location: string;
   phone: string;
   email: string;
@@ -51,7 +50,6 @@ type ProfileForm = {
 const toForm = (p: Profile): ProfileForm => ({
   first_name: p.first_name,
   last_name: p.last_name,
-  department: p.department ?? "",
   location: p.location ?? "",
   phone: p.phone ?? "",
   email: p.email ?? "",
@@ -70,7 +68,6 @@ export function ProfileView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const departments = optionValues(settings, "DEPARTMENT");
   const locations = optionValues(settings, "LOCATION");
 
   const field = (name: keyof ProfileForm) => ({
@@ -94,7 +91,6 @@ export function ProfileView({
       const saved = await updateProfile({
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
-        department: nullIfBlank(form.department),
         location: nullIfBlank(form.location),
         phone: nullIfBlank(form.phone),
         email: nullIfBlank(form.email),
@@ -176,12 +172,9 @@ export function ProfileView({
               <Field label="นามสกุล" required>
                 <TextInput required maxLength={100} {...field("last_name")} />
               </Field>
-              <Field label="แผนก">
-                <SelectInput
-                  {...field("department")}
-                  placeholder="- เลือกแผนก -"
-                  options={withCurrent(departments, form.department)}
-                />
+              {/* แผนกเป็นตัวกำหนดสิทธิ์ แก้เองไม่ได้ ต้องให้แผนก IT แก้ในหน้ารายชื่อพนักงาน */}
+              <Field label="แผนก" hint="เปลี่ยนแผนกได้โดยติดต่อแผนก IT">
+                <TextInput value={profile.department ?? "-"} disabled readOnly />
               </Field>
               <Field label="สถานที่ทำงาน">
                 <SelectInput

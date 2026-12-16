@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
@@ -27,7 +28,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <body>
-        <DashboardShell>{children}</DashboardShell>
+        {/*
+          DashboardShell อ่าน URL ด้วย usePathname() หน้าที่มี dynamic param (เช่น /request/[id])
+          จึงรู้ URL ตอน request เท่านั้น ต้องอยู่ใน Suspense (หน้าอื่นที่เป็น static ไม่ได้รับผล)
+        */}
+        <Suspense
+          fallback={<p className="p-6 text-sm text-muted-foreground">กำลังโหลด...</p>}
+        >
+          <DashboardShell>{children}</DashboardShell>
+        </Suspense>
       </body>
     </html>
   );

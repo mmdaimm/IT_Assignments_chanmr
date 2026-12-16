@@ -110,9 +110,12 @@ const historyOf = (all: DeviceAssignmentRow[], deviceId: number) =>
 export function DevicesView({
   devices,
   settings,
+  canManage,
 }: {
   devices: Device[];
   settings: SettingOption[];
+  /** แผนก IT เท่านั้น: แผนกอื่นไม่เห็นปุ่มเพิ่ม/แก้ไข/ลบ (ดูรายละเอียดได้อย่างเดียว) */
+  canManage: boolean;
 }) {
   // เริ่มจากข้อมูลที่โหลดมาจาก server แล้วโหลดใหม่จาก API หลังบันทึกทุกครั้ง
   const [list, setList] = useState(devices);
@@ -540,7 +543,7 @@ export function DevicesView({
           value: s,
           label: DEVICE_STATUS_LABEL[s],
         }))}
-        onOpenAdd={openAddForm}
+        onOpenAdd={canManage ? openAddForm : undefined}
       />
 
       <TableCardShell {...table.table}>
@@ -598,8 +601,8 @@ export function DevicesView({
                       <RowActions
                         label={displayName}
                         onView={() => openView(item)}
-                        onEdit={() => openEditForm(item)}
-                        onDelete={() => openDelete(item)}
+                        onEdit={canManage ? () => openEditForm(item) : undefined}
+                        onDelete={canManage ? () => openDelete(item) : undefined}
                       />
                     </td>
                   </tr>

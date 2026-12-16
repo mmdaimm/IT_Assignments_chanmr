@@ -302,6 +302,8 @@ export type CurrentUser = {
   department: string | null;
   line_display_name: string | null;
   line_picture_url: string | null;
+  /** แผนก IT: เพิ่ม/แก้ไข/ลบข้อมูลได้ แผนกอื่นดูได้อย่างเดียว */
+  can_manage: boolean;
 };
 
 /** เริ่ม log in: ไปที่ URL นี้ทั้งหน้า (ไม่ใช่ fetch) API จะพาไปหน้า LINE */
@@ -383,7 +385,7 @@ export type Profile = {
 
 /** ช่องที่พนักงานแก้เองได้ (ช่องอื่น API ไม่รับ) */
 export type ProfileInput = Partial<
-  Pick<Profile, "first_name" | "last_name" | "department" | "location" | "email" | "phone">
+  Pick<Profile, "first_name" | "last_name" | "location" | "email" | "phone">
 >;
 
 export const updateProfile = (input: ProfileInput) =>
@@ -391,3 +393,87 @@ export const updateProfile = (input: ProfileInput) =>
 
 /** แจ้งเมนูผู้ใช้มุมขวาบนให้โหลดชื่อใหม่ หลังแก้ข้อมูลส่วนตัว */
 export const CURRENT_USER_CHANGED = "current-user-changed";
+
+/* ------------------------------ ใบขอเบิก ------------------------------ */
+
+export type RequestType = "WITHDRAW" | "BORROW" | "RETURN" | "TRANSFER";
+export type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+
+/** ใบขอเบิก/ยืม/คืน/โอนย้ายอุปกรณ์ ข้อมูลผู้ขอเป็นค่า ณ วันที่ขอ */
+export type DeviceRequest = {
+  id: number;
+  request_no: string;
+  employee_id: number;
+  requester_name: string;
+  employee_code: string;
+  department: string | null;
+  location: string | null;
+  phone: string | null;
+  request_type: RequestType;
+  device_type: string;
+  quantity: number;
+  needed_date: string;
+  /** กำหนดคืน (เฉพาะคำขอยืม) */
+  return_due: string | null;
+  details: string | null;
+  programs: string | null;
+  status: RequestStatus;
+  /** ผู้ขอยกเลิกเมื่อ YYYY-MM-DD HH:mm (null = ไม่ได้ยกเลิก) */
+  cancelled_at: string | null;
+  /** อัปโหลดใบที่เซ็นแล้วหรือยัง (เปิดไฟล์ด้วย signedDocumentUrl) */
+  has_signed: boolean;
+  /** อัปโหลดใบที่เซ็นแล้วเมื่อ YYYY-MM-DD HH:mm */
+  signed_uploaded_at: string | null;
+  /** เจ้าหน้าที่ IT ที่อนุมัติ/ไม่อนุมัติ/ยกเลิก (null + CANCELLED = ผู้ขอยกเลิกเอง) */
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  /** เหตุผล/หมายเหตุจาก IT */
+  review_note: string | null;
+  /** YYYY-MM-DD HH:mm */
+  created_at: string;
+};
+
+export type DeviceRequestInput = Pick<
+  DeviceRequest,
+  "request_type" | "device_type" | "quantity" | "needed_date" | "return_due" | "details" | "programs"
+>;
+
+/** ส่งใบขอเบิกของผู้ใช้ที่ log in อยู่ */
+export const createDeviceRequest = (input: DeviceRequestInput) =>
+  send<DeviceRequest>("POST", "/requests", input);
+
+/** ผู้ขอยกเลิกใบของตัวเอง (เฉพาะใบที่ยังรออนุมัติ) ใบยังเก็บไว้ในระบบ */
+export const cancelDeviceRequest = (id: number) =>
+  send<DeviceRequest>("POST", `/requests/${id}/cancel`);
+
+/** ชนิดและขนาดไฟล์ใบที่เซ็นแล้ว (ต้องตรงกับ API) */
+export const SIGNED_DOC_ACCEPT = "application/pdf,image/jpeg,image/png";
+export const SIGNED_DOC_MAX_MB = 8;
+
+/** URL เปิดใบที่เซ็นแล้ว (API ตรวจว่าเป็นผู้ขอหรือแผนก IT) */
+export const signedDocumentUrl = (id: number) => `${API_BASE}/requests/${id}/signed`;
+
+/** ผู้ขออัปโหลดใบที่เซ็นแล้ว ส่งให้ IT ตรวจ (อัปโหลดใหม่ = แทนไฟล์เดิม) */
+export async function uploadSignedDocument(id: number, file: File): Promise<DeviceRequest> {
+  const body = new FormData();
+  body.append("file", file);
+  let res: Response;
+  try {
+    // ไม่ต้องตั้ง Content-Type เอง browser จะใส่ boundary ของ multipart ให้
+    res = await fetch(`${API_BASE}/requests/${id}/signed`, { method: "POST", body });
+  } catch {
+    throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+  }
+  handleUnauthorized(res);
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.message ?? "อัปโหลดไม่สำเร็จ");
+  }
+  return res.json() as Promise<DeviceRequest>;
+}
+
+export type ReviewStatus = "APPROVED" | "REJECTED";
+
+/** แผนก IT: อนุมัติ (ไม่ต้องรอเอกสารครบ) / ไม่อนุมัติ (ต้องมีเหตุผล) ยกเลิกได้เฉพาะผู้ขอ */
+export const reviewDeviceRequest = (id: number, status: ReviewStatus, note: string | null) =>
+  send<DeviceRequest>("PATCH", `/requests/${id}/review`, { status, note });

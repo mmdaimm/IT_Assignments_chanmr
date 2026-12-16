@@ -1,4 +1,12 @@
-import type { Device, Employee, SettingCategory, SettingOption } from "./api";
+import type {
+  Device,
+  DeviceRequest,
+  Employee,
+  RequestStatus,
+  RequestType,
+  SettingCategory,
+  SettingOption,
+} from "./api";
 
 /////////////////////////SETTING/////////////////////////
 export const SETTING_CATEGORIES: {
@@ -101,3 +109,67 @@ export const EMPLOYEE_STATUS_LABEL: Record<Employee["status"], string> = {
   ACTIVE: "ทำงานอยู่",
   INACTIVE: "ออกแล้ว",
 };
+
+/** ประเภทคำขอ เรียงตามที่แสดงในฟอร์มและในเอกสาร */
+export const REQUEST_TYPE_LABEL: Record<RequestType, string> = {
+  WITHDRAW: "เบิก",
+  BORROW: "ยืม",
+  RETURN: "คืน",
+  TRANSFER: "โอนย้าย",
+};
+
+export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {
+  PENDING: "รออนุมัติ",
+  APPROVED: "อนุมัติแล้ว",
+  REJECTED: "ไม่อนุมัติ",
+  CANCELLED: "ยกเลิกแล้ว",
+};
+
+export const REQUEST_STATUS_STYLE: Record<RequestStatus, string> = {
+  PENDING: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  APPROVED: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  REJECTED: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  CANCELLED: "bg-slate-500/10 text-slate-600 dark:text-slate-300",
+};
+
+/** ความยาวสูงสุดของช่องรายละเอียด/โปรแกรมในใบขอเบิก (ให้พอดี 4 บรรทัดในเอกสาร A4) ต้องตรงกับ API */
+export const REQUEST_TEXT_MAX = 200;
+
+/* ------------------------- สถานะเอกสาร / การอนุมัติ ------------------------- */
+
+/** สถานะเอกสารของใบขอเบิก (แสดงเป็นสถานะหลัก) */
+export type DocStatus = "WAITING" | "COMPLETE" | "CANCELLED";
+
+/** ยกเลิก = ยกเลิกการขอ, อัปโหลดใบที่เซ็นแล้ว = เอกสารครบถ้วน, นอกนั้น = รอเอกสาร */
+export const docStatusOf = (r: Pick<DeviceRequest, "status" | "has_signed">): DocStatus =>
+  r.status === "CANCELLED" ? "CANCELLED" : r.has_signed ? "COMPLETE" : "WAITING";
+
+export const DOC_STATUSES: DocStatus[] = ["WAITING", "COMPLETE", "CANCELLED"];
+
+export const DOC_STATUS_LABEL: Record<DocStatus, string> = {
+  WAITING: "รอเอกสาร",
+  COMPLETE: "เอกสารครบถ้วน",
+  CANCELLED: "ยกเลิกการขอ",
+};
+
+export const DOC_STATUS_STYLE: Record<DocStatus, string> = {
+  WAITING: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  COMPLETE: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  CANCELLED: "bg-slate-500/10 text-slate-600 dark:text-slate-300",
+};
+
+/** ผลการอนุมัติของฝ่าย IT (ใบที่ยกเลิกแล้ว = null ไม่ต้องแสดง) */
+export function approvalDisplay(r: Pick<DeviceRequest, "status">) {
+  if (r.status === "CANCELLED") return null;
+  return { label: REQUEST_STATUS_LABEL[r.status], style: REQUEST_STATUS_STYLE[r.status] };
+}
+
+/** ผู้ขออัปโหลดใบที่เซ็นได้: รออนุมัติ หรืออนุมัติแล้ว (IT อนุมัติก่อนเอกสารครบได้) */
+export const canUploadSigned = (r: Pick<DeviceRequest, "status">) =>
+  r.status === "PENDING" || r.status === "APPROVED";
+
+/**
+ * ชั่วคราว: หน้าจัดการใบเบิกเปิดให้ทุกแผนก ตั้งเป็น false เพื่อกลับไปเป็นเฉพาะแผนก IT
+ * ต้องแก้ REVIEW_OPEN_TO_ALL ใน it_support_api/src/routes/requests.ts ให้ตรงกันด้วย
+ */
+export const REVIEW_OPEN_TO_ALL = true;

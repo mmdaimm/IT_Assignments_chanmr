@@ -3,6 +3,7 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db';
 import { DB_ERR, HttpError, badRequest, conflict } from '../lib/http';
 import {
+  canManage,
   clearCookie,
   endSession,
   hashToken,
@@ -228,7 +229,8 @@ const authRoutes: FastifyPluginAsync = async (app) => {
   /* ------------------------------ ผู้ใช้ปัจจุบัน ------------------------------ */
   app.get('/me', async (req) => {
     if (!req.user) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
-    return req.user;
+    // can_manage: หน้าเว็บใช้ซ่อนปุ่มเพิ่ม/แก้ไข/ลบ (API ตรวจสิทธิ์เองอีกชั้นใน server.ts)
+    return { ...req.user, can_manage: canManage(req.user) };
   });
 
   /* -------------------------------- log out ------------------------------- */

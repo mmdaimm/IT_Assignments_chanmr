@@ -57,7 +57,7 @@ const findDevice = async (id: number) => {
   return rows[0];
 };
 
-const assertKnownDeviceType = async (type: unknown) => {
+export const assertKnownDeviceType = async (type: unknown) => {
   if (typeof type !== 'string') return;
   const n = await count(
     "SELECT COUNT(*) AS n FROM setting_options WHERE category = 'DEVICE_TYPE' AND value = ?",

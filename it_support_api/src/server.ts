@@ -4,7 +4,7 @@ import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { pool } from './db';
 import { runMigrations } from './migrate';
-import { UPLOAD_ROOT } from './lib/uploads';
+import { REQUEST_UPLOAD_SUBDIR, UPLOAD_ROOT } from './lib/uploads';
 import { HttpError } from './lib/http';
 import employeesRoutes from './routes/employees';
 import devicesRoutes from './routes/devices';
@@ -12,12 +12,11 @@ import assignmentsRoutes from './routes/assignments';
 import settingsRoutes from './routes/settings';
 import authRoutes from './routes/auth';
 import profileRoutes from './routes/profile';
-import { findSessionUser } from './lib/auth';
+import requestsRoutes from './routes/requests';
+import { AUTH_ENABLED, canManage, findSessionUser } from './lib/auth';
 
 const app = Fastify({ logger: true });
 
-// เปิดระบบ log in: AUTH_ENABLED=true (ค่าเริ่มต้นปิด ทุก API เข้าได้โดยไม่ต้อง log in)
-const AUTH_ENABLED = process.env.AUTH_ENABLED === 'true';
 
 const start = async () => {
   await runMigrations(app.log);
@@ -51,8 +50,16 @@ const start = async () => {
     const route = req.routeOptions.url ?? '';
     if (route === '/health') return;
     req.user = await findSessionUser(req);
-    if (!req.user && !route.startsWith('/auth/')) {
-      throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
+    if (route.startsWith('/auth/')) return;
+    if (!req.user) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
+
+    // เพิ่ม/แก้ไข/ลบ ทำได้เฉพาะแผนก IT ทุกแผนกดูข้อมูลได้
+    // ยกเว้น /profile ที่ทุกคนแก้ข้อมูลของตัวเองได้ (route นั้นใช้ id จาก session เท่านั้น)
+    // และ route ที่ตั้ง config.anyEmployee (เช่น ส่งใบขอเบิก)
+    const readOnly = req.method === 'GET' || req.method === 'HEAD';
+    const isProfile = route === '/profile' || route.startsWith('/profile/');
+    if (!readOnly && !isProfile && !req.routeOptions.config.anyEmployee && !canManage(req.user)) {
+      throw new HttpError(403, 'เฉพาะแผนก IT เท่านั้นที่เพิ่ม แก้ไข หรือลบข้อมูลได้');
     }
   });
 
@@ -70,6 +77,9 @@ const start = async () => {
     prefix: '/uploads/',
     // ไม่แสดงรายชื่อไฟล์ในโฟลเดอร์ และไม่ให้ browser เดาชนิดไฟล์เอง
     list: false,
+    // เอกสารใบขอเบิกที่เซ็นแล้วห้ามโหลดตรง ต้องผ่าน GET /requests/:id/signed (ตรวจสิทธิ์)
+    allowedPath: (pathname) =>
+      !new RegExp(`^/?${REQUEST_UPLOAD_SUBDIR}(/|$)`, 'i').test(pathname),
     setHeaders: (res) => {
       res.header('X-Content-Type-Options', 'nosniff');
       res.header('Content-Security-Policy', "default-src 'none'");
@@ -96,6 +106,7 @@ const start = async () => {
   await app.register(devicesRoutes, { prefix: '/devices' });
   await app.register(assignmentsRoutes, { prefix: '/assignments' });
   await app.register(settingsRoutes, { prefix: '/settings' });
+  await app.register(requestsRoutes, { prefix: '/requests' });
   app.log.info(`ระบบ log in: ${AUTH_ENABLED ? 'เปิด' : 'ปิด (AUTH_ENABLED ไม่ได้ตั้งเป็น true)'}`);
   await app.listen({ port: Number(process.env.PORT ?? 4000), host: '0.0.0.0' });
 };

@@ -204,3 +204,32 @@ body {
 .scrollbar-thin::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.55);
 }
+
+/* พิมพ์เอกสาร (เช่น ใบขอเบิก): พิมพ์เฉพาะ .print-area ซ่อนเมนูและส่วนอื่นของหน้า */
+@media print {
+  /* เอกสารมีขอบในตัวเองแล้ว (ขนาด A4 พอดี) หน้ากระดาษจึงไม่ต้องมีขอบเพิ่ม */
+  @page {
+    size: A4;
+    margin: 0;
+  }
+  /* พิมพ์หน้าเดียว: ตัดส่วนที่ซ่อนอยู่ (เมนู, ตาราง) ไม่ให้ดันจนเกิดหน้าว่าง */
+  html,
+  body {
+    height: 297mm;
+    overflow: hidden;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

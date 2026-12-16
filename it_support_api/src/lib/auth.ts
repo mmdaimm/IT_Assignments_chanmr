@@ -27,7 +27,30 @@ declare module 'fastify' {
     /** พนักงานที่ log in อยู่ (null = ยังไม่ log in) ตั้งค่าใน hook ของ server.ts */
     user: SessionUser | null;
   }
+  interface FastifyContextConfig {
+    /**
+     * route ที่พนักงานทุกแผนกเพิ่ม/แก้ได้ (เช่น ส่งใบขอเบิกของตัวเอง)
+     * ไม่ตั้ง = เฉพาะแผนก IT สำหรับ POST/PATCH/DELETE (ตรวจใน server.ts)
+     */
+    anyEmployee?: boolean;
+  }
 }
+
+/* ------------------------------- สิทธิ์ ------------------------------- */
+
+/**
+ * แผนกที่เพิ่ม/แก้ไข/ลบข้อมูลได้ (อุปกรณ์, พนักงาน, การจับคู่, ตั้งค่า)
+ * แผนกอื่นดูได้อย่างเดียว และแก้ได้แค่ข้อมูลของตัวเองที่ /profile
+ * เทียบกับชื่อแผนกในตาราง employees (ถ้าเปลี่ยนชื่อแผนก IT ในหน้า Setting ต้องแก้ตรงนี้ด้วย)
+ */
+export const MANAGER_DEPARTMENT = 'IT';
+
+/** เปิดระบบ log in: AUTH_ENABLED=true (ค่าเริ่มต้นปิด ทุก API เข้าได้โดยไม่ต้อง log in) */
+export const AUTH_ENABLED = process.env.AUTH_ENABLED === 'true';
+
+/** ปิดระบบ log in อยู่ = ทุกคนจัดการได้ (เหมือนก่อนมีระบบ log in) */
+export const canManage = (user: SessionUser | null) =>
+  !AUTH_ENABLED || user?.department?.trim().toUpperCase() === MANAGER_DEPARTMENT;
 
 export const newToken = () => randomBytes(32).toString('base64url');
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');

@@ -95,6 +95,14 @@ export function useTableList<T>(
     rowNumber: (index: number) => offset + index + 1,
     /** กลับไปหน้าแรก เช่น หลังเพิ่มข้อมูลใหม่ */
     resetPage: () => setCurrentPage(1),
+    /** ตัวกรองที่ 2 ที่ใช้อยู่ตอนนี้ (ALL = ไม่กรอง) */
+    appliedFilter2: applied.f2,
+    /** ตั้งตัวกรองที่ 2 แล้วกรองทันทีไม่ต้องกดค้นหา (เช่น กดการ์ดสรุปด้านบน) */
+    applyFilter2: (f2: string) => {
+      setDraft((d) => ({ ...d, f2 }));
+      setApplied((a) => ({ ...a, f2 }));
+      setCurrentPage(1);
+    },
     toolbar: {
       query: draft.query,
       onQueryChange: (query: string) => setDraft((d) => ({ ...d, query })),

@@ -98,9 +98,12 @@ const toPayload = (f: EmployeeForm): EmployeeInput => ({
 export function EmployeesView({
   employees,
   settings,
+  canManage,
 }: {
   employees: Employee[];
   settings: SettingOption[];
+  /** แผนก IT เท่านั้น: แผนกอื่นไม่เห็นปุ่มเพิ่ม/แก้ไข/ลบ (ดูรายละเอียดได้อย่างเดียว) */
+  canManage: boolean;
 }) {
   const departments = optionValues(settings, "DEPARTMENT");
   const locations = optionValues(settings, "LOCATION");
@@ -259,7 +262,7 @@ export function EmployeesView({
           { value: "ACTIVE", label: "ปฏิบัติงาน" },
           { value: "INACTIVE", label: "ลาออก" },
         ]}
-        onOpenAdd={() => openForm(null)}
+        onOpenAdd={canManage ? () => openForm(null) : undefined}
       />
 
       <TableCardShell {...table.table}>
@@ -323,8 +326,8 @@ export function EmployeesView({
                     <RowActions
                       label={e.employee_code}
                       onView={() => openView(e)}
-                      onEdit={() => openForm(e)}
-                      onDelete={() => openDelete(e)}
+                      onEdit={canManage ? () => openForm(e) : undefined}
+                      onDelete={canManage ? () => openDelete(e) : undefined}
                     />
                   </td>
                 </tr>
@@ -369,6 +372,7 @@ export function EmployeesView({
                   value: viewing.line_linked ? (
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="text-[#06A846]">ผูกแล้ว</span>
+                      {canManage && (
                       <button
                         type="button"
                         onClick={() => openUnlink(viewing)}
@@ -376,6 +380,7 @@ export function EmployeesView({
                       >
                         ยกเลิกการผูก
                       </button>
+                      )}
                     </span>
                   ) : (
                     "ยังไม่ผูก"

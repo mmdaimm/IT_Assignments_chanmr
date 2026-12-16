@@ -7,6 +7,8 @@ import type {
   Device,
   DeviceAssignmentRow,
   Employee,
+  CurrentUser,
+  DeviceRequest,
   Profile,
   SettingOption,
 } from "./api";
@@ -30,3 +32,37 @@ export const getDevices = () => serverGet<Device[]>("/devices");
 export const getAssignments = () => serverGet<DeviceAssignmentRow[]>("/assignments");
 export const getSettings = () => serverGet<SettingOption[]>("/settings");
 export const getProfile = () => serverGet<Profile>("/profile");
+
+/**
+ * ผู้ใช้ที่ log in อยู่เพิ่ม/แก้ไข/ลบข้อมูลได้ไหม (เฉพาะแผนก IT)
+ * ใช้ซ่อนปุ่มในหน้าเว็บเท่านั้น API ตรวจสิทธิ์เองทุก request อยู่แล้ว
+ * ปิดระบบ log in อยู่ = ทุกคนแก้ได้ (เหมือน API)
+ */
+export async function getCanManage(): Promise<boolean> {
+  if (process.env.NEXT_PUBLIC_AUTH_ENABLED !== "true") return true;
+  const sid = (await cookies()).get("sid")?.value;
+  const res = await fetch(`${API_URL}/auth/me`, {
+    cache: "no-store",
+    headers: sid ? { cookie: `sid=${sid}` } : undefined,
+  });
+  if (res.status === 401) redirect("/login");
+  if (!res.ok) return false;
+  const me = (await res.json()) as CurrentUser;
+  return me.can_manage === true;
+}
+
+/** ใบขอเบิก: IT เห็นทุกใบ แผนกอื่นเห็นเฉพาะของตัวเอง (API กรองให้) */
+export const getDeviceRequests = () => serverGet<DeviceRequest[]>("/requests");
+
+/** ใบขอเบิกใบเดียว null = ไม่พบหรือไม่ใช่ของผู้ใช้คนนี้ */
+export async function getDeviceRequest(id: number): Promise<DeviceRequest | null> {
+  const sid = (await cookies()).get("sid")?.value;
+  const res = await fetch(`${API_URL}/requests/${id}`, {
+    cache: "no-store",
+    headers: sid ? { cookie: `sid=${sid}` } : undefined,
+  });
+  if (res.status === 401) redirect("/login");
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`เรียก API ไม่สำเร็จ (${res.status}) /requests/${id}`);
+  return res.json() as Promise<DeviceRequest>;
+}
