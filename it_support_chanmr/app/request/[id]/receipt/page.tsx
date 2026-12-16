@@ -16,8 +16,8 @@ async function ReceiptData({ params }: { params: Promise<{ id: string }> }) {
   }
 
   const back = (
-    <Link href={`/request/${request.id}`} className="text-xs font-medium text-primary hover:underline">
-      ← กลับไปใบเบิก {request.request_no}
+    <Link href="/request" className="text-xs font-medium text-primary hover:underline">
+      ← กลับไปหน้าขอเบิกอุปกรณ์
     </Link>
   );
 
