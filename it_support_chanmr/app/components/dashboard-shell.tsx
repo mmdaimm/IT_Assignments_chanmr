@@ -18,6 +18,13 @@ import {
   XIcon,
 } from "./icons";
 import { SIDEBAR_SECTIONS } from "./navigation";
+import { getCurrentUser, logout, type CurrentUser } from "@/lib/api";
+
+// หน้าที่ไม่ต้องมี sidebar/header (ยังไม่ log in)
+const BARE_PATHS = ["/login", "/register"];
+
+// ปิดระบบ log in อยู่: ไม่ดึงข้อมูลผู้ใช้ และไม่แสดงเมนูผู้ใช้มุมขวาบน
+const AUTH_ENABLED = process.env.NEXT_PUBLIC_AUTH_ENABLED === "true";
 
 const ICON_MAP: Record<string, React.FC<IconProps>> = {
   home: HomeIcon,
@@ -74,6 +81,29 @@ export default function DashboardShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [user, setUser] = useState<CurrentUser | null>(null);
+  const isBare = BARE_PATHS.includes(pathname);
+
+  // ข้อมูลผู้ใช้ที่ log in อยู่ สำหรับแสดงมุมขวาบน
+  useEffect(() => {
+    if (isBare || !AUTH_ENABLED) return;
+    let active = true;
+    getCurrentUser().then((u) => {
+      if (!active) return;
+      // cookie หมดอายุ/ถูกยกเลิก: กลับไปหน้า log in
+      if (!u) window.location.replace("/login");
+      else setUser(u);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isBare]);
+
+  const handleLogout = async () => {
+    setUserMenuOpen(false);
+    await logout().catch(() => undefined);
+    window.location.replace("/login");
+  };
   useEffect(() => {
     const root = document.documentElement;
     if (darkMode) {
@@ -107,6 +137,9 @@ export default function DashboardShell({
     )?.[0] ?? "home";
 
   const currentHeading = PAGE_HEADINGS[activeNav] ?? PAGE_HEADINGS.home;
+  if (isBare) return <>{children}</>;
+
+  const displayName = user ? user.first_name : "";
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
       {/* Mobile Drawer Backdrop */}
@@ -222,17 +255,28 @@ export default function DashboardShell({
             >
               {darkMode ? <SunIcon size={16} /> : <MoonIcon size={16} />}
             </button>
+            {AUTH_ENABLED && (
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setUserMenuOpen((prev) => !prev)}
                 className="flex items-center gap-2.5 rounded-full border border-border/80 bg-background py-1 pl-1.5 pr-3 transition-colors hover:bg-muted/60"
               >
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/85 text-xs font-semibold text-white">
-                  ธ
-                </span>
+                {user?.line_picture_url ? (
+                  // รูปโปรไฟล์จาก LINE (โดเมนภายนอก)
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.line_picture_url}
+                    alt=""
+                    className="h-8 w-8 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/85 text-xs font-semibold text-white">
+                    {displayName.slice(0, 1)}
+                  </span>
+                )}
                 <span className="text-xs font-medium text-foreground">
-                  ธนายุส
+                  {displayName}
                 </span>
                 <ChevronDownIcon size={14} className="text-muted-foreground" />
               </button>
@@ -241,25 +285,30 @@ export default function DashboardShell({
                 <div className="absolute right-0 mt-2 w-48 rounded-xl border border-border bg-card p-1.5 shadow-dropdown">
                   <div className="border-b border-border px-2.5 py-2">
                     <p className="text-xs font-semibold text-foreground">
-                      ธนายุส
+                      {user ? `${user.first_name} ${user.last_name}` : ""}
                     </p>
                     <p className="text-2xs text-muted-foreground">
-                      IT Administrator
+                      {[user?.employee_code, user?.department].filter(Boolean).join(" · ")}
                     </p>
                   </div>
-                  {["ข้อมูลส่วนตัว", "ตั้งค่าระบบ", "ออกจากระบบ"].map((label) => (
-                    <button
-                      key={label}
-                      type="button"
-                      onClick={() => setUserMenuOpen(false)}
-                      className="mt-0.5 w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted"
-                    >
-                      {label}
-                    </button>
-                  ))}
+                  <Link
+                    href="/setting"
+                    onClick={() => setUserMenuOpen(false)}
+                    className="mt-0.5 block w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted"
+                  >
+                    ตั้งค่าระบบ
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="mt-0.5 w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                  >
+                    ออกจากระบบ
+                  </button>
                 </div>
               )}
             </div>
+            )}
           </div>
         </header>
 

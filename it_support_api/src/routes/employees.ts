@@ -1,9 +1,10 @@
 import type { FastifyPluginAsync } from 'fastify';
-import type { RowDataPacket } from 'mysql2';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db';
 import { DB_ERR, conflict, notFound, rethrowDbError } from '../lib/http';
 import { createBody, idParams, nullableText, patchBody, text } from '../lib/schema';
 import { count, insertRow, updateRow } from '../lib/sql';
+import { endAllSessions } from '../lib/auth';
 
 type EmployeeInput = {
   employee_code: string;
@@ -16,8 +17,13 @@ type EmployeeInput = {
   status?: 'ACTIVE' | 'INACTIVE';
 };
 
+// ไม่ส่ง line_user_id ออกไป ส่งแค่ว่าผูกแล้วหรือยัง
 const SELECT_COLUMNS =
-  'id, employee_code, first_name, last_name, department, location, email, phone, status, created_at, updated_at';
+  'id, employee_code, first_name, last_name, department, location, email, phone, status, created_at, updated_at, ' +
+  '(line_user_id IS NOT NULL) AS line_linked, line_display_name, line_linked_at';
+
+// MySQL คืน (x IS NOT NULL) เป็น 0/1 แปลงเป็น boolean
+const withLineFlag = <T extends RowDataPacket>(row: T) => ({ ...row, line_linked: row.line_linked === 1 });
 
 const STATUS = { type: 'string', enum: ['ACTIVE', 'INACTIVE'] } as const;
 
@@ -42,7 +48,7 @@ const findEmployee = async (id: number) => {
     `SELECT ${SELECT_COLUMNS} FROM employees WHERE id = ?`,
     [id],
   );
-  return rows[0];
+  return rows[0] && withLineFlag(rows[0]);
 };
 
 const employeesRoutes: FastifyPluginAsync = async (app) => {
@@ -73,6 +79,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
       const [rows] = await pool.query<RowDataPacket[]>(
         `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.department,
                 e.location, e.email, e.phone, e.status,
+                (e.line_user_id IS NOT NULL) AS line_linked,
                 COUNT(a.id) AS device_count
          FROM employees e
          LEFT JOIN device_assignments a
@@ -82,7 +89,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
          ORDER BY e.employee_code`,
         params,
       );
-      return rows;
+      return rows.map(withLineFlag);
     },
   );
 
@@ -129,6 +136,23 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
         rethrowDbError(err, DB_MESSAGES),
       );
       if (found === 0) throw notFound('ไม่พบพนักงาน');
+      return findEmployee(req.params.id);
+    },
+  );
+
+  // ยกเลิกการผูก LINE (เช่น พนักงานเปลี่ยนบัญชี LINE) และให้ออกจากระบบทุกเครื่อง
+  app.delete<{ Params: { id: number } }>(
+    '/:id/line',
+    { schema: { params: idParams } },
+    async (req) => {
+      const [res] = await pool.execute<ResultSetHeader>(
+        `UPDATE employees
+         SET line_user_id = NULL, line_display_name = NULL, line_picture_url = NULL, line_linked_at = NULL
+         WHERE id = ?`,
+        [req.params.id],
+      );
+      if (res.affectedRows === 0) throw notFound('ไม่พบพนักงาน');
+      await endAllSessions(req.params.id);
       return findEmployee(req.params.id);
     },
   );

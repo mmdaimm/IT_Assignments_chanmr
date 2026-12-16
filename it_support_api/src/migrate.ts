@@ -1,10 +1,23 @@
 import type { FastifyBaseLogger } from 'fastify';
+import type { RowDataPacket } from 'mysql2';
 import { pool } from './db';
+
+// MySQL ไม่มี ADD COLUMN IF NOT EXISTS จึงเช็กจาก information_schema ก่อน
+async function addColumnIfMissing(table: string, column: string, definition: string) {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT 1 FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+    [table, column],
+  );
+  if (rows.length === 0) {
+    await pool.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
 
 // ไฟล์ใน database/init รันเฉพาะตอนสร้าง DB ครั้งแรก (volume ว่าง)
 // ตารางที่เพิ่มทีหลังจึงต้องสร้างตอน API เริ่มทำงานด้วย
 // ทุกคำสั่งต้องรันซ้ำได้โดยไม่เสียหาย (IF NOT EXISTS)
-const MIGRATIONS: { name: string; sql: string }[] = [
+const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = [
   {
     name: 'device_pictures',
     sql: `
@@ -18,6 +31,45 @@ const MIGRATIONS: { name: string; sql: string }[] = [
         CONSTRAINT fk_pic_device FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
       )`,
   },
+  {
+    // บัญชี LINE ที่ผูกกับพนักงาน (1 คน : 1 LINE)
+    name: 'employees_line',
+    run: async () => {
+      await addColumnIfMissing('employees', 'line_user_id', 'VARCHAR(64) NULL UNIQUE');
+      await addColumnIfMissing('employees', 'line_display_name', 'VARCHAR(255) NULL');
+      await addColumnIfMissing('employees', 'line_picture_url', 'VARCHAR(500) NULL');
+      await addColumnIfMissing('employees', 'line_linked_at', 'DATETIME NULL');
+    },
+  },
+  {
+    // session ที่ log in อยู่ (เก็บ hash ของ token ไม่เก็บ token จริง)
+    name: 'sessions',
+    sql: `
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash  CHAR(64) PRIMARY KEY,
+        employee_id INT UNSIGNED NOT NULL,
+        expires_at  DATETIME NOT NULL,
+        created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_sessions_employee (employee_id),
+        KEY idx_sessions_expires (expires_at),
+        CONSTRAINT fk_session_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+      )`,
+  },
+  {
+    // LINE ยืนยันตัวแล้วแต่ยังไม่ได้ผูกกับพนักงาน (รอกรอกรหัส + เบอร์โทร)
+    name: 'line_link_requests',
+    sql: `
+      CREATE TABLE IF NOT EXISTS line_link_requests (
+        id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        token_hash   CHAR(64) NOT NULL UNIQUE,
+        line_user_id VARCHAR(64) NOT NULL,
+        display_name VARCHAR(255) NULL,
+        picture_url  VARCHAR(500) NULL,
+        attempts     TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        expires_at   DATETIME NOT NULL,
+        created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )`,
+  },
 ];
 
 /**
@@ -27,7 +79,8 @@ const MIGRATIONS: { name: string; sql: string }[] = [
 export async function runMigrations(log: FastifyBaseLogger) {
   for (const m of MIGRATIONS) {
     try {
-      await pool.query(m.sql);
+      if (m.sql) await pool.query(m.sql);
+      if (m.run) await m.run();
     } catch (err) {
       log.error({ err, migration: m.name }, 'migration ไม่สำเร็จ');
       return;

@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { getDevices, getSettings } from "@/lib/api";
+import { getDevices, getSettings } from "@/lib/server-api";
 import { DevicesView } from "./devices-view";
 
 // 1. แยกส่วนดึงข้อมูลออกมาเป็น Component ย่อย

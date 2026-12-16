@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { getAssignments, getSettings } from "@/lib/api";
+import { getAssignments, getSettings } from "@/lib/server-api";
 import { MatchedView } from "./matched-view";
 
 async function AssignmentsData() {

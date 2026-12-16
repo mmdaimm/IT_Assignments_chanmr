@@ -8,6 +8,12 @@ CREATE TABLE employees (
   email         VARCHAR(255) NULL,
   phone         VARCHAR(20)  NULL,
   status        ENUM('ACTIVE','INACTIVE') NOT NULL DEFAULT 'ACTIVE',
+  -- บัญชี LINE ที่ใช้ log in (ผูกตอนเข้าใช้ครั้งแรกด้วยรหัสพนักงาน + เบอร์โทร)
+  -- API เพิ่มคอลัมน์เหล่านี้ให้เองใน DB เดิม (it_support_api/src/migrate.ts) แก้โครงสร้างต้องแก้ทั้งสองที่
+  line_user_id      VARCHAR(64)  NULL UNIQUE,  -- LINE user ID (sub จาก id_token) ใช้เช็กตอน log in
+  line_display_name VARCHAR(255) NULL,
+  line_picture_url  VARCHAR(500) NULL,
+  line_linked_at    DATETIME     NULL,
   created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );

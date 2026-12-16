@@ -36,6 +36,7 @@ export function useTableList<T>(
     filter1,
     filter2,
     sortBy,
+    groupBy,
   }: {
     /** ข้อความของแต่ละแถวที่ใช้ค้นหา */
     searchText: (item: T) => (string | null | undefined)[];
@@ -46,6 +47,11 @@ export function useTableList<T>(
      * ไม่ส่งมา = ไม่มีปุ่มเรียง ใช้ลำดับจาก API
      */
     sortBy?: (item: T) => SortValue[];
+    /**
+     * ลำดับกลุ่มที่ต้องมาก่อนเสมอ (ค่าน้อยขึ้นก่อน) ไม่ว่าจะเรียงใหม่/เก่า
+     * เช่น กำลังใช้งาน = 0, คืนแล้ว = 1
+     */
+    groupBy?: (item: T) => number;
   },
 ) {
   const [newestFirst, setNewestFirst] = useState(true);
@@ -67,9 +73,13 @@ export function useTableList<T>(
       const text = searchText(item).filter(Boolean).join(" ").toLowerCase();
       return qs.every((q) => text.includes(q));
     });
-    if (!sortBy) return rows;
+    if (!sortBy && !groupBy) return rows;
     const dir = newestFirst ? -1 : 1;
-    return rows.sort((a, b) => dir * compare(sortBy(a), sortBy(b)));
+    return rows.sort(
+      (a, b) =>
+        (groupBy ? groupBy(a) - groupBy(b) : 0) ||
+        (sortBy ? dir * compare(sortBy(a), sortBy(b)) : 0),
+    );
     // searchText/filter/sortBy เป็นฟังก์ชันที่สร้างใหม่ทุก render แต่ logic ไม่เปลี่ยน
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, applied, quickSearch, newestFirst]);

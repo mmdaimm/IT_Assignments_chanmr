@@ -59,6 +59,8 @@ export function MatchedView({
     filter2: (d, status) => rowStatus(d) === status,
     // ใหม่/เก่า ตามวันที่เบิก ถ้าวันเดียวกันใช้ลำดับที่บันทึก
     sortBy: (d) => [d.assigned_at, d.id],
+    // กำลังใช้งานขึ้นก่อนคืนแล้วเสมอ ไม่ว่าจะเรียงแบบไหน
+    groupBy: (d) => (rowStatus(d) === "ACTIVE" ? 0 : 1),
   });
 
   const [viewing, setViewing] = useState<DeviceAssignmentRow | null>(null);

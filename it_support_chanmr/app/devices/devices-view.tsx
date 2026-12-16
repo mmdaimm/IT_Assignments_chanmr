@@ -746,7 +746,7 @@ export function DevicesView({
                               rel="noopener noreferrer"
                               className="block overflow-hidden rounded-xl border border-border bg-muted/40 transition-opacity hover:opacity-90"
                             >
-                              {/* รูปมาจากเซิร์ฟเวอร์ API (คนละ origin) จึงใช้ img ธรรมดาแทน next/image */}
+                              {/* รูปมาจาก API (ผ่าน /api ต้องส่ง cookie log in) จึงใช้ img ธรรมดาแทน next/image */}
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={fileUrl(pic.file_path)}

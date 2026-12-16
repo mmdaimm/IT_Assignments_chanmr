@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { getSettings } from "@/lib/api";
+import { getSettings } from "@/lib/server-api";
 import { SettingView } from "./setting-view";
 
 async function SettingData() {

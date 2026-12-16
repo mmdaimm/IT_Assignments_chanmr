@@ -5,12 +5,18 @@ import fastifyStatic from '@fastify/static';
 import { pool } from './db';
 import { runMigrations } from './migrate';
 import { UPLOAD_ROOT } from './lib/uploads';
+import { HttpError } from './lib/http';
 import employeesRoutes from './routes/employees';
 import devicesRoutes from './routes/devices';
 import assignmentsRoutes from './routes/assignments';
 import settingsRoutes from './routes/settings';
+import authRoutes from './routes/auth';
+import { findSessionUser } from './lib/auth';
 
 const app = Fastify({ logger: true });
+
+// เปิดระบบ log in: AUTH_ENABLED=true (ค่าเริ่มต้นปิด ทุก API เข้าได้โดยไม่ต้อง log in)
+const AUTH_ENABLED = process.env.AUTH_ENABLED === 'true';
 
 const start = async () => {
   await runMigrations(app.log);
@@ -19,6 +25,34 @@ const start = async () => {
     origin: (process.env.CORS_ORIGIN ?? 'http://localhost:3000').split(','),
     // ค่าเริ่มต้นของ cors ไม่รวม PATCH/DELETE ต้องระบุเอง
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    // ส่ง cookie session ข้าม origin ได้ (กรณีหน้าเว็บเรียก API ตรงไม่ผ่าน /api)
+    credentials: true,
+  });
+
+  // ทุก error ตอบเป็น { message } รูปแบบเดียวกัน
+  // error 4xx (เช่น HttpError, schema ไม่ผ่าน) ส่งข้อความกลับได้
+  // error อื่น (เช่น SQL) ไม่ส่งรายละเอียดภายในกลับไปให้ client
+  app.setErrorHandler((err: FastifyError, req, reply) => {
+    const status = err.statusCode ?? 500;
+    if (status < 500) return reply.code(status).send({ message: err.message });
+    req.log.error(err);
+    return reply.code(500).send({ message: 'เกิดข้อผิดพลาดภายในระบบ' });
+  });
+
+  // hook ต้องเพิ่มก่อน register static/route ถึงจะครอบทุก route
+  // ทุก request ต้อง log in ก่อน (รวมรูปใน /uploads) ยกเว้น /health และ /auth/*
+  // /auth/* ตรวจเองในแต่ละ route (เช่น /auth/me)
+  app.decorateRequest('user', null);
+  app.addHook('onRequest', async (req) => {
+    if (!AUTH_ENABLED || req.method === 'OPTIONS') return;
+    // ใช้ pattern ของ route ที่ match แล้ว ไม่ใช้ req.url ตรง ๆ (กัน path แปลก ๆ เช่น /auth/../)
+    // route ที่ไม่มีอยู่ (404) ได้ค่าว่าง จึงต้อง log in เหมือนกัน
+    const route = req.routeOptions.url ?? '';
+    if (route === '/health') return;
+    req.user = await findSessionUser(req);
+    if (!req.user && !route.startsWith('/auth/')) {
+      throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
+    }
   });
 
   await app.register(multipart, {
@@ -41,16 +75,6 @@ const start = async () => {
     },
   });
 
-  // ทุก error ตอบเป็น { message } รูปแบบเดียวกัน
-  // error 4xx (เช่น HttpError, schema ไม่ผ่าน) ส่งข้อความกลับได้
-  // error อื่น (เช่น SQL) ไม่ส่งรายละเอียดภายในกลับไปให้ client
-  app.setErrorHandler((err: FastifyError, req, reply) => {
-    const status = err.statusCode ?? 500;
-    if (status < 500) return reply.code(status).send({ message: err.message });
-    req.log.error(err);
-    return reply.code(500).send({ message: 'เกิดข้อผิดพลาดภายในระบบ' });
-  });
-
   app.addHook('onClose', async () => {
     await pool.end();
   });
@@ -65,10 +89,12 @@ const start = async () => {
     }
   });
 
+  await app.register(authRoutes, { prefix: '/auth' });
   await app.register(employeesRoutes, { prefix: '/employees' });
   await app.register(devicesRoutes, { prefix: '/devices' });
   await app.register(assignmentsRoutes, { prefix: '/assignments' });
   await app.register(settingsRoutes, { prefix: '/settings' });
+  app.log.info(`ระบบ log in: ${AUTH_ENABLED ? 'เปิด' : 'ปิด (AUTH_ENABLED ไม่ได้ตั้งเป็น true)'}`);
   await app.listen({ port: Number(process.env.PORT ?? 4000), host: '0.0.0.0' });
 };
 

@@ -3,7 +3,7 @@ services:
   frontend:
     build:
       context: ./it_support_chanmr
-      dockerfile: Dockerfile # แยกไฟล์ Dockerfile สำหรับ dev
+      dockerfile: dockerfile # แยกไฟล์ Dockerfile สำหรับ dev
     ports:
       - "3000:3000"
     volumes:
@@ -14,6 +14,7 @@ services:
       - NODE_ENV=development
       - NEXT_PUBLIC_API_URL=http://localhost:4000
       - API_URL=http://api:4000
+      - NEXT_PUBLIC_AUTH_ENABLED=${AUTH_ENABLED:-false}
       - WATCHPACK_POLLING=true   # ช่วยให้ Hot Reload ทำงานได้เสถียรบน Windows
     depends_on:
       - api
@@ -22,7 +23,7 @@ services:
   api:
     build:
       context: ./it_support_api
-      dockerfile: Dockerfile
+      dockerfile: dockerfile
     container_name: it_support_api
     restart: unless-stopped
     ports:
@@ -39,6 +40,12 @@ services:
       DB_PASSWORD: ${MYSQL_PASSWORD}
       DB_NAME: ${MYSQL_DATABASE}
       DB_ALLOW_PUBLIC_KEY: "true"
+      # ระบบ log in (ค่าเริ่มต้นปิด) และ LINE Login: ตั้งค่าใน .env ที่ root
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      LINE_CHANNEL_ID: ${LINE_CHANNEL_ID:-}
+      LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:-}
+      LINE_CALLBACK_URL: ${LINE_CALLBACK_URL:-http://localhost:3000/api/auth/line/callback}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
     depends_on:
       db:
         condition: service_healthy

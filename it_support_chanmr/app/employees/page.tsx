@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { getEmployees, getSettings } from "@/lib/api";
+import { getEmployees, getSettings } from "@/lib/server-api";
 import { EmployeesView } from "./employees-view";
 
 async function EmployeesData() {

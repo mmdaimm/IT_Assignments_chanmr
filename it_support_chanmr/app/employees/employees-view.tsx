@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import {
   type Employee,
   type EmployeeInput,
@@ -9,6 +9,7 @@ import {
   createEmployee,
   deleteEmployee,
   getEmployee,
+  unlinkEmployeeLine,
   updateEmployee,
 } from "@/lib/api";
 import {
@@ -26,10 +27,13 @@ import {
   BriefcaseIcon,
   HashIcon,
   LaptopIcon,
+  Link2Icon,
   MailIcon,
   MapPinIcon,
   PhoneIcon,
+  UserIcon,
   UserMinusIcon,
+  type IconProps,
 } from "../components/icons";
 import { DetailDialog, DetailEmpty } from "../components/detail-dialog";
 import {
@@ -139,6 +143,11 @@ export function EmployeesView({
       setForm((f) => ({ ...f, [name]: e.target.value })),
   });
 
+  const fullName = `${form.first_name.trim()} ${form.last_name.trim()}`.trim();
+  const canSave = Boolean(
+    form.employee_code.trim() && form.first_name.trim() && form.last_name.trim(),
+  );
+
   const openForm = (emp: Employee | null) => {
     setEditing(emp);
     setForm(emp ? toForm(emp) : EMPTY_FORM);
@@ -162,7 +171,7 @@ export function EmployeesView({
         );
       } else {
         const saved = await createEmployee(payload);
-        setList((prev) => [{ device_count: 0, ...saved }, ...prev]);
+        setList((prev) => [{ device_count: 0, ...saved, line_linked: false }, ...prev]);
         table.resetPage();
       }
       setFormOpen(false);
@@ -170,6 +179,32 @@ export function EmployeesView({
       setFormError(errorMessage(err, "บันทึกข้อมูลไม่สำเร็จ"));
     } finally {
       setSaving(false);
+    }
+  };
+
+  // ยกเลิกการผูก LINE: พนักงานต้องผูกใหม่ตอน log in ครั้งถัดไป (เช่น เปลี่ยนบัญชี LINE)
+  const [unlinking, setUnlinking] = useState<Employee | null>(null);
+  const [unlinkBusy, setUnlinkBusy] = useState(false);
+  const [unlinkError, setUnlinkError] = useState<string | null>(null);
+  const openUnlink = (emp: Employee) => {
+    setUnlinkError(null);
+    setUnlinking(emp);
+  };
+  const handleUnlink = async () => {
+    if (!unlinking) return;
+    setUnlinkBusy(true);
+    setUnlinkError(null);
+    try {
+      await unlinkEmployeeLine(unlinking.id);
+      const update = (emp: Employee) =>
+        emp.id === unlinking.id ? { ...emp, line_linked: false } : emp;
+      setList((prev) => prev.map(update));
+      setViewing((v) => v && update(v));
+      setUnlinking(null);
+    } catch (err) {
+      setUnlinkError(errorMessage(err, "ยกเลิกการผูกไม่สำเร็จ"));
+    } finally {
+      setUnlinkBusy(false);
     }
   };
 
@@ -258,6 +293,14 @@ export function EmployeesView({
                   </td>
                   <td className="px-4 py-3 font-medium text-foreground">
                     {e.employee_code} / {e.first_name} {e.last_name}
+                    {e.line_linked && (
+                      <span
+                        title="ผูกบัญชี LINE แล้ว (log in ได้)"
+                        className="ml-2 rounded bg-[#06C755]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#06A846]"
+                      >
+                        LINE
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     <span>{e.department ?? "-"}</span>
@@ -320,6 +363,25 @@ export function EmployeesView({
                   ),
                 },
                 {
+                  label: "บัญชี LINE (ใช้ log in)",
+                  icon: Link2Icon,
+                  wide: true,
+                  value: viewing.line_linked ? (
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-[#06A846]">ผูกแล้ว</span>
+                      <button
+                        type="button"
+                        onClick={() => openUnlink(viewing)}
+                        className="rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                      >
+                        ยกเลิกการผูก
+                      </button>
+                    </span>
+                  ) : (
+                    "ยังไม่ผูก"
+                  ),
+                },
+                {
                   label: "อีเมล",
                   icon: MailIcon,
                   wide: true,
@@ -377,28 +439,67 @@ export function EmployeesView({
         <ModalShell
           title={editing ? "แก้ไขข้อมูลพนักงาน" : "เพิ่มรายชื่อพนักงาน"}
           onClose={closeForm}
+          maxWidth="max-w-lg"
         >
-          <form onSubmit={handleSave} className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="รหัสพนักงาน" required>
-                <TextInput size="sm" required placeholder="เช่น E012" {...field("employee_code")} />
-              </Field>
-              <Field label="สถานะ">
-                <SelectInput
-                  size="sm"
-                  {...field("status")}
-                  options={[
-                    { value: "ACTIVE", label: EMPLOYEE_STATUS_LABEL.ACTIVE },
-                    { value: "INACTIVE", label: EMPLOYEE_STATUS_LABEL.INACTIVE },
-                  ]}
+          <form onSubmit={handleSave} className="space-y-5 text-xs">
+            {/* ตัวอย่างการแสดงผล อัปเดตตามที่พิมพ์ */}
+            <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/40 p-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-500/10 text-base font-semibold text-indigo-600 ring-1 ring-indigo-500/20 dark:text-indigo-300">
+                {form.first_name.trim().slice(0, 1) || <UserIcon size={18} />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-foreground">
+                  {fullName || (
+                    <span className="font-normal text-muted-foreground">ชื่อ - นามสกุล</span>
+                  )}
+                </p>
+                <p className="truncate text-muted-foreground">
+                  {[form.employee_code.trim() || "รหัสพนักงาน", form.department]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+              {editing ? (
+                <StatusSwitch
+                  value={form.status}
+                  onChange={(status) => setForm((f) => ({ ...f, status }))}
                 />
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 font-medium text-emerald-700 dark:text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  {EMPLOYEE_STATUS_LABEL.ACTIVE}
+                </span>
+              )}
+            </div>
+
+            <FormSection icon={UserIcon} title="ข้อมูลพนักงาน">
+              <Field label="รหัสพนักงาน" required>
+                <IconInput icon={HashIcon}>
+                  <TextInput
+                    size="sm"
+                    required
+                    autoFocus={!editing}
+                    autoComplete="off"
+                    maxLength={20}
+                    placeholder="เช่น E012"
+                    className="pl-9 uppercase placeholder:normal-case"
+                    value={form.employee_code}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, employee_code: e.target.value.toUpperCase() }))
+                    }
+                  />
+                </IconInput>
               </Field>
+              <div className="hidden sm:block" />
               <Field label="ชื่อจริง" required>
-                <TextInput size="sm" required placeholder="เช่น กานต์สินี" {...field("first_name")} />
+                <TextInput size="sm" required maxLength={100} autoComplete="off" placeholder="เช่น กานต์สินี" {...field("first_name")} />
               </Field>
               <Field label="นามสกุล" required>
-                <TextInput size="sm" required placeholder="เช่น ใจงาม" {...field("last_name")} />
+                <TextInput size="sm" required maxLength={100} autoComplete="off" placeholder="เช่น ใจงาม" {...field("last_name")} />
               </Field>
+            </FormSection>
+
+            <FormSection icon={BriefcaseIcon} title="สังกัด">
               <Field label="แผนก">
                 <SelectInput
                   size="sm"
@@ -415,39 +516,86 @@ export function EmployeesView({
                   options={withCurrent(locations, form.location)}
                 />
               </Field>
+            </FormSection>
+
+            <FormSection icon={PhoneIcon} title="ช่องทางติดต่อ">
               <Field label="เบอร์โทร">
-                <TextInput size="sm" placeholder="081-234-5678" {...field("phone")} />
+                <IconInput icon={PhoneIcon}>
+                  <TextInput
+                    size="sm"
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={20}
+                    autoComplete="off"
+                    placeholder="081-234-5678"
+                    className="pl-9"
+                    {...field("phone")}
+                  />
+                </IconInput>
               </Field>
               <Field label="อีเมล">
-                <TextInput
-                  size="sm"
-                  type="email"
-                  placeholder="name@company.co.th"
-                  {...field("email")}
-                />
+                <IconInput icon={MailIcon}>
+                  <TextInput
+                    size="sm"
+                    type="email"
+                    maxLength={255}
+                    autoComplete="off"
+                    placeholder="name@company.co.th"
+                    className="pl-9"
+                    {...field("email")}
+                  />
+                </IconInput>
               </Field>
-            </div>
+            </FormSection>
 
             <FormError>{formError}</FormError>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={closeForm}
-                className="h-9 rounded-lg border border-border px-3.5 font-medium text-foreground hover:bg-muted"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="h-9 rounded-lg bg-primary px-4 font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
-              >
-                {saving ? "กำลังบันทึก..." : "บันทึกข้อมูล"}
-              </button>
+            <div className="flex items-center justify-between gap-2 border-t border-border pt-4">
+              <p className="text-[11px] text-muted-foreground">
+                <span className="text-rose-500">*</span> จำเป็นต้องกรอก
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={closeForm}
+                  className="h-9 rounded-lg border border-border px-3.5 font-medium text-foreground hover:bg-muted"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || !canSave}
+                  className="h-9 rounded-lg bg-primary px-4 font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {saving ? "กำลังบันทึก..." : editing ? "บันทึกการแก้ไข" : "เพิ่มพนักงาน"}
+                </button>
+              </div>
             </div>
           </form>
         </ModalShell>
+      )}
+
+      {unlinking && (
+        <ConfirmDialog
+          tone="warning"
+          icon={Link2Icon}
+          title="ยกเลิกการผูกบัญชี LINE?"
+          description="พนักงานจะถูกออกจากระบบทุกเครื่อง และต้องผูกบัญชี LINE ใหม่ (รหัสพนักงาน + เบอร์โทร) ตอนเข้าสู่ระบบครั้งถัดไป"
+          subject={
+            <DialogSubject
+              badge={unlinking.first_name.slice(0, 1)}
+              title={`${unlinking.first_name} ${unlinking.last_name}`}
+              subtitle={[unlinking.employee_code, unlinking.department]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+          }
+          error={unlinkError}
+          busy={unlinkBusy}
+          confirmLabel="ยกเลิกการผูก"
+          onConfirm={handleUnlink}
+          onClose={() => !unlinkBusy && setUnlinking(null)}
+        />
       )}
 
       {deleting && (
@@ -504,5 +652,77 @@ export function EmployeesView({
         />
       )}
     </>
+  );
+}
+
+/** หัวข้อกลุ่มในฟอร์ม + ช่องกรอก 2 คอลัมน์ */
+function FormSection({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: ComponentType<IconProps>;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-3">
+      <h4 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        <Icon size={13} />
+        {title}
+        <span className="h-px flex-1 bg-border" />
+      </h4>
+      <div className="grid gap-3 sm:grid-cols-2">{children}</div>
+    </section>
+  );
+}
+
+/** ไอคอนด้านซ้ายในช่องกรอก (ช่องข้างในต้องมี pl-9) */
+function IconInput({
+  icon: Icon,
+  children,
+}: {
+  icon: ComponentType<IconProps>;
+  children: ReactNode;
+}) {
+  return (
+    <div className="relative">
+      <Icon
+        size={14}
+        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+      />
+      {children}
+    </div>
+  );
+}
+
+/** สลับสถานะพนักงาน (ใช้ตอนแก้ไข พนักงานใหม่เป็น "ทำงานอยู่" เสมอ) */
+function StatusSwitch({
+  value,
+  onChange,
+}: {
+  value: Employee["status"];
+  onChange: (v: Employee["status"]) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label="สถานะ" className="flex shrink-0 rounded-lg bg-card p-0.5 ring-1 ring-border">
+      {(["ACTIVE", "INACTIVE"] as const).map((s) => (
+        <button
+          key={s}
+          type="button"
+          role="radio"
+          aria-checked={value === s}
+          onClick={() => onChange(s)}
+          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+            value === s
+              ? "bg-muted text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <span className={`h-1.5 w-1.5 rounded-full ${EMPLOYEE_STATUS_DOT[s].split(" ")[0]}`} />
+          {EMPLOYEE_STATUS_LABEL[s]}
+        </button>
+      ))}
+    </div>
   );
 }

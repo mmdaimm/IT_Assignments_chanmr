@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { getAssignments, getDevices, getEmployees } from "@/lib/api";
+import { getAssignments, getDevices, getEmployees } from "@/lib/server-api";
 import { PairingView } from "./pairing-view";
 
 async function PairingData() {

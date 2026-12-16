@@ -13,6 +13,8 @@ export type Employee = {
   phone: string | null;
   status: "ACTIVE" | "INACTIVE";
   device_count: number;
+  /** ผูกบัญชี LINE แล้วหรือยัง (ใช้ log in) */
+  line_linked: boolean;
 };
 
 export type Device = {
@@ -86,16 +88,21 @@ export type SettingOption = {
 };
 export type DeviceStatus = "active" | "maintenance" | "inactive";
 
-// ฝั่ง server ของ Next.js ใน Docker ใช้ API_URL (http://api:4000)
-// ฝั่ง browser ไม่เห็น API_URL จึงใช้ NEXT_PUBLIC_API_URL แล้ว fallback เป็น localhost
-// ทุกหน้าควรเรียก API ผ่านฟังก์ชันในไฟล์นี้ ไม่ต้อง fetch เอง
-const API_URL =
-  process.env.API_URL ??
-  process.env.NEXT_PUBLIC_API_URL ??
-  "http://localhost:4000";
+// ฟังก์ชันในไฟล์นี้ใช้ฝั่ง browser (client component)
+// - เรียกผ่าน /api ของหน้าเว็บ (rewrite ใน next.config.ts) cookie log in จึงไปด้วยเอง
+// - หน้า server component ใช้ lib/server-api.ts แทน (ต้องส่ง cookie ต่อให้ API เอง)
+export const API_BASE = "/api";
+
+/** session หมดอายุ/ยังไม่ log in: กลับไปหน้า log in */
+function handleUnauthorized(res: Response) {
+  if (res.status === 401 && typeof window !== "undefined") {
+    window.location.replace("/login");
+  }
+}
 
 async function request<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { cache: "no-store" });
+  const res = await fetch(`${API_BASE}${path}`, { cache: "no-store" });
+  handleUnauthorized(res);
   if (!res.ok) throw new Error(`เรียก API ไม่สำเร็จ (${res.status}) ${path}`);
   return res.json() as Promise<T>;
 }
@@ -107,7 +114,7 @@ async function send<T>(
 ): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, {
+    res = await fetch(`${API_BASE}${path}`, {
       method,
       // ห้ามส่ง Content-Type json ตอนไม่มี body (เช่น DELETE) เพราะ Fastify จะตอบ 400
       ...(body !== undefined && {
@@ -118,6 +125,7 @@ async function send<T>(
   } catch {
     throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
   }
+  handleUnauthorized(res);
   if (!res.ok) {
     const err = await res.json().catch(() => null);
     throw new Error(err?.message ?? "บันทึกไม่สำเร็จ");
@@ -183,7 +191,7 @@ export const PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 export const PICTURE_ACCEPT = "image/jpeg,image/png,image/webp";
 
 /** URL เต็มของไฟล์ที่อัปโหลด (file_path จาก API เป็น path ของเซิร์ฟเวอร์ API) */
-export const fileUrl = (filePath: string) => `${API_URL}${filePath}`;
+export const fileUrl = (filePath: string) => `${API_BASE}${filePath}`;
 
 /** ชื่อไฟล์จาก file_path สำหรับแสดงในฟอร์มแก้ไข */
 export const fileNameOf = (filePath: string) =>
@@ -204,20 +212,21 @@ export async function uploadDevicePictures(
   let res: Response;
   try {
     // ไม่ต้องตั้ง Content-Type เอง browser จะใส่ boundary ของ multipart ให้
-    res = await fetch(`${API_URL}/devices/${deviceId}/pictures`, {
+    res = await fetch(`${API_BASE}/devices/${deviceId}/pictures`, {
       method: "POST",
       body,
     });
   } catch {
     throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
   }
+  handleUnauthorized(res);
   if (!res.ok) {
     const err = await res.json().catch(() => null);
     throw new Error(err?.message ?? "อัปโหลดรูปไม่สำเร็จ");
   }
 }
 
-export type EmployeeInput = Partial<Omit<Employee, "id" | "device_count">>;
+export type EmployeeInput = Partial<Omit<Employee, "id" | "device_count" | "line_linked">>;
 
 export type AssignmentInput = {
   device_id?: number;
@@ -245,9 +254,16 @@ export type HeldDevice = {
   teamview_id: string | null;
 };
 export const getEmployee = (id: number) =>
-  request<Omit<Employee, "device_count"> & { devices: HeldDevice[] }>(
-    `/employees/${id}`,
-  );
+  request<
+    Omit<Employee, "device_count"> & {
+      line_display_name: string | null;
+      line_linked_at: string | null;
+      devices: HeldDevice[];
+    }
+  >(`/employees/${id}`);
+/** ยกเลิกการผูก LINE ของพนักงาน (พนักงานจะถูก log out ทุกเครื่อง) */
+export const unlinkEmployeeLine = (id: number) =>
+  send<Omit<Employee, "device_count">>("DELETE", `/employees/${id}/line`);
 // ลบถาวร: API ยอมเฉพาะพนักงานที่ออกแล้วและไม่มีประวัติการเบิก
 export const deleteEmployee = (id: number) =>
   send<void>("DELETE", `/employees/${id}`);
@@ -274,3 +290,65 @@ export const getEmployees = () => request<Employee[]>("/employees");
 export const getDevices = () => request<Device[]>("/devices");
 export const getAssignments = () =>
   request<DeviceAssignmentRow[]>("/assignments");
+
+/* -------------------------------- log in -------------------------------- */
+
+/** พนักงานที่ log in อยู่ */
+export type CurrentUser = {
+  id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department: string | null;
+  line_display_name: string | null;
+  line_picture_url: string | null;
+};
+
+/** เริ่ม log in: ไปที่ URL นี้ทั้งหน้า (ไม่ใช่ fetch) API จะพาไปหน้า LINE */
+export const LINE_LOGIN_URL = `${API_BASE}/auth/line/login`;
+
+/** null = ยังไม่ log in (ไม่ redirect เอง ให้หน้าที่เรียกตัดสินใจ) */
+export async function getCurrentUser(): Promise<CurrentUser | null> {
+  const res = await fetch(`${API_BASE}/auth/me`, { cache: "no-store" });
+  if (!res.ok) return null;
+  return res.json() as Promise<CurrentUser>;
+}
+
+export const logout = () => send<void>("POST", "/auth/logout");
+
+/** บัญชี LINE ที่กำลังรอผูกกับพนักงาน (null = หมดเวลา ต้อง log in ใหม่) */
+export type PendingLink = {
+  display_name: string | null;
+  picture_url: string | null;
+  attempts_left: number;
+};
+
+export async function getPendingLink(): Promise<PendingLink | null> {
+  const res = await fetch(`${API_BASE}/auth/link`, { cache: "no-store" });
+  if (!res.ok) return null;
+  return res.json() as Promise<PendingLink>;
+}
+
+/**
+ * ผูก LINE กับพนักงานด้วยรหัสพนักงาน + เบอร์โทร สำเร็จแล้ว API ตั้ง cookie log in ให้เลย
+ * ไม่ใช้ send() เพราะ 401 ที่นี่แปลว่าหมดเวลาผูก ต้องแสดงข้อความ ไม่ใช่ redirect
+ */
+export async function linkLineAccount(input: { employee_code: string; phone: string }) {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/auth/link`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+  } catch {
+    throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw Object.assign(new Error(err?.message ?? "ผูกบัญชีไม่สำเร็จ"), {
+      // 401 = หมดเวลา, 429 = ผิดเกินจำนวนครั้ง: ทั้งสองแบบต้องกลับไป log in ด้วย LINE ใหม่
+      restart: res.status === 401 || res.status === 429,
+    });
+  }
+}

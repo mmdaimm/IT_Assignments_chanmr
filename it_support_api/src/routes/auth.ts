@@ -1,0 +1,241 @@
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import { pool } from '../db';
+import { DB_ERR, HttpError, badRequest, conflict } from '../lib/http';
+import {
+  clearCookie,
+  endSession,
+  hashToken,
+  newToken,
+  normalizePhone,
+  readCookie,
+  setCookie,
+  startSession,
+} from '../lib/auth';
+import { authorizeUrl, fetchLineProfile, lineConfig } from '../lib/line';
+import { text } from '../lib/schema';
+
+// cookie ชั่วคราวระหว่างไปหน้า LINE แล้วกลับมา (กัน CSRF + replay ด้วย state/nonce)
+const LINE_AUTH_COOKIE = 'line_auth';
+const LINE_AUTH_TTL_SEC = 10 * 60;
+
+// cookie ระหว่างรอผูก LINE กับพนักงาน (LINE ยืนยันตัวแล้ว แต่ยังไม่รู้ว่าเป็นใคร)
+const LINE_LINK_COOKIE = 'line_link';
+const LINE_LINK_TTL_SEC = 15 * 60;
+const LINE_LINK_MAX_ATTEMPTS = 5;
+
+// หน้าเว็บอยู่คนละที่กับ API ได้ (ปกติเรียกผ่าน /api ของหน้าเว็บ จึงใช้ path ตรง ๆ ได้)
+const APP_URL = process.env.APP_URL ?? '';
+const toApp = (reply: FastifyReply, path: string) => reply.redirect(`${APP_URL}${path}`);
+const loginError = (reply: FastifyReply, code: string) =>
+  toApp(reply, `/login?error=${encodeURIComponent(code)}`);
+
+type LinkRequest = {
+  id: number;
+  line_user_id: string;
+  display_name: string | null;
+  picture_url: string | null;
+  attempts: number;
+};
+
+async function findLinkRequest(req: FastifyRequest): Promise<LinkRequest | null> {
+  const token = readCookie(req, LINE_LINK_COOKIE);
+  if (!token) return null;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT id, line_user_id, display_name, picture_url, attempts
+     FROM line_link_requests
+     WHERE token_hash = ? AND expires_at > NOW()`,
+    [hashToken(token)],
+  );
+  return (rows[0] as LinkRequest | undefined) ?? null;
+}
+
+const linkExpired = () =>
+  new HttpError(401, 'หมดเวลาผูกบัญชี กรุณาเข้าสู่ระบบด้วย LINE ใหม่อีกครั้ง');
+
+const authRoutes: FastifyPluginAsync = async (app) => {
+  /* ---------------------------- 1. ไปหน้า LINE ---------------------------- */
+  app.get('/line/login', async (_req, reply) => {
+    const cfg = lineConfig();
+    if (!cfg) return loginError(reply, 'not_configured');
+
+    const state = newToken();
+    const nonce = newToken();
+    setCookie(reply, LINE_AUTH_COOKIE, `${state}.${nonce}`, LINE_AUTH_TTL_SEC);
+    return reply.redirect(authorizeUrl(cfg, state, nonce));
+  });
+
+  /* ----------------------- 2. LINE ส่งกลับมาพร้อม code ---------------------- */
+  app.get<{ Querystring: { code?: string; state?: string; error?: string } }>(
+    '/line/callback',
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          properties: {
+            code: { type: 'string', maxLength: 512 },
+            state: { type: 'string', maxLength: 512 },
+            error: { type: 'string', maxLength: 200 },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const cfg = lineConfig();
+      if (!cfg) return loginError(reply, 'not_configured');
+
+      // ใช้ state/nonce ได้ครั้งเดียว
+      const saved = readCookie(req, LINE_AUTH_COOKIE) ?? '';
+      clearCookie(reply, LINE_AUTH_COOKIE);
+
+      // ผู้ใช้กดยกเลิกที่หน้า LINE
+      if (req.query.error) return loginError(reply, 'cancelled');
+
+      const [state, nonce] = saved.split('.');
+      if (!state || !nonce || !req.query.code || req.query.state !== state) {
+        return loginError(reply, 'invalid_state');
+      }
+
+      let profile;
+      try {
+        profile = await fetchLineProfile(cfg, req.query.code, nonce);
+      } catch (err) {
+        req.log.error({ err }, 'LINE login ไม่สำเร็จ');
+        return loginError(reply, 'line_failed');
+      }
+
+      const [rows] = await pool.query<RowDataPacket[]>(
+        'SELECT id, status FROM employees WHERE line_user_id = ?',
+        [profile.userId],
+      );
+      const employee = rows[0];
+
+      // ผูกไว้แล้ว → เข้าระบบ
+      if (employee) {
+        if (employee.status !== 'ACTIVE') return loginError(reply, 'inactive');
+        // อัปเดตชื่อ/รูปจาก LINE ทุกครั้งที่ log in
+        await pool.execute(
+          'UPDATE employees SET line_display_name = ?, line_picture_url = ? WHERE id = ?',
+          [profile.displayName, profile.pictureUrl, employee.id],
+        );
+        await startSession(reply, employee.id);
+        return toApp(reply, '/');
+      }
+
+      // ยังไม่ผูก → ไปหน้าสมัคร (เก็บ LINE user ID ไว้ฝั่ง server ไม่ส่งให้หน้าเว็บ)
+      const token = newToken();
+      await pool.execute('DELETE FROM line_link_requests WHERE expires_at < NOW()');
+      await pool.execute(
+        `INSERT INTO line_link_requests
+           (token_hash, line_user_id, display_name, picture_url, expires_at)
+         VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND))`,
+        [hashToken(token), profile.userId, profile.displayName, profile.pictureUrl, LINE_LINK_TTL_SEC],
+      );
+      setCookie(reply, LINE_LINK_COOKIE, token, LINE_LINK_TTL_SEC);
+      return toApp(reply, '/register');
+    },
+  );
+
+  /* ------------------- 3. หน้าสมัคร: ดูว่ากำลังผูก LINE ของใคร ------------------- */
+  app.get('/link', async (req) => {
+    const link = await findLinkRequest(req);
+    if (!link) throw linkExpired();
+    return {
+      display_name: link.display_name,
+      picture_url: link.picture_url,
+      attempts_left: LINE_LINK_MAX_ATTEMPTS - link.attempts,
+    };
+  });
+
+  /* ------------------- 4. ผูก LINE กับพนักงาน (รหัส + เบอร์โทร) ------------------ */
+  app.post<{ Body: { employee_code: string; phone: string } }>(
+    '/link',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['employee_code', 'phone'],
+          properties: { employee_code: text(20), phone: text(20) },
+        },
+      },
+    },
+    async (req, reply) => {
+      const link = await findLinkRequest(req);
+      if (!link) throw linkExpired();
+
+      // นับครั้งก่อนตรวจ กันการเดารหัส/เบอร์ไปเรื่อย ๆ
+      const attempts = link.attempts + 1;
+      if (attempts > LINE_LINK_MAX_ATTEMPTS) {
+        await pool.execute('DELETE FROM line_link_requests WHERE id = ?', [link.id]);
+        clearCookie(reply, LINE_LINK_COOKIE);
+        throw new HttpError(429, 'กรอกผิดเกินจำนวนครั้งที่กำหนด กรุณาเข้าสู่ระบบด้วย LINE ใหม่อีกครั้ง');
+      }
+      await pool.execute('UPDATE line_link_requests SET attempts = ? WHERE id = ?', [
+        attempts,
+        link.id,
+      ]);
+
+      const [rows] = await pool.query<RowDataPacket[]>(
+        'SELECT id, phone, status, line_user_id FROM employees WHERE employee_code = ?',
+        [req.body.employee_code.trim()],
+      );
+      const employee = rows[0];
+      const phone = normalizePhone(req.body.phone);
+
+      // ไม่บอกว่าผิดที่รหัสหรือเบอร์ ไม่ให้ใช้หน้านี้เช็กว่ามีรหัสพนักงานนี้ไหม
+      if (
+        !employee ||
+        employee.status !== 'ACTIVE' ||
+        !employee.phone ||
+        phone.length < 9 ||
+        normalizePhone(employee.phone) !== phone
+      ) {
+        const left = LINE_LINK_MAX_ATTEMPTS - attempts;
+        throw badRequest(
+          `รหัสพนักงานหรือเบอร์โทรไม่ถูกต้อง (หรือยังไม่มีเบอร์โทรในระบบ กรุณาติดต่อ IT) เหลืออีก ${left} ครั้ง`,
+        );
+      }
+      if (employee.line_user_id) {
+        throw conflict('พนักงานคนนี้ผูก LINE บัญชีอื่นไว้แล้ว กรุณาติดต่อ IT เพื่อยกเลิกการผูกเดิม');
+      }
+
+      // WHERE line_user_id IS NULL กันผูกซ้อนกันพร้อมกัน 2 คน
+      const [res] = await pool
+        .execute<ResultSetHeader>(
+          `UPDATE employees
+           SET line_user_id = ?, line_display_name = ?, line_picture_url = ?, line_linked_at = NOW()
+           WHERE id = ? AND line_user_id IS NULL`,
+          [link.line_user_id, link.display_name, link.picture_url, employee.id],
+        )
+        .catch((err) => {
+          // LINE บัญชีนี้ถูกผูกกับพนักงานคนอื่นไปแล้ว (unique index)
+          if ((err as { code?: string }).code === DB_ERR.DUPLICATE) {
+            throw conflict('LINE บัญชีนี้ผูกกับพนักงานคนอื่นแล้ว');
+          }
+          throw err;
+        });
+      if (res.affectedRows === 0) {
+        throw conflict('พนักงานคนนี้ผูก LINE บัญชีอื่นไว้แล้ว กรุณาติดต่อ IT เพื่อยกเลิกการผูกเดิม');
+      }
+
+      await pool.execute('DELETE FROM line_link_requests WHERE id = ?', [link.id]);
+      clearCookie(reply, LINE_LINK_COOKIE);
+      await startSession(reply, employee.id);
+      return { ok: true };
+    },
+  );
+
+  /* ------------------------------ ผู้ใช้ปัจจุบัน ------------------------------ */
+  app.get('/me', async (req) => {
+    if (!req.user) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
+    return req.user;
+  });
+
+  /* -------------------------------- log out ------------------------------- */
+  app.post('/logout', async (req, reply) => {
+    await endSession(req, reply);
+    return reply.code(204).send();
+  });
+};
+
+export default authRoutes;
