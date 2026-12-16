@@ -101,39 +101,3 @@ export const EMPLOYEE_STATUS_LABEL: Record<Employee["status"], string> = {
   ACTIVE: "ทำงานอยู่",
   INACTIVE: "ออกแล้ว",
 };
-
-export const DEVICE_ASSIGNMENT_ROW_EMPTY_FORM: DeviceAssignmentRowForm = {
-  device_id: "",
-  employee_id: "",
-  assigned_at: "",
-  returned_at: "",
-  note: "",
-  device_name: "",
-  device_type: "",
-  brand: "",
-  model: "",
-  serial_number: "",
-  teamview_id: "",
-  employee_code: "",
-  first_name: "",
-  last_name: "",
-  department: "",
-};
-
-export type DeviceAssignmentRowForm = {
-  device_id: number | "";
-  employee_id: number | "";
-  assigned_at: string;
-  returned_at: string | "";
-  note: string;
-  device_name: string;
-  device_type: "" | Device["device_type"];
-  brand: string;
-  model: string;
-  serial_number: string;
-  teamview_id: string;
-  employee_code: string;
-  first_name: string;
-  last_name: string;
-  department: string;
-};

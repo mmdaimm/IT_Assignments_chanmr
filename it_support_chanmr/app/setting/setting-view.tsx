@@ -15,17 +15,15 @@ import {
     ConfirmDialog, 
     DialogSubject 
 } from "../components/confirm-dialog";
-import { 
-    PencilIcon, 
-    PlusIcon, 
-    Trash2Icon 
+import {
+    PencilIcon,
+    PlusIcon,
+    Trash2Icon
 } from "../components/icons";
+import { inputClass as fieldClass } from "../components/form-fields";
+import { errorMessage as errMsg } from "@/lib/utils";
 
-const errMsg = (err: unknown, fallback: string) =>
-  err instanceof Error ? err.message : fallback;
-
-const inputClass =
-  "h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500";
+const inputClass = fieldClass();
 
 export function SettingView({ settings: initial }: { settings: SettingOption[] }) {
   const [settings, setSettings] = useState(initial);

@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   createAssignment,
   getAssignments,
-  getEmployees,
-  getDevices,
   type Device,
   type DeviceAssignmentRow,
   type Employee,
 } from "@/lib/api";
+import { inputClass } from "../components/form-fields";
+import { errorMessage, nullIfBlank, today } from "@/lib/utils";
 import {
   ArrowRightIcon,
   Link2Icon,
@@ -27,14 +27,15 @@ type PairingDraftItem = {
 };
 
 export function PairingView({
-  employees = [],
-  devices = [],
-  assignments = [],
+  employees,
+  devices,
+  assignments,
 }: {
-  employees?: Employee[];
-  devices?: Device[];
-  assignments?: DeviceAssignmentRow[];
+  employees: Employee[];
+  devices: Device[];
+  assignments: DeviceAssignmentRow[];
 }) {
+  // ข้อมูลพนักงาน/อุปกรณ์มาจาก server ตอนเปิดหน้า ส่วนประวัติการจับคู่โหลดใหม่หลังบันทึกทุกครั้ง
   const [latestAssignments, setLatestAssignments] =
     useState<DeviceAssignmentRow[]>(assignments);
 
@@ -53,9 +54,7 @@ export function PairingView({
 
   // State สำหรับ Modal ยืนยันและแจ้งเตือนผลลัพธ์
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [assignedAt, setAssignedAt] = useState(() =>
-    new Date().toLocaleDateString("en-CA"),
-  );
+  const [assignedAt, setAssignedAt] = useState(today);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   // ผลการบันทึกจับคู่: แสดงในหน้าต่างแจ้งผล (สำเร็จทั้งหมด / บางรายการล้มเหลว)
@@ -68,19 +67,6 @@ export function PairingView({
     title: string;
     description: string;
   } | null>(null);
-  const [latestEmployees, setLatestEmployees] = useState<Employee[]>(employees);
-  const [latestDevices, setLatestDevices] = useState<Device[]>(devices);
-
-  useEffect(() => {
-    // เรียก setState เฉพาะตอนได้รับข้อมูลตอบกลับจาก API (.then) เท่านั้น
-    Promise.all([getEmployees(), getDevices(), getAssignments()])
-      .then(([emps, devs, assigns]) => {
-        setLatestEmployees(emps);
-        setLatestDevices(devs);
-        setLatestAssignments(assigns);
-      })
-      .catch((err) => console.error("Failed to refresh pairing data:", err));
-  }, []);
 
   // หาประวัติการจับคู่ล่าสุดของอุปกรณ์แต่ละชิ้น (ไม่ว่าจะคืนแล้วหรือกำลังใช้งาน)
   const latestAssignmentByDevice = useMemo(() => {
@@ -110,7 +96,7 @@ export function PairingView({
   // 2. กรองเฉพาะอุปกรณ์ที่ว่าง/คืนแล้ว + คำค้นหา (ชื่ออุปกรณ์, serial, teamview, ยี่ห้อ, รุ่น, ประเภท)
   const availableDevices = useMemo(() => {
     const q = devSearch.trim().toLowerCase();
-    return latestDevices.filter((d) => {
+    return devices.filter((d) => {
       // ตัด RETIRED และ REPAIR ออก
       if (d.status !== "AVAILABLE") return false;
       // ตัดอุปกรณ์ที่ยังถูกจับคู่อยู่ (รายการล่าสุดยังไม่มี returned_at)
@@ -133,7 +119,7 @@ export function PairingView({
         .toLowerCase();
       return text.includes(q);
     });
-  }, [latestDevices, devSearch, latestAssignmentByDevice, queue]);
+  }, [devices, devSearch, latestAssignmentByDevice, queue]);
 
   // กดปุ่ม "เพิ่ม" เพื่อนำข้อมูลลงตารางด้านล่าง
   const handleAddToQueue = () => {
@@ -146,7 +132,7 @@ export function PairingView({
     }
 
     const emp = employees.find((e) => e.id === selectedEmpId);
-    const dev = latestDevices.find((d) => d.id === selectedDevId);
+    const dev = devices.find((d) => d.id === selectedDevId);
     if (!emp || !dev) return;
 
     // ป้องกันเพิ่มอุปกรณ์ชิ้นเดิมซ้ำในตารางเดียวกัน
@@ -200,13 +186,13 @@ export function PairingView({
           employee_id: item.employee.id,
           assigned_at: assignedAt,
           returned_at: null,
-          note: note.trim() || null,
+          note: nullIfBlank(note),
         });
         successCount++;
       } catch (err) {
         failed.push(item);
         errors.push(
-          `${item.device.device_name}: ${err instanceof Error ? err.message : "บันทึกไม่สำเร็จ"}`,
+          `${item.device.device_name}: ${errorMessage(err, "บันทึกไม่สำเร็จ")}`,
         );
       }
     }
@@ -625,7 +611,7 @@ export function PairingView({
                 required
                 value={assignedAt}
                 onChange={(e) => setAssignedAt(e.target.value)}
-                className="h-10 w-full rounded-xl border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
+                className={inputClass()}
               />
             </label>
             <label className="block">
@@ -637,7 +623,7 @@ export function PairingView({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="เช่น เบิกใช้งานประจำตำแหน่ง"
-                className="h-10 w-full rounded-xl border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
+                className={inputClass()}
               />
             </label>
           </div>

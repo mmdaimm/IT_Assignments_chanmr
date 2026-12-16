@@ -1,7 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type ChangeEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useState, type ChangeEvent } from "react";
 import {
   type Device,
   type DeviceAssignmentRow,
@@ -56,6 +55,13 @@ import {
   AttachmentUploadSlot,
 } from "../components/management-views";
 import {
+  Field,
+  FormError,
+  SelectInput,
+  TextInput,
+} from "../components/form-fields";
+import { useLoader, useTableList } from "../components/hooks";
+import {
   DEVICE_STATUS_DOT,
   DEVICE_STATUS_LABEL,
   DeviceForm,
@@ -65,6 +71,7 @@ import {
   optionValues,
   withCurrent,
 } from "@/lib/constants";
+import { errorMessage, nullIfBlank as nz } from "@/lib/utils";
 
 const toForm = (d: Device): DeviceForm => ({
   device_name: d.device_name,
@@ -85,7 +92,21 @@ const toForm = (d: Device): DeviceForm => ({
   notes: d.notes ?? "",
 });
 
-const nz = (v: string) => v.trim() || null;
+// ชื่ออัตโนมัติจาก ยี่ห้อ/รุ่น/Serial/TeamViewer เมื่อไม่ได้กรอกชื่อเอง
+const autoName = (f: DeviceForm) =>
+  getDeviceDisplayName({
+    device_type: f.device_type,
+    brand: nz(f.brand),
+    model: nz(f.model),
+    serial_number: nz(f.serial_number),
+    teamview_id: nz(f.teamview_id),
+  });
+
+// ประวัติการจับคู่ของอุปกรณ์ชิ้นเดียว เรียงจากล่าสุดไปเก่าสุด
+const historyOf = (all: DeviceAssignmentRow[], deviceId: number) =>
+  all
+    .filter((a) => a.device_id === deviceId)
+    .sort((a, b) => b.assigned_at.localeCompare(a.assigned_at) || b.id - a.id);
 
 export function DevicesView({
   devices,
@@ -94,74 +115,55 @@ export function DevicesView({
   devices: Device[];
   settings: SettingOption[];
 }) {
-  const router = useRouter();
-  const [fetchedDevices, setFetchedDevices] = useState<Device[] | null>(null);
+  // เริ่มจากข้อมูลที่โหลดมาจาก server แล้วโหลดใหม่จาก API หลังบันทึกทุกครั้ง
+  const [list, setList] = useState(devices);
+  const [reloadFailed, setReloadFailed] = useState(false);
+  const table = useTableList(list, {
+    searchText: (d) => [
+      d.device_name,
+      d.serial_number,
+      d.brand,
+      d.model,
+      d.device_type,
+      d.teamview_id,
+    ],
+    filter1: (d, type) => d.device_type === type,
+    filter2: (d, status) => d.status === status,
+  });
+
+  // ใช้ข้อมูลล่าสุดจาก DB เป็นแหล่งเดียว ไม่ประกอบแถวเองในหน้า
+  // ถ้าโหลดไม่ได้ ไม่ถือว่าการบันทึกล้มเหลว เพราะข้อมูลลง DB ไปแล้ว
+  const reloadDevices = async () => {
+    try {
+      setList(await getDevices());
+    } catch {
+      setReloadFailed(true);
+    }
+  };
+
+  // ดูรายละเอียด: รูป + ประวัติการจับคู่ โหลดพร้อมกัน
+  const [viewing, setViewing] = useState<Device | null>(null);
+  const [history, loadHistory] = useLoader<DeviceAssignmentRow[]>();
+  const [viewPictures, loadViewPictures] = useLoader<DevicePicture[]>();
+  const openView = (dev: Device) => {
+    setViewing(dev);
+    loadViewPictures(() => getDevicePictures(dev.id));
+    loadHistory(async () => historyOf(await getAssignments(), dev.id));
+  };
+
+  // ฟอร์มเพิ่ม/แก้ไข
   const [formMode, setFormMode] = useState<"list" | "add" | "edit">("list");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<DeviceForm>(DEVICE_EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [viewing, setViewing] = useState<Device | null>(null);
-  // ประวัติการจับคู่ของอุปกรณ์ที่กำลังดู (ใหม่ไปเก่า): null = กำลังโหลด
-  const [history, setHistory] = useState<DeviceAssignmentRow[] | "error" | null>(
-    null,
-  );
-  // กันผลของอุปกรณ์ก่อนหน้ามาทับ ถ้าผู้ใช้ปิดแล้วเปิดดูชิ้นอื่นเร็ว ๆ
-  const viewRequest = useRef(0);
-  // รูปของอุปกรณ์ที่กำลังดู: null = กำลังโหลด
-  const [viewPictures, setViewPictures] = useState<
-    DevicePicture[] | "error" | null
-  >(null);
-  const openView = async (dev: Device) => {
-    const req = ++viewRequest.current;
-    setViewing(dev);
-    setHistory(null);
-    setViewPictures(null);
-    // โหลดรูปพร้อมกับประวัติ ไม่ต้องรอกัน
-    getDevicePictures(dev.id)
-      .then((pics) => {
-        if (req === viewRequest.current) setViewPictures(pics);
-      })
-      .catch(() => {
-        if (req === viewRequest.current) setViewPictures("error");
-      });
-    try {
-      const all = await getAssignments();
-      const rows = all
-        .filter((a) => a.device_id === dev.id)
-        .sort(
-          (a, b) =>
-            b.assigned_at.localeCompare(a.assigned_at) || b.id - a.id,
-        );
-      if (req === viewRequest.current) setHistory(rows);
-    } catch {
-      if (req === viewRequest.current) setHistory("error");
-    }
-  };
-  const [deleting, setDeleting] = useState<Device | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const [reloadFailed, setReloadFailed] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   // รูปที่เลือกใหม่ในฟอร์ม (ยังไม่ได้อัปโหลด)
   const [newPictures, setNewPictures] = useState<
     Partial<Record<PictureSlot, File>>
   >({});
-  // รูปที่บันทึกไว้แล้วของอุปกรณ์ที่กำลังแก้ไข: null = กำลังโหลด
-  const [savedPictures, setSavedPictures] = useState<
-    DevicePicture[] | "error" | null
-  >([]);
-  const formRequest = useRef(0);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [toolbarQuery, setToolbarQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [applied, setApplied] = useState({
-    query: "",
-    type: "all",
-    status: "all",
-  });
-  const listDevices = fetchedDevices ?? devices ?? [];
-  const [quickSearch, setQuickSearch] = useState("");
+  // รูปที่บันทึกไว้แล้วของอุปกรณ์ที่กำลังแก้ไข
+  const [savedPictures, loadSavedPictures, setSavedPictures] =
+    useLoader<DevicePicture[]>([]);
 
   const field = (name: keyof DeviceForm) => ({
     value: form[name],
@@ -178,40 +180,7 @@ export function DevicesView({
   const options = (category: SettingCategory, current: string) =>
     withCurrent(optionValues(settings, category), current);
 
-  const filtered = useMemo(() => {
-    const qs = [applied.query, quickSearch]
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-
-    return listDevices.filter((d) => {
-      if (applied.type !== "all" && d.device_type !== applied.type)
-        return false;
-      if (applied.status !== "all" && d.status !== applied.status) return false;
-      const text = [
-        d.device_name,
-        d.serial_number,
-        d.brand,
-        d.model,
-        d.device_type,
-        d.teamview_id,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return qs.every((q) => text.includes(q));
-    });
-  }, [listDevices, applied, quickSearch]);
-
-  const [pageSize, setPageSize] = useState(10);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginated = useMemo(
-    () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
-    [filtered, safePage, pageSize],
-  );
-
   const openAddForm = () => {
-    ++formRequest.current;
     setEditingId(null);
     setForm(DEVICE_EMPTY_FORM);
     setNewPictures({});
@@ -220,20 +189,13 @@ export function DevicesView({
     setFormMode("add");
   };
 
-  const openEditForm = async (d: Device) => {
-    const req = ++formRequest.current;
+  const openEditForm = (d: Device) => {
     setEditingId(d.id);
     setForm(toForm(d));
     setNewPictures({});
-    setSavedPictures(null);
     setFormError(null);
     setFormMode("edit");
-    try {
-      const pics = await getDevicePictures(d.id);
-      if (req === formRequest.current) setSavedPictures(pics);
-    } catch {
-      if (req === formRequest.current) setSavedPictures("error");
-    }
+    loadSavedPictures(() => getDevicePictures(d.id));
   };
 
   // ชื่อไฟล์ที่แสดงในแต่ละช่อง: ไฟล์ที่เลือกใหม่ก่อน ถ้าไม่มีใช้ชื่อไฟล์เดิมที่บันทึกไว้
@@ -272,19 +234,11 @@ export function DevicesView({
         return;
       }
     }
-    const finalDeviceName =
-      form.device_name.trim() ||
-      getDeviceDisplayName({
-        device_type: form.device_type as Device['device_type'],
-        brand: nz(form.brand),
-        model: nz(form.model),
-        serial_number: nz(form.serial_number),
-        teamview_id: nz(form.teamview_id),
-      });
     setSaving(true);
     setFormError(null);
     const payload = {
-      device_name: finalDeviceName,
+      // ตั้งชื่อใหม่ทุกครั้งที่บันทึก ให้ตรงกับข้อมูลล่าสุดเสมอ
+      device_name: autoName(form),
       device_type: form.device_type,
       brand: nz(form.brand),
       model: nz(form.model),
@@ -311,9 +265,7 @@ export function DevicesView({
         deviceId = (await createDevice(payload)).id;
       }
     } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้",
-      );
+      setFormError(errorMessage(err, "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้"));
       setSaving(false);
       return;
     }
@@ -327,9 +279,10 @@ export function DevicesView({
         setEditingId(deviceId);
         setFormMode("edit");
         setFormError(
-          `บันทึกข้อมูลอุปกรณ์แล้ว แต่อัปโหลดรูปไม่สำเร็จ: ${
-            err instanceof Error ? err.message : "ไม่ทราบสาเหตุ"
-          } กรุณากดบันทึกอีกครั้ง`,
+          `บันทึกข้อมูลอุปกรณ์แล้ว แต่อัปโหลดรูปไม่สำเร็จ: ${errorMessage(
+            err,
+            "ไม่ทราบสาเหตุ",
+          )} กรุณากดบันทึกอีกครั้ง`,
         );
         setSaving(false);
         await reloadDevices();
@@ -339,22 +292,15 @@ export function DevicesView({
     // บันทึกสำเร็จแล้ว ออกจากฟอร์มทันที ป้องกันผู้ใช้กดบันทึกซ้ำจนได้อุปกรณ์ซ้ำ
     setSaving(false);
     setFormMode("list");
-    if (!editing) setCurrentPage(1);
+    if (!editing) table.resetPage();
     await reloadDevices();
-  };
-
-  // ใช้ข้อมูลล่าสุดจาก DB เป็นแหล่งเดียว ไม่ประกอบแถวเองในหน้า
-  // ถ้าโหลดไม่ได้ ไม่ถือว่าการบันทึกล้มเหลว เพราะข้อมูลลง DB ไปแล้ว
-  const reloadDevices = async () => {
-    try {
-      setFetchedDevices(await getDevices());
-    } catch {
-      setReloadFailed(true);
-    }
   };
 
   // อุปกรณ์ที่ยังไม่ปลดระวาง: กดลบ = ปลดระวาง
   // อุปกรณ์ที่ปลดระวางแล้ว: กดลบ = ลบออกจาก DB (API ไม่ให้ลบถ้ามีประวัติการเบิก)
+  const [deleting, setDeleting] = useState<Device | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const isHardDelete = deleting?.status === "RETIRED";
   const handleDelete = async () => {
     if (!deleting) return;
@@ -367,7 +313,7 @@ export function DevicesView({
         await updateDevice(deleting.id, { status: "RETIRED" });
       }
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : "ดำเนินการไม่สำเร็จ");
+      setDeleteError(errorMessage(err, "ดำเนินการไม่สำเร็จ"));
       setDeleteBusy(false);
       return;
     }
@@ -407,234 +353,82 @@ export function DevicesView({
               &gt; ข้อมูลอุปกรณ์
             </div>
             <div className="grid gap-4 md:grid-cols-2">
-              {/* ชื่ออุปกรณ์ */}
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  ชื่ออุปกรณ์
-                </label>
-                <input
+              {/* ชื่อตั้งอัตโนมัติจากข้อมูลในฟอร์ม เปลี่ยนตามทันทีที่แก้ยี่ห้อ/รุ่น/Serial/TeamViewer */}
+              <Field label="ชื่ออุปกรณ์ (ตั้งอัตโนมัติ)">
+                <TextInput
                   readOnly
-                  required
-                  type="text"
-                  {...field('device_name')}
-                  placeholder={
-                    form.device_type
-                      ? `อัตโนมัติ: ${getDeviceDisplayName({
-                          device_type: form.device_type as Device['device_type'],
-                          brand: nz(form.brand),
-                          model: nz(form.model),
-                          serial_number: nz(form.serial_number),
-                          teamview_id: nz(form.teamview_id),
-                        })}`
-                      : 'ex. หน้าจอคอม, เลข Serial หรือ TeamViewer ID'
-                  }
-                  className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                  value={form.device_type ? autoName(form) : ""}
+                  placeholder="เลือกประเภทแล้วกรอกยี่ห้อ+รุ่น หรือ Serial"
+                  className="bg-muted/40"
                 />
-              </div>
-              {/* ประเภท */}
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  ประเภท
-                </label>
-                <select
+              </Field>
+              <Field label="ประเภท" required>
+                <SelectInput
                   required
                   {...field("device_type")}
-                  className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                >
-                  <option value="">- ประเภท -</option>
-                  {options("DEVICE_TYPE", form.device_type).map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* ยี่ห้อ */}
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  ยี่ห้อ
-                </label>
-                <input
-                  type="text"
-                  {...field("brand")}
-                  placeholder="ex. ยี่ห้อ dell, ยี่ห้อ hp"
-                  className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                  placeholder="- ประเภท -"
+                  options={options("DEVICE_TYPE", form.device_type)}
                 />
-              </div>
-
-              {/* รุ่น */}
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  รุ่น
-                </label>
-                <input
-                  type="text"
-                  {...field("model")}
-                  placeholder="ex. รุ่น S2318H"
-                  className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                />
-              </div>
-
-              {/* Serial Number / Service Tag */}
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  Serial Number / Service Tag ของอุปกรณ์{" "}
-                </label>
-                <input
-                  type="text"
+              </Field>
+              <Field label="ยี่ห้อ">
+                <TextInput {...field("brand")} placeholder="ex. ยี่ห้อ dell, ยี่ห้อ hp" />
+              </Field>
+              <Field label="รุ่น">
+                <TextInput {...field("model")} placeholder="ex. รุ่น S2318H" />
+              </Field>
+              <Field
+                label="Serial Number / Service Tag ของอุปกรณ์"
+                hint="สามารถดูรหัสได้ที่ตัวอุปกรณ์ด้านบน หรือด้านข้างของอุปกรณ์"
+              >
+                <TextInput
                   {...field("serial_number")}
                   placeholder="ex. CN-0D5428-72201-467-6F9S"
-                  className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
                 />
-                <p className="mt-1 inline-block rounded bg-rose-50 px-2 py-0.5 text-[11px] text-rose-500 dark:bg-rose-500/10">
-                  สามารถดูรหัสได้ที่ตัวอุปกรณ์ด้านบน หรือด้านข้างของอุปกรณ์
-                </p>
-              </div>
-
-              {/* สี */}
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  สี
-                </label>
-                <input
-                  type="text"
-                  {...field("color")}
-                  placeholder="ex. ดำ แดง ขาว"
-                  className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                />
-              </div>
+              </Field>
+              <Field label="สี">
+                <TextInput {...field("color")} placeholder="ex. ดำ แดง ขาว" />
+              </Field>
               {isComputer && (
                 <>
-                  {/* CPU */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      CPU
-                    </label>
-                    <select
-                      {...field("cpu")}
-                      className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                    >
-                      <option value="">- CPU -</option>
-                      {options("CPU", form.cpu).map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* RAM */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      RAM
-                    </label>
-                    <select
-                      {...field("ram")}
-                      className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                    >
-                      <option value="">- RAM -</option>
-                      {options("RAM", form.ram).map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* VGA */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      VGA
-                    </label>
-                    <select
-                      {...field("vga")}
-                      className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                    >
-                      <option value="">- VGA -</option>
-                      {options("VGA", form.vga).map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* HARDDISK */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      HARDDISK
-                    </label>
-                    <select
-                      {...field("hdd")}
-                      className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                    >
-                      <option value="">- Harddisk -</option>
-                      {options("HDD", form.hdd).map((h) => (
-                        <option key={h} value={h}>
-                          {h}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* TEAM VIEWER */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                      TEAM VIEWER
-                    </label>
-                    <input
-                      type="text"
-                      {...field("teamview_id")}
-                      placeholder="ex. 1212221111"
-                      className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                    />
-                  </div>
+                  <Field label="CPU">
+                    <SelectInput {...field("cpu")} placeholder="- CPU -" options={options("CPU", form.cpu)} />
+                  </Field>
+                  <Field label="RAM">
+                    <SelectInput {...field("ram")} placeholder="- RAM -" options={options("RAM", form.ram)} />
+                  </Field>
+                  <Field label="VGA">
+                    <SelectInput {...field("vga")} placeholder="- VGA -" options={options("VGA", form.vga)} />
+                  </Field>
+                  <Field label="HARDDISK">
+                    <SelectInput {...field("hdd")} placeholder="- Harddisk -" options={options("HDD", form.hdd)} />
+                  </Field>
+                  <Field label="TEAM VIEWER">
+                    <TextInput {...field("teamview_id")} placeholder="ex. 1212221111" />
+                  </Field>
                 </>
               )}
             </div>
             {/* Monitor: เฉพาะ MONITOR, LAPTOP, DESKTOP SET */}
             {showMonitor && (
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  Monitor
-                </label>
-                <select
+              <Field label="Monitor">
+                <SelectInput
                   {...field("monitor")}
-                  className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-cyan-500"
-                >
-                  <option value="">- Monitor -</option>
-                  {options("MONITOR", form.monitor).map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            {/* วันที่ซื้อ / หมดประกัน */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  วันที่ซื้อ
-                </label>
-                <input
-                  type="date"
-                  {...field("purchase_date")}
-                  className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
+                  placeholder="- Monitor -"
+                  options={options("MONITOR", form.monitor)}
                 />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                  วันหมดประกัน
-                </label>
-                <input
+              </Field>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="วันที่ซื้อ">
+                <TextInput type="date" {...field("purchase_date")} />
+              </Field>
+              <Field label="วันหมดประกัน">
+                <TextInput
                   type="date"
                   {...field("warranty_expiry")}
                   min={form.purchase_date || undefined}
-                  className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none focus:border-cyan-500"
                 />
-              </div>
+              </Field>
             </div>
             {/* สถานะ */}
             <div className="flex flex-wrap items-center gap-6 pt-1">
@@ -703,11 +497,7 @@ export function DevicesView({
                 />
               ))}
             </div>
-            {formError && (
-              <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">
-                {formError}
-              </p>
-            )}
+            <FormError>{formError}</FormError>
 
             {/* Bottom Actions */}
             <div className="flex justify-end gap-2 border-t border-border pt-4">
@@ -735,18 +525,13 @@ export function DevicesView({
   return (
     <>
       <FilterToolbarCard
-        query={toolbarQuery}
-        onQueryChange={setToolbarQuery}
+        {...table.toolbar}
         queryPlaceholder="ค้นหา Serial, ชื่ออุปกรณ์ หรือ ยี่ห้อ"
-        filter1={typeFilter}
-        onFilter1Change={setTypeFilter}
         filter1DefaultLabel="- ประเภท -"
         filter1Options={optionValues(settings, "DEVICE_TYPE").map((t) => ({
           value: t,
           label: t,
         }))}
-        filter2={statusFilter}
-        onFilter2Change={setStatusFilter}
         filter2DefaultLabel="- สถานะอุปกรณ์ -"
         filter2Options={(
           Object.keys(DEVICE_STATUS_LABEL) as Device["status"][]
@@ -754,34 +539,10 @@ export function DevicesView({
           value: s,
           label: DEVICE_STATUS_LABEL[s],
         }))}
-        onSearchSubmit={(e) => {
-          e.preventDefault();
-          setApplied({
-            query: toolbarQuery,
-            type: typeFilter,
-            status: statusFilter,
-          });
-          setCurrentPage(1);
-        }}
         onOpenAdd={openAddForm}
       />
 
-      <TableCardShell
-        pageSize={pageSize}
-        onPageSizeChange={(s) => {
-          setPageSize(s);
-          setCurrentPage(1);
-        }}
-        quickSearch={quickSearch}
-        onQuickSearchChange={(v) => {
-          setQuickSearch(v);
-          setCurrentPage(1);
-        }}
-        currentPage={safePage}
-        totalPages={totalPages}
-        totalCount={filtered.length}
-        onPageChange={setCurrentPage}
-      >
+      <TableCardShell {...table.table}>
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-border bg-muted/40 text-xs font-semibold text-foreground">
@@ -794,7 +555,7 @@ export function DevicesView({
             </tr>
           </thead>
           <tbody className="divide-y divide-border/70 text-[13px]">
-            {paginated.length === 0 ? (
+            {table.rows.length === 0 ? (
               <tr>
                 <td
                   colSpan={6}
@@ -804,7 +565,7 @@ export function DevicesView({
                 </td>
               </tr>
             ) : (
-              paginated.map((item, idx) => {
+              table.rows.map((item, idx) => {
                 const displayName = item.device_name;
                 return (
                   <tr
@@ -812,7 +573,7 @@ export function DevicesView({
                     className="transition-colors hover:bg-muted/35"
                   >
                     <td className="px-4 py-3 text-center text-muted-foreground">
-                      {(safePage - 1) * pageSize + idx + 1}
+                      {table.rowNumber(idx)}
                     </td>
                     <td className="px-4 py-3 font-medium text-foreground">
                       {displayName}

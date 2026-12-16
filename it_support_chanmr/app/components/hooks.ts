@@ -1,0 +1,132 @@
+"use client";
+
+import { useMemo, useRef, useState, type FormEvent } from "react";
+
+/* ========================================================================== */
+/* useTableList: ค้นหา + กรอง 2 ตัว + แบ่งหน้า ของตารางในทุกหน้า                  */
+/* ========================================================================== */
+
+/** ค่า "all" ของ dropdown กรอง = ไม่กรอง */
+export const ALL = "all";
+
+type FilterFn<T> = (item: T, value: string) => boolean;
+
+/**
+ * state ทั้งหมดของ FilterToolbarCard + TableCardShell
+ * ใช้: <FilterToolbarCard {...list.toolbar} .../> และ <TableCardShell {...list.table}>
+ *
+ * - ช่องค้นหา/ตัวกรองด้านบน มีผลเมื่อกดปุ่มค้นหา
+ * - ช่อง "กรองในตาราง" มีผลทันทีที่พิมพ์
+ */
+export function useTableList<T>(
+  items: T[],
+  {
+    searchText,
+    filter1,
+    filter2,
+  }: {
+    /** ข้อความของแต่ละแถวที่ใช้ค้นหา */
+    searchText: (item: T) => (string | null | undefined)[];
+    filter1?: FilterFn<T>;
+    filter2?: FilterFn<T>;
+  },
+) {
+  // ค่าที่กำลังพิมพ์/เลือกในแถบค้นหา (ยังไม่มีผลจนกดค้นหา)
+  const [draft, setDraft] = useState({ query: "", f1: ALL, f2: ALL });
+  const [applied, setApplied] = useState(draft);
+  const [quickSearch, setQuickSearch] = useState("");
+  const [pageSize, setPageSize] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const filtered = useMemo(() => {
+    const qs = [applied.query, quickSearch]
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    return items.filter((item) => {
+      if (filter1 && applied.f1 !== ALL && !filter1(item, applied.f1)) return false;
+      if (filter2 && applied.f2 !== ALL && !filter2(item, applied.f2)) return false;
+      if (qs.length === 0) return true;
+      const text = searchText(item).filter(Boolean).join(" ").toLowerCase();
+      return qs.every((q) => text.includes(q));
+    });
+    // searchText/filter เป็นฟังก์ชันที่สร้างใหม่ทุก render แต่ logic ไม่เปลี่ยน
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, applied, quickSearch]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.min(currentPage, totalPages);
+  const offset = (page - 1) * pageSize;
+
+  return {
+    /** แถวของหน้าปัจจุบัน */
+    rows: filtered.slice(offset, offset + pageSize),
+    /** เลขลำดับของแถว (นับต่อจากหน้าก่อน) */
+    rowNumber: (index: number) => offset + index + 1,
+    /** กลับไปหน้าแรก เช่น หลังเพิ่มข้อมูลใหม่ */
+    resetPage: () => setCurrentPage(1),
+    toolbar: {
+      query: draft.query,
+      onQueryChange: (query: string) => setDraft((d) => ({ ...d, query })),
+      filter1: draft.f1,
+      onFilter1Change: (f1: string) => setDraft((d) => ({ ...d, f1 })),
+      filter2: draft.f2,
+      onFilter2Change: (f2: string) => setDraft((d) => ({ ...d, f2 })),
+      onSearchSubmit: (e: FormEvent) => {
+        e.preventDefault();
+        setApplied(draft);
+        setCurrentPage(1);
+      },
+    },
+    table: {
+      pageSize,
+      onPageSizeChange: (size: number) => {
+        setPageSize(size);
+        setCurrentPage(1);
+      },
+      quickSearch,
+      onQuickSearchChange: (v: string) => {
+        setQuickSearch(v);
+        setCurrentPage(1);
+      },
+      currentPage: page,
+      totalPages,
+      totalCount: filtered.length,
+      onPageChange: setCurrentPage,
+    },
+  };
+}
+
+/* ========================================================================== */
+/* useLoader: โหลดข้อมูลประกอบหน้าต่าง (เช่น รายละเอียด) แบบไม่ให้ผลเก่ามาทับ    */
+/* ========================================================================== */
+
+/** null = กำลังโหลด, "error" = โหลดไม่สำเร็จ */
+export type Loaded<T> = T | "error" | null;
+
+/**
+ * ถ้าผู้ใช้เปิดรายการหนึ่งแล้วรีบเปิดอีกรายการ ผลของรายการแรกที่ตอบกลับช้าจะถูกทิ้ง
+ * คืน [ข้อมูล, load(fn), set(ค่า)]
+ */
+export function useLoader<T>(initial: Loaded<T> = null) {
+  const [data, setData] = useState<Loaded<T>>(initial);
+  const request = useRef(0);
+
+  const load = async (fetcher: () => Promise<T>) => {
+    const id = ++request.current;
+    setData(null);
+    try {
+      const result = await fetcher();
+      if (id === request.current) setData(result);
+    } catch {
+      if (id === request.current) setData("error");
+    }
+  };
+
+  // ตั้งค่าตรง ๆ และยกเลิกการโหลดที่ค้างอยู่
+  const set = (value: Loaded<T>) => {
+    ++request.current;
+    setData(value);
+  };
+
+  return [data, load, set] as const;
+}

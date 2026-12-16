@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import {
   type Employee,
+  type EmployeeInput,
   type SettingOption,
   type HeldDevice,
   createEmployee,
   deleteEmployee,
   getEmployee,
-  getEmployees,
   updateEmployee,
 } from "@/lib/api";
 import {
@@ -34,177 +34,150 @@ import {
 } from "../components/icons";
 import { DetailDialog, DetailEmpty } from "../components/detail-dialog";
 import {
+  Field,
+  FormError,
+  SelectInput,
+  TextInput,
+} from "../components/form-fields";
+import { useLoader, useTableList } from "../components/hooks";
+import {
   EMPLOYEE_STATUS_DOT,
   EMPLOYEE_STATUS_LABEL,
   optionValues,
   withCurrent,
 } from "@/lib/constants";
+import { errorMessage, nullIfBlank } from "@/lib/utils";
 
-type SelectOption = { value: string; label: string };
+type EmployeeForm = {
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department: string;
+  location: string;
+  phone: string;
+  email: string;
+  status: Employee["status"];
+};
+
+const EMPTY_FORM: EmployeeForm = {
+  employee_code: "",
+  first_name: "",
+  last_name: "",
+  department: "",
+  location: "",
+  phone: "",
+  email: "",
+  status: "ACTIVE",
+};
+
+const toForm = (e: Employee): EmployeeForm => ({
+  employee_code: e.employee_code,
+  first_name: e.first_name,
+  last_name: e.last_name,
+  department: e.department ?? "",
+  location: e.location ?? "",
+  phone: e.phone ?? "",
+  email: e.email ?? "",
+  status: e.status,
+});
+
+const toPayload = (f: EmployeeForm): EmployeeInput => ({
+  employee_code: f.employee_code.trim(),
+  first_name: f.first_name.trim(),
+  last_name: f.last_name.trim(),
+  department: nullIfBlank(f.department),
+  location: nullIfBlank(f.location),
+  phone: nullIfBlank(f.phone),
+  email: nullIfBlank(f.email),
+  status: f.status,
+});
 
 export function EmployeesView({
   employees,
   settings,
 }: {
-  employees?: Employee[];
+  employees: Employee[];
   settings: SettingOption[];
 }) {
   const departments = optionValues(settings, "DEPARTMENT");
   const locations = optionValues(settings, "LOCATION");
-  const [fetchedEmployees, setFetchedEmployees] = useState<Employee[]>([]);
 
-  useEffect(() => {
-    if (employees && employees.length > 0) return;
-    getEmployees()
-      .then(setFetchedEmployees)
-      .catch((err) => console.error("Failed to fetch employees:", err));
-  }, [employees]);
-
-  // รวมข้อมูลระหว่าง prop ที่ส่งมากับข้อมูลที่ดึงเองโดยไม่ต้องใช้ setState
-  const listEmployees =
-    fetchedEmployees.length > 0 ? fetchedEmployees : (employees ?? []);
-  const [pageSize, setPageSize] = useState(10);
-  const [quickSearch, setQuickSearch] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
-  const [toolbarQuery, setToolbarQuery] = useState("");
-  const [deptFilter, setDeptFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [empCode, setEmpCode] = useState("");
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [department, setDepartment] = useState("");
-  const [location, setLocation] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [status, setStatus] = useState<Employee["status"]>("ACTIVE");
-  const [addOpen, setAddOpen] = useState(false);
-  const [viewing, setViewing] = useState<Employee | null>(null);
-  // อุปกรณ์ที่พนักงานที่กำลังดูถืออยู่: null = กำลังโหลด
-  const [heldDevices, setHeldDevices] = useState<HeldDevice[] | "error" | null>(
-    null,
-  );
-  // กันผลของคนก่อนหน้ามาทับ ถ้าผู้ใช้ปิดแล้วเปิดดูคนอื่นเร็ว ๆ
-  const viewRequest = useRef(0);
-  const openView = async (emp: Employee) => {
-    const req = ++viewRequest.current;
-    setViewing(emp);
-    setHeldDevices(null);
-    try {
-      const detail = await getEmployee(emp.id);
-      if (req === viewRequest.current) setHeldDevices(detail.devices);
-    } catch {
-      if (req === viewRequest.current) setHeldDevices("error");
-    }
-  };
-  const [editing, setEditing] = useState<Employee | null>(null);
-  const [applied, setApplied] = useState({
-    query: "",
-    dept: "all",
-    status: "all",
+  // เริ่มจากข้อมูลที่โหลดมาจาก server แล้วแก้ใน state นี้หลังบันทึกทุกครั้ง
+  const [list, setList] = useState(employees);
+  const table = useTableList(list, {
+    searchText: (e) => [
+      e.employee_code,
+      e.first_name,
+      e.last_name,
+      e.department,
+      e.location,
+      e.phone,
+      e.email,
+    ],
+    filter1: (e, dept) => (e.department ?? "").trim() === dept,
+    filter2: (e, status) => e.status === status,
   });
-  const openAdd = () => {
-    setEmpCode("");
-    setFirstName("");
-    setLastName("");
-    setDepartment("");
-    setLocation("");
-    setPhone("");
-    setEmail("");
-    setStatus("ACTIVE");
-    setFormError(null);
-    setAddOpen(true);
+
+  // ดูรายละเอียด + อุปกรณ์ที่ถืออยู่
+  const [viewing, setViewing] = useState<Employee | null>(null);
+  const [heldDevices, loadHeldDevices] = useLoader<HeldDevice[]>();
+  const openView = (emp: Employee) => {
+    setViewing(emp);
+    loadHeldDevices(async () => (await getEmployee(emp.id)).devices);
   };
 
-  const openEdit = (emp: Employee) => {
-    setFormError(null);
-    setAddOpen(false);
-    setEditing(emp);
-    setEmpCode(emp.employee_code);
-    setFirstName(emp.first_name);
-    setLastName(emp.last_name);
-    setDepartment(emp.department ?? "");
-    setLocation(emp.location ?? "");
-    setPhone(emp.phone ?? "");
-    setEmail(emp.email ?? "");
-    setStatus(emp.status);
-  };
-  const [deleting, setDeleting] = useState<Employee | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
+  // ฟอร์มเพิ่ม/แก้ไข (editing = null คือเพิ่มใหม่)
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Employee | null>(null);
+  const [form, setForm] = useState<EmployeeForm>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const field = (name: keyof EmployeeForm) => ({
+    value: form[name],
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      setForm((f) => ({ ...f, [name]: e.target.value })),
+  });
+
+  const openForm = (emp: Employee | null) => {
+    setEditing(emp);
+    setForm(emp ? toForm(emp) : EMPTY_FORM);
+    setFormError(null);
+    setFormOpen(true);
+  };
+  const closeForm = () => setFormOpen(false);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!empCode.trim() || !firstName.trim() || !lastName.trim()) return;
+    const payload = toPayload(form);
+    if (!payload.employee_code || !payload.first_name || !payload.last_name) return;
 
-    const payload = {
-      employee_code: empCode.trim(),
-      first_name: firstName.trim(),
-      last_name: lastName.trim(),
-      department: department || null,
-      location: location.trim() || null,
-      phone: phone.trim() || null,
-      email: email.trim() || null,
-      status,
-    };
-
-    let returned;
+    setSaving(true);
     try {
-      returned = editing
-        ? await updateEmployee(editing.id, payload)
-        : await createEmployee(payload);
+      if (editing) {
+        const saved = await updateEmployee(editing.id, payload);
+        // API ไม่ส่ง device_count กลับมา จึงคงค่าเดิมไว้
+        setList((prev) =>
+          prev.map((emp) => (emp.id === editing.id ? { ...emp, ...saved } : emp)),
+        );
+      } else {
+        const saved = await createEmployee(payload);
+        setList((prev) => [{ device_count: 0, ...saved }, ...prev]);
+        table.resetPage();
+      }
+      setFormOpen(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "บันทึกข้อมูลไม่สำเร็จ");
-      return;
-    }
-
-    if (editing) {
-      const updated: Employee = { ...editing, ...returned };
-      setFetchedEmployees((prev) =>
-        (prev.length > 0 ? prev : listEmployees).map((emp) =>
-          emp.id === editing.id ? updated : emp,
-        ),
-      );
-      setEditing(null);
-    } else {
-      const created: Employee = { device_count: 0, ...returned };
-      setFetchedEmployees((prev) => [
-        created,
-        ...(prev.length > 0 ? prev : listEmployees),
-      ]);
-      setAddOpen(false);
+      setFormError(errorMessage(err, "บันทึกข้อมูลไม่สำเร็จ"));
+    } finally {
+      setSaving(false);
     }
   };
 
   // พนักงานที่ทำงานอยู่: กดลบ = เปลี่ยนสถานะเป็นออกแล้ว (ไม่คืนอุปกรณ์อัตโนมัติ)
   // พนักงานที่ออกแล้ว: กดลบ = ลบออกจาก DB (API ไม่ให้ลบถ้ามีประวัติการเบิก)
+  const [deleting, setDeleting] = useState<Employee | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const isHardDelete = deleting?.status === "INACTIVE";
-  const handleDelete = async () => {
-    if (!deleting) return;
-    setDeleteBusy(true);
-    setDeleteError(null);
-    try {
-      if (isHardDelete) {
-        await deleteEmployee(deleting.id);
-      } else {
-        await updateEmployee(deleting.id, { status: "INACTIVE" });
-      }
-    } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : "ดำเนินการไม่สำเร็จ");
-      setDeleteBusy(false);
-      return;
-    }
-    const base = fetchedEmployees.length > 0 ? fetchedEmployees : listEmployees;
-    setFetchedEmployees(
-      isHardDelete
-        ? base.filter((ef) => ef.id !== deleting.id)
-        : base.map((ef) =>
-            ef.id === deleting.id ? { ...ef, status: "INACTIVE" } : ef,
-          ),
-    );
-    setDeleteBusy(false);
-    setDeleting(null);
-  };
 
   const openDelete = (emp: Employee) => {
     setDeleteError(null);
@@ -214,109 +187,46 @@ export function EmployeesView({
     if (!deleteBusy) setDeleting(null);
   };
 
-  const filtered = useMemo(() => {
-    const qQuick = quickSearch.trim().toLowerCase();
-    const qToolbar = applied.query.trim().toLowerCase();
-    const dept = applied.dept.trim();
-    const st = applied.status.trim().toUpperCase();
-
-    return listEmployees.filter((e) => {
-      // 1. กรองตามแผนกจาก Toolbar
-      if (dept && dept !== "all" && (e.department ?? "").trim() !== dept) {
-        return false;
+  const handleDelete = async () => {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      if (isHardDelete) {
+        await deleteEmployee(deleting.id);
+        setList((prev) => prev.filter((emp) => emp.id !== deleting.id));
+      } else {
+        await updateEmployee(deleting.id, { status: "INACTIVE" });
+        setList((prev) =>
+          prev.map((emp) =>
+            emp.id === deleting.id ? { ...emp, status: "INACTIVE" } : emp,
+          ),
+        );
       }
-
-      // 2. กรองตามสถานะจาก Toolbar (ตรงกับ ENUM ใน Database)
-      if (st && st !== "ALL" && e.status.toUpperCase() !== st) {
-        return false;
-      }
-
-      // 3. กรองคำค้นหาจาก Toolbar (กดปุ่มค้นหา)
-      if (qToolbar) {
-        const matchToolbar = [
-          e.employee_code,
-          e.first_name,
-          e.last_name,
-          e.department,
-          e.location,
-          e.phone,
-          e.email,
-        ].some((v) => v?.toLowerCase().includes(qToolbar));
-        if (!matchToolbar) return false;
-      }
-
-      // 4. กรองคำค้นหาด่วน (พิมพ์แล้วกรองทันที)
-      if (qQuick) {
-        const matchQuick = [
-          e.employee_code,
-          e.first_name,
-          e.last_name,
-          e.department,
-          e.location,
-          e.phone,
-          e.email,
-        ].some((v) => v?.toLowerCase().includes(qQuick));
-        if (!matchQuick) return false;
-      }
-      return true;
-    });
-  }, [listEmployees, quickSearch, applied]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginated = filtered.slice(
-    (safePage - 1) * pageSize,
-    safePage * pageSize,
-  );
+      setDeleting(null);
+    } catch (err) {
+      setDeleteError(errorMessage(err, "ดำเนินการไม่สำเร็จ"));
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   return (
     <>
       <FilterToolbarCard
-        query={toolbarQuery}
-        onQueryChange={setToolbarQuery}
+        {...table.toolbar}
         queryPlaceholder="ค้นหา รหัสพนักงาน, ชื่อ-นามสกุล หรือ ตำแหน่ง"
-        filter1={deptFilter}
-        onFilter1Change={setDeptFilter}
         filter1DefaultLabel="- แผนก -"
-        filter1Options={departments.map((d) => ({
-          value: d,
-          label: d,
-        }))}
-        filter2={statusFilter}
-        onFilter2Change={setStatusFilter}
+        filter1Options={departments.map((d) => ({ value: d, label: d }))}
         filter2DefaultLabel="- สถานะพนักงาน -"
         filter2Options={[
           { value: "ACTIVE", label: "ปฏิบัติงาน" },
           { value: "INACTIVE", label: "ลาออก" },
         ]}
-        onSearchSubmit={(e) => {
-          e.preventDefault();
-          setApplied({
-            query: toolbarQuery,
-            dept: deptFilter,
-            status: statusFilter,
-          });
-          setCurrentPage(1);
-        }}
-        onOpenAdd={openAdd}
+        onOpenAdd={() => openForm(null)}
       />
 
-      <TableCardShell
-        pageSize={pageSize}
-        onPageSizeChange={(s) => {
-          setPageSize(s);
-          setCurrentPage(1);
-        }}
-        quickSearch={quickSearch}
-        onQuickSearchChange={(v) => {
-          setQuickSearch(v);
-          setCurrentPage(1);
-        }}
-        currentPage={safePage}
-        totalPages={totalPages}
-        totalCount={filtered.length}
-        onPageChange={setCurrentPage}
-      >
+      <TableCardShell {...table.table}>
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-border bg-muted/40 text-xs font-semibold text-foreground">
@@ -330,20 +240,20 @@ export function EmployeesView({
             </tr>
           </thead>
           <tbody className="divide-y divide-border/70 text-[13px]">
-            {paginated.length === 0 ? (
+            {table.rows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="px-4 py-10 text-center text-xs text-muted-foreground"
                 >
                   ไม่พบข้อมูลพนักงานที่ตรงกับเงื่อนไขการค้นหา
                 </td>
               </tr>
             ) : (
-              paginated.map((e, idx) => (
+              table.rows.map((e, idx) => (
                 <tr key={e.id} className="transition-colors hover:bg-muted/35">
                   <td className="px-4 py-3 text-center text-muted-foreground">
-                    {(safePage - 1) * pageSize + idx + 1}
+                    {table.rowNumber(idx)}
                   </td>
                   <td className="px-4 py-3 font-medium text-foreground">
                     {e.employee_code} / {e.first_name} {e.last_name}
@@ -369,7 +279,7 @@ export function EmployeesView({
                     <RowActions
                       label={e.employee_code}
                       onView={() => openView(e)}
-                      onEdit={() => openEdit(e)}
+                      onEdit={() => openForm(e)}
                       onDelete={() => openDelete(e)}
                     />
                   </td>
@@ -421,7 +331,7 @@ export function EmployeesView({
               ],
             },
             {
-              title: `อุปกรณ์ที่ถืออยู่ (${heldDevices === "error" || heldDevices === null ? viewing.device_count : heldDevices.length})`,
+              title: `อุปกรณ์ที่ถืออยู่ (${Array.isArray(heldDevices) ? heldDevices.length : viewing.device_count})`,
               content:
                 heldDevices === null ? (
                   <DetailEmpty>กำลังโหลด...</DetailEmpty>
@@ -464,7 +374,7 @@ export function EmployeesView({
               onClick={() => {
                 const emp = viewing;
                 setViewing(null);
-                openEdit(emp);
+                openForm(emp);
               }}
               className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-amber-500 px-5 text-[13px] font-medium text-white transition-colors hover:bg-amber-600"
             >
@@ -476,164 +386,77 @@ export function EmployeesView({
         />
       )}
 
-      {(addOpen || editing) && (
+      {formOpen && (
         <ModalShell
           title={editing ? "แก้ไขข้อมูลพนักงาน" : "เพิ่มรายชื่อพนักงาน"}
-          onClose={() => {
-            setAddOpen(false);
-            setEditing(null);
-          }}
+          onClose={closeForm}
         >
           <form onSubmit={handleSave} className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  รหัสพนักงาน
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={empCode}
-                  onChange={(e) => setEmpCode(e.target.value)}
-                  placeholder="เช่น E012"
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
+              <Field label="รหัสพนักงาน" required>
+                <TextInput size="sm" required placeholder="เช่น E012" {...field("employee_code")} />
+              </Field>
+              <Field label="สถานะ">
+                <SelectInput
+                  size="sm"
+                  {...field("status")}
+                  options={[
+                    { value: "ACTIVE", label: EMPLOYEE_STATUS_LABEL.ACTIVE },
+                    { value: "INACTIVE", label: EMPLOYEE_STATUS_LABEL.INACTIVE },
+                  ]}
                 />
-              </div>
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  สถานะ
-                </label>
-                <select
-                  value={status}
-                  onChange={(e) =>
-                    setStatus(e.target.value as Employee["status"])
-                  }
-                  className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-foreground outline-none focus:border-primary"
-                >
-                  <option value="ACTIVE">ทำงานอยู่</option>
-                  <option value="INACTIVE">ออกแล้ว</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  ชื่อจริง
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  placeholder="เช่น กานต์สินี"
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
+              </Field>
+              <Field label="ชื่อจริง" required>
+                <TextInput size="sm" required placeholder="เช่น กานต์สินี" {...field("first_name")} />
+              </Field>
+              <Field label="นามสกุล" required>
+                <TextInput size="sm" required placeholder="เช่น ใจงาม" {...field("last_name")} />
+              </Field>
+              <Field label="แผนก">
+                <SelectInput
+                  size="sm"
+                  {...field("department")}
+                  placeholder="- เลือกแผนก -"
+                  options={withCurrent(departments, form.department)}
                 />
-              </div>
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  นามสกุล
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  placeholder="เช่น ใจงาม"
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
+              </Field>
+              <Field label="สถานที่ทำงาน">
+                <SelectInput
+                  size="sm"
+                  {...field("location")}
+                  placeholder="- เลือกสถานที่ -"
+                  options={withCurrent(locations, form.location)}
                 />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  แผนก
-                </label>
-                <select
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-foreground outline-none focus:border-primary"
-                >
-                  <option value="">- เลือกแผนก -</option>
-                  {withCurrent(departments, department).map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  สถานที่ทำงาน
-                </label>
-                <select
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-foreground outline-none focus:border-primary"
-                >
-                  <option value="">- เลือกสถานที่ -</option>
-                  {withCurrent(locations, location).map((l) => (
-                    <option key={l} value={l}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  เบอร์โทร
-                </label>
-                <input
-                  type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="081-234-5678"
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block font-medium text-foreground">
-                  อีเมล
-                </label>
-                <input
+              </Field>
+              <Field label="เบอร์โทร">
+                <TextInput size="sm" placeholder="081-234-5678" {...field("phone")} />
+              </Field>
+              <Field label="อีเมล">
+                <TextInput
+                  size="sm"
                   type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@company.co.th"
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-foreground outline-none focus:border-primary"
+                  {...field("email")}
                 />
-              </div>
+              </Field>
             </div>
 
-            {formError && (
-              <p
-                role="alert"
-                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"
-              >
-                {formError}
-              </p>
-            )}
+            <FormError>{formError}</FormError>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => {
-                  setAddOpen(false);
-                  setEditing(null);
-                }}
+                onClick={closeForm}
                 className="h-9 rounded-lg border border-border px-3.5 font-medium text-foreground hover:bg-muted"
               >
                 ยกเลิก
               </button>
               <button
                 type="submit"
-                className="h-9 rounded-lg bg-primary px-4 font-medium text-primary-foreground hover:opacity-90"
+                disabled={saving}
+                className="h-9 rounded-lg bg-primary px-4 font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
               >
-                บันทึกข้อมูล
+                {saving ? "กำลังบันทึก..." : "บันทึกข้อมูล"}
               </button>
             </div>
           </form>

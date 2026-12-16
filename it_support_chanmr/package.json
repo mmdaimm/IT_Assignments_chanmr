@@ -9,8 +9,6 @@
     "lint": "eslint"
   },
   "dependencies": {
-    "@fastify/multipart": "^10.1.10",
-    "@fastify/static": "^11.0.0",
     "@tinymce/tinymce-react": "^6.3.1",
     "dompurify": "^3.5.1",
     "next": "16.5.1",

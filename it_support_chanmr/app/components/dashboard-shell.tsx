@@ -4,7 +4,6 @@ import { usePathname, useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import {
   ChevronDownIcon,
-  ChevronRightIcon,
   DropXLogo,
   HomeIcon,
   IconProps,
@@ -18,7 +17,7 @@ import {
   UsersIcon,
   XIcon,
 } from "./icons";
-import { SIDEBAR_SECTIONS } from "./dashboard-data";
+import { SIDEBAR_SECTIONS } from "./navigation";
 
 const ICON_MAP: Record<string, React.FC<IconProps>> = {
   home: HomeIcon,
