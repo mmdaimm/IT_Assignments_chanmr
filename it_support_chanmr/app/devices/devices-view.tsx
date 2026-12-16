@@ -32,7 +32,6 @@ import {
   Link2Icon,
   MonitorIcon,
   PackageIcon,
-  PencilIcon,
   ShapesIcon,
   ShieldCheckIcon,
   UserIcon,
@@ -816,20 +815,6 @@ export function DevicesView({
                 ),
             },
           ]}
-          footer={
-            <button
-              type="button"
-              onClick={() => {
-                const d = viewing;
-                setViewing(null);
-                openEditForm(d);
-              }}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-amber-500 px-5 text-[13px] font-medium text-white transition-colors hover:bg-amber-600"
-            >
-              <PencilIcon size={14} />
-              แก้ไขข้อมูล
-            </button>
-          }
           onClose={() => setViewing(null)}
         />
       )}

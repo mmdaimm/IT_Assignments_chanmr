@@ -28,7 +28,6 @@ import {
   LaptopIcon,
   MailIcon,
   MapPinIcon,
-  PencilIcon,
   PhoneIcon,
   UserMinusIcon,
 } from "../components/icons";
@@ -368,20 +367,6 @@ export function EmployeesView({
                 ),
             },
           ]}
-          footer={
-            <button
-              type="button"
-              onClick={() => {
-                const emp = viewing;
-                setViewing(null);
-                openForm(emp);
-              }}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-amber-500 px-5 text-[13px] font-medium text-white transition-colors hover:bg-amber-600"
-            >
-              <PencilIcon size={14} />
-              แก้ไขข้อมูล
-            </button>
-          }
           onClose={() => setViewing(null)}
         />
       )}
