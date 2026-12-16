@@ -59,7 +59,7 @@ import {
   SelectInput,
   TextInput,
 } from "../components/form-fields";
-import { useLoader, useTableList } from "../components/hooks";
+import { useLoader, useServerState, useTableList } from "../components/hooks";
 import {
   DEVICE_STATUS_DOT,
   DEVICE_STATUS_LABEL,
@@ -118,7 +118,7 @@ export function DevicesView({
   canManage: boolean;
 }) {
   // เริ่มจากข้อมูลที่โหลดมาจาก server แล้วโหลดใหม่จาก API หลังบันทึกทุกครั้ง
-  const [list, setList] = useState(devices);
+  const [list, setList] = useServerState(devices);
   const [reloadFailed, setReloadFailed] = useState(false);
   const table = useTableList(list, {
     searchText: (d) => [

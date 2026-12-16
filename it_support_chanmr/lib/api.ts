@@ -396,10 +396,13 @@ export const CURRENT_USER_CHANGED = "current-user-changed";
 
 /* ------------------------------ ใบขอเบิก ------------------------------ */
 
-export type RequestType = "WITHDRAW" | "BORROW" | "RETURN" | "TRANSFER";
+/** ขอเบิก / ขออัพเกรด (BORROW/RETURN/TRANSFER เป็นของใบรุ่นเก่า แสดงผลอย่างเดียว) */
+export type RequestType = "WITHDRAW" | "UPGRADE" | "BORROW" | "RETURN" | "TRANSFER";
+/** ประเภทที่เลือกได้ในฟอร์มปัจจุบัน */
+export type NewRequestType = "WITHDRAW" | "UPGRADE";
 export type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
 
-/** ใบขอเบิก/ยืม/คืน/โอนย้ายอุปกรณ์ ข้อมูลผู้ขอเป็นค่า ณ วันที่ขอ */
+/** ใบเบิก/อัพเกรดคอมพิวเตอร์และอุปกรณ์ ข้อมูลผู้ขอเป็นค่า ณ วันที่ขอ */
 export type DeviceRequest = {
   id: number;
   request_no: string;
@@ -407,20 +410,23 @@ export type DeviceRequest = {
   requester_name: string;
   employee_code: string;
   department: string | null;
+  /** ตำแหน่ง (ผู้ขอกรอกเองในใบ ใบเก่าก่อนมีช่องนี้เป็น null) */
+  position: string | null;
   location: string | null;
   phone: string | null;
+  email: string | null;
   request_type: RequestType;
   device_type: string;
-  quantity: number;
-  needed_date: string;
-  /** กำหนดคืน (เฉพาะคำขอยืม) */
+  /** จำนวน/วันที่ต้องการใช้/กำหนดคืน: ใบรุ่นเก่าเท่านั้น ใบใหม่เป็น null */
+  quantity: number | null;
+  needed_date: string | null;
   return_due: string | null;
   details: string | null;
   programs: string | null;
   status: RequestStatus;
   /** ผู้ขอยกเลิกเมื่อ YYYY-MM-DD HH:mm (null = ไม่ได้ยกเลิก) */
   cancelled_at: string | null;
-  /** อัปโหลดใบที่เซ็นแล้วหรือยัง (เปิดไฟล์ด้วย signedDocumentUrl) */
+  /** อัปโหลดใบเบิกที่เซ็นแล้วหรือยัง (เปิดไฟล์ด้วย signedDocumentUrl(id, "signed")) */
   has_signed: boolean;
   /** อัปโหลดใบที่เซ็นแล้วเมื่อ YYYY-MM-DD HH:mm */
   signed_uploaded_at: string | null;
@@ -429,14 +435,25 @@ export type DeviceRequest = {
   reviewed_at: string | null;
   /** เหตุผล/หมายเหตุจาก IT */
   review_note: string | null;
+  /** รายละเอียดใบรับที่ IT กรอกตอนอนุมัติ (เบิก = อุปกรณ์, อัพเกรด = รายการอัพเกรด) */
+  receipt_device_name: string | null;
+  receipt_brand: string | null;
+  receipt_model: string | null;
+  receipt_serial: string | null;
+  receipt_code: string | null;
+  receipt_spec: string | null;
+  receipt_upgrade_items: string | null;
+  /** อัปโหลดใบรับที่เซ็นแล้วหรือยัง (เปิดไฟล์ด้วย signedDocumentUrl(id, "receipt")) */
+  has_receipt: boolean;
+  receipt_uploaded_at: string | null;
   /** YYYY-MM-DD HH:mm */
   created_at: string;
 };
 
-export type DeviceRequestInput = Pick<
-  DeviceRequest,
-  "request_type" | "device_type" | "quantity" | "needed_date" | "return_due" | "details" | "programs"
->;
+export type DeviceRequestInput = Pick<DeviceRequest, "device_type" | "details" | "programs"> & {
+  position: string;
+  request_type: NewRequestType;
+};
 
 /** ส่งใบขอเบิกของผู้ใช้ที่ log in อยู่ */
 export const createDeviceRequest = (input: DeviceRequestInput) =>
@@ -450,17 +467,25 @@ export const cancelDeviceRequest = (id: number) =>
 export const SIGNED_DOC_ACCEPT = "application/pdf,image/jpeg,image/png";
 export const SIGNED_DOC_MAX_MB = 8;
 
-/** URL เปิดใบที่เซ็นแล้ว (API ตรวจว่าเป็นผู้ขอหรือแผนก IT) */
-export const signedDocumentUrl = (id: number) => `${API_BASE}/requests/${id}/signed`;
+/** ไฟล์ที่เซ็นแล้ว: signed = ใบเบิก, receipt = ใบรับ (อัปโหลดได้หลังอนุมัติ) */
+export type SignedKind = "signed" | "receipt";
 
-/** ผู้ขออัปโหลดใบที่เซ็นแล้ว ส่งให้ IT ตรวจ (อัปโหลดใหม่ = แทนไฟล์เดิม) */
-export async function uploadSignedDocument(id: number, file: File): Promise<DeviceRequest> {
+/** URL เปิดไฟล์ที่เซ็นแล้ว (API ตรวจว่าเป็นผู้ขอหรือแผนก IT) */
+export const signedDocumentUrl = (id: number, kind: SignedKind = "signed") =>
+  `${API_BASE}/requests/${id}/${kind}`;
+
+/** ผู้ขออัปโหลดใบเบิก/ใบรับที่เซ็นแล้ว ส่งให้ IT (อัปโหลดใหม่ = แทนไฟล์เดิม) */
+export async function uploadSignedDocument(
+  id: number,
+  file: File,
+  kind: SignedKind = "signed",
+): Promise<DeviceRequest> {
   const body = new FormData();
   body.append("file", file);
   let res: Response;
   try {
     // ไม่ต้องตั้ง Content-Type เอง browser จะใส่ boundary ของ multipart ให้
-    res = await fetch(`${API_BASE}/requests/${id}/signed`, { method: "POST", body });
+    res = await fetch(signedDocumentUrl(id, kind), { method: "POST", body });
   } catch {
     throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
   }
@@ -474,6 +499,25 @@ export async function uploadSignedDocument(id: number, file: File): Promise<Devi
 
 export type ReviewStatus = "APPROVED" | "REJECTED";
 
-/** แผนก IT: อนุมัติ (ไม่ต้องรอเอกสารครบ) / ไม่อนุมัติ (ต้องมีเหตุผล) ยกเลิกได้เฉพาะผู้ขอ */
-export const reviewDeviceRequest = (id: number, status: ReviewStatus, note: string | null) =>
-  send<DeviceRequest>("PATCH", `/requests/${id}/review`, { status, note });
+/** รายละเอียดใบรับที่ IT กรอกตอนอนุมัติ */
+export type ReceiptInput = Pick<
+  DeviceRequest,
+  | "receipt_device_name"
+  | "receipt_brand"
+  | "receipt_model"
+  | "receipt_serial"
+  | "receipt_code"
+  | "receipt_spec"
+  | "receipt_upgrade_items"
+>;
+
+/**
+ * แผนก IT: อนุมัติ (ไม่ต้องรอเอกสารครบ ต้องกรอกรายละเอียดใบรับ) / ไม่อนุมัติ (ต้องมีเหตุผล)
+ * ยกเลิกได้เฉพาะผู้ขอ
+ */
+export const reviewDeviceRequest = (
+  id: number,
+  status: ReviewStatus,
+  note: string | null,
+  receipt?: ReceiptInput,
+) => send<DeviceRequest>("PATCH", `/requests/${id}/review`, { status, note, ...receipt });

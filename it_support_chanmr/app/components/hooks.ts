@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 
 /* ========================================================================== */
 /* useTableList: ค้นหา + กรอง 2 ตัว + แบ่งหน้า ของตารางในทุกหน้า                  */
@@ -175,4 +176,33 @@ export function useLoader<T>(initial: Loaded<T> = null) {
   };
 
   return [data, load, set] as const;
+}
+
+/**
+ * state ที่ตั้งต้นจาก props ของ server และตามค่าใหม่เมื่อ server ส่งข้อมูลใหม่มา
+ * cacheComponents ใช้ <Activity> เก็บ state ของหน้าไว้ตอนเปลี่ยนหน้า กลับมาหน้าเดิม
+ * server ส่งข้อมูลใหม่มา แต่ useState(props) ธรรมดาจะยังถือข้อมูลเก่าอยู่
+ */
+export function useServerState<T>(value: T) {
+  const [state, setState] = useState(value);
+  const [prev, setPrev] = useState(value);
+  if (value !== prev) {
+    setPrev(value);
+    setState(value);
+  }
+  return [state, setState] as const;
+}
+
+/**
+ * โหลดข้อมูลจาก server ใหม่ทุกครั้งที่กลับมาหน้านี้ (ไม่รวมครั้งแรกที่เปิด)
+ * Activity ซ่อนหน้าไว้แทนการ unmount effect จะถูกสร้างใหม่ตอนหน้ากลับมาแสดง
+ * ใช้คู่กับ useServerState ให้ตารางเห็นข้อมูลที่เพิ่งเปลี่ยนจากหน้าอื่น
+ */
+export function useRefreshOnReturn() {
+  const router = useRouter();
+  const shown = useRef(false);
+  useEffect(() => {
+    if (shown.current) router.refresh();
+    shown.current = true;
+  }, [router]);
 }

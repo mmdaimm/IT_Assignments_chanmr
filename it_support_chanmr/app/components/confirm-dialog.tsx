@@ -78,6 +78,7 @@ export function ConfirmDialog({
   busyLabel = "กำลังดำเนินการ...",
   cancelLabel = "ยกเลิก",
   busy = false,
+  wide = false,
   onConfirm,
   onClose,
 }: {
@@ -98,6 +99,8 @@ export function ConfirmDialog({
   /** null = ไม่มีปุ่มยกเลิก (ใช้เป็นหน้าต่างแจ้งเตือน) */
   cancelLabel?: string | null;
   busy?: boolean;
+  /** หน้าต่างกว้างขึ้น (มีช่องกรอกหลายช่อง) เลื่อนดูได้ถ้าสูงเกินจอ */
+  wide?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -126,7 +129,9 @@ export function ConfirmDialog({
           e.preventDefault();
           if (!busy) onConfirm();
         }}
-        className="animate-modal-in relative w-full max-w-md overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
+        className={`animate-modal-in relative w-full rounded-2xl border border-border bg-card shadow-2xl ${
+          wide ? "max-h-[calc(100vh-2rem)] max-w-2xl overflow-y-auto" : "max-w-md overflow-hidden"
+        }`}
       >
         <div className={`h-1.5 bg-gradient-to-r ${t.bar}`} />
 

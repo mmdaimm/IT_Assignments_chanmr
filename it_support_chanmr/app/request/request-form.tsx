@@ -7,56 +7,59 @@ import {
   type DeviceRequest,
   type DeviceRequestInput,
   type Profile,
-  type RequestType,
+  type NewRequestType,
   type SettingOption,
 } from "@/lib/api";
-import { REQUEST_TEXT_MAX, REQUEST_TYPE_LABEL, optionValues } from "@/lib/constants";
-import { errorMessage, nullIfBlank, today } from "@/lib/utils";
+import { REQUEST_TEXT_MAX, optionValues } from "@/lib/constants";
+import { errorMessage, nullIfBlank } from "@/lib/utils";
 import { Field, FormError, SelectInput, TextInput, inputClass } from "../components/form-fields";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { RequestDocument } from "./[id]/request-document";
 
 type Form = {
-  request_type: RequestType;
+  position: string;
+  request_type: NewRequestType;
   device_type: string;
-  quantity: string;
-  needed_date: string;
-  return_due: string;
   details: string;
   programs: string;
 };
 
 const EMPTY: Form = {
+  position: "",
   request_type: "WITHDRAW",
   device_type: "",
-  quantity: "1",
-  needed_date: "",
-  return_due: "",
   details: "",
   programs: "",
 };
+
+/** ช่อง "มีความประสงค์ที่จะดำเนินการ" ในแบบฟอร์ม */
+const REQUEST_TYPES: { value: NewRequestType; label: string }[] = [
+  { value: "WITHDRAW", label: "ขอเบิก" },
+  { value: "UPGRADE", label: "ขออัพเกรด" },
+];
 
 const textareaClass = `${inputClass()} h-auto min-h-24 py-2.5 leading-relaxed`;
 
 export function RequestForm({
   profile,
   settings,
+  defaultPosition,
 }: {
   profile: Profile;
   settings: SettingOption[];
+  /** ตำแหน่งจากใบขอเบิกล่าสุดของผู้ใช้ (ไม่ต้องพิมพ์ซ้ำทุกครั้ง) */
+  defaultPosition?: string | null;
 }) {
+  const initialForm: Form = { ...EMPTY, position: defaultPosition ?? "" };
   const router = useRouter();
   const deviceTypes = optionValues(settings, "DEVICE_TYPE");
-  const [form, setForm] = useState<Form>(EMPTY);
+  const [form, setForm] = useState<Form>(initialForm);
   const [saving, setSaving] = useState(false);
   // true = แสดงตัวอย่างเอกสาร (ยังไม่บันทึก) กดยืนยันแล้วจึงบันทึกและออกเลขที่เอกสาร
   const [previewing, setPreviewing] = useState(false);
   // แจ้งเตือนข้อความยาวเกิน (ออกเอกสารไม่ได้จนกว่าจะแก้)
   const [tooLong, setTooLong] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const isBorrow = form.request_type === "BORROW";
-  const minDate = today();
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -67,11 +70,9 @@ export function RequestForm({
   });
 
   const toInput = (): DeviceRequestInput => ({
+    position: form.position.trim(),
     request_type: form.request_type,
     device_type: form.device_type,
-    quantity: Number(form.quantity),
-    needed_date: form.needed_date,
-    return_due: isBorrow ? form.return_due || null : null,
     details: nullIfBlank(form.details),
     programs: nullIfBlank(form.programs),
   });
@@ -79,8 +80,8 @@ export function RequestForm({
   // ช่องที่ยาวเกิน REQUEST_TEXT_MAX (ช่องในเอกสาร A4 มีขนาดตายตัว)
   const overLimit = (
     [
-      ["รายละเอียด / เหตุผล", form.details],
-      ["โปรแกรมที่ต้องใช้งาน / หมายเหตุเพิ่มเติม", form.programs],
+      ["รายละเอียด", form.details],
+      ["โปรแกรมที่ต้องใช้งาน", form.programs],
     ] as const
   )
     .filter(([, v]) => v.trim().length > REQUEST_TEXT_MAX)
@@ -92,10 +93,6 @@ export function RequestForm({
     setError(null);
     if (overLimit.length > 0) {
       setTooLong(overLimit);
-      return;
-    }
-    if (isBorrow && form.return_due && form.return_due < form.needed_date) {
-      setError("กำหนดคืนต้องไม่ก่อนวันที่ต้องการใช้งาน");
       return;
     }
     setPreviewing(true);
@@ -119,6 +116,11 @@ export function RequestForm({
     setSaving(true);
     try {
       const created = await createDeviceRequest(toInput());
+      // ล้างฟอร์มก่อนออกจากหน้า: Next เก็บ state ของหน้านี้ไว้ (Activity)
+      // ไม่ล้าง = กลับมาแล้วค้างที่หน้าตัวอย่าง "กำลังบันทึก..."
+      setForm(initialForm);
+      setPreviewing(false);
+      setSaving(false);
       // ไปหน้าเอกสาร พิมพ์หรือบันทึกเป็น PDF ได้จากหน้านั้น
       router.push(`/request/${created.id}`);
     } catch (err) {
@@ -148,6 +150,10 @@ export function RequestForm({
       department: profile.department,
       location: profile.location,
       phone: profile.phone,
+      email: profile.email,
+      quantity: null,
+      needed_date: null,
+      return_due: null,
       status: "PENDING",
       cancelled_at: null,
       has_signed: false,
@@ -155,6 +161,15 @@ export function RequestForm({
       reviewed_by_name: null,
       reviewed_at: null,
       review_note: null,
+      receipt_device_name: null,
+      receipt_brand: null,
+      receipt_model: null,
+      receipt_serial: null,
+      receipt_code: null,
+      receipt_spec: null,
+      receipt_upgrade_items: null,
+      has_receipt: false,
+      receipt_uploaded_at: null,
       created_at: `${now.toLocaleDateString("en-CA")} ${now.toTimeString().slice(0, 5)}`,
     };
     return (
@@ -197,8 +212,18 @@ export function RequestForm({
         <div className="border-b border-border px-6 py-4">
           <h2 className="text-sm font-semibold text-foreground">ข้อมูลผู้ขอ</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            ดึงจากโปรไฟล์ของคุณ ถ้าไม่ถูกต้องแก้ไขได้ที่หน้าโปรไฟล์
+            ดึงจากโปรไฟล์ของคุณ ถ้าไม่ถูกต้องแก้ไขได้ที่หน้าโปรไฟล์ (ยกเว้นตำแหน่งที่กรอกในใบนี้)
           </p>
+        </div>
+        <div className="border-b border-border px-6 pt-5 pb-4">
+          <Field label="ตำแหน่ง" required className="max-w-md">
+            <TextInput
+              required
+              maxLength={100}
+              placeholder="เช่น เจ้าหน้าที่บัญชี"
+              {...field("position")}
+            />
+          </Field>
         </div>
         <dl className="grid gap-x-6 gap-y-3 px-6 py-5 sm:grid-cols-2 lg:grid-cols-3">
           {requester.map(([label, value]) => (
@@ -218,10 +243,10 @@ export function RequestForm({
         <div className="space-y-5 px-6 py-5">
           <fieldset>
             <legend className="mb-2 text-xs font-semibold text-foreground">
-              ประเภทคำขอ<span className="ml-0.5 text-rose-500">*</span>
+              มีความประสงค์ที่จะดำเนินการ<span className="ml-0.5 text-rose-500">*</span>
             </legend>
             <div className="flex flex-wrap gap-2">
-              {(Object.keys(REQUEST_TYPE_LABEL) as RequestType[]).map((t) => {
+              {REQUEST_TYPES.map(({ value: t, label }) => {
                 const checked = form.request_type === t;
                 return (
                   <label
@@ -240,60 +265,34 @@ export function RequestForm({
                       onChange={() => set("request_type", t)}
                       className="accent-primary"
                     />
-                    {REQUEST_TYPE_LABEL[t]}
+                    {label}
                   </label>
                 );
               })}
             </div>
           </fieldset>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Field label="ประเภทอุปกรณ์" required className="lg:col-span-2">
-              <SelectInput
-                required
-                {...field("device_type")}
-                placeholder="- เลือกประเภทอุปกรณ์ -"
-                options={deviceTypes}
-              />
-            </Field>
-            <Field label="จำนวน" required>
-              <TextInput
-                type="number"
-                required
-                min={1}
-                max={999}
-                step={1}
-                inputMode="numeric"
-                {...field("quantity")}
-              />
-            </Field>
-            <Field label="วันที่ต้องการใช้งาน" required>
-              <TextInput type="date" required min={minDate} {...field("needed_date")} />
-            </Field>
-            {isBorrow && (
-              <Field label="กำหนดคืน" required>
-                <TextInput
-                  type="date"
-                  required
-                  min={form.needed_date || minDate}
-                  {...field("return_due")}
-                />
-              </Field>
-            )}
-          </div>
+          <Field label="ประเภทการเบิก/อัพเกรด" required className="max-w-md">
+            <SelectInput
+              required
+              {...field("device_type")}
+              placeholder="- เลือกประเภทอุปกรณ์ -"
+              options={deviceTypes}
+            />
+          </Field>
 
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label={<>รายละเอียด / เหตุผล <Counter value={form.details} /></>}>
+            <Field label={<>รายละเอียด <Counter value={form.details} /></>}>
               <textarea
                 rows={4}
                 maxLength={REQUEST_TEXT_MAX}
                 aria-invalid={form.details.trim().length > REQUEST_TEXT_MAX}
-                placeholder="เช่น สเปคที่ต้องการ เหตุผลที่ขอ"
+                placeholder="เช่น สเปคที่ต้องการ เหตุผลที่ขอ (เบิกหมึกเครื่องปริ้นเตอร์ต้องระบุ S/N ทุกครั้ง)"
                 className={`${textareaClass} aria-invalid:border-rose-500 aria-invalid:focus:border-rose-500`}
                 {...field("details")}
               />
             </Field>
-            <Field label={<>โปรแกรมที่ต้องใช้งาน / หมายเหตุเพิ่มเติม <Counter value={form.programs} /></>}>
+            <Field label={<>โปรแกรมที่ต้องใช้งาน <Counter value={form.programs} /></>}>
               <textarea
                 rows={4}
                 maxLength={REQUEST_TEXT_MAX}
@@ -311,7 +310,7 @@ export function RequestForm({
             <button
               type="button"
               onClick={() => {
-                setForm(EMPTY);
+                setForm(initialForm);
                 setError(null);
               }}
               disabled={saving}
@@ -353,7 +352,7 @@ export function RequestForm({
   );
 }
 
-/** ตัวนับตัวอักษร ช่องในเอกสารมีขนาดตายตัว (สูงสุด 4 บรรทัด) */
+/** ตัวนับตัวอักษร ช่องในเอกสารมีขนาดตายตัว (สูงสุด 3 บรรทัด) */
 function Counter({ value }: { value: string }) {
   const over = value.trim().length > REQUEST_TEXT_MAX;
   return (

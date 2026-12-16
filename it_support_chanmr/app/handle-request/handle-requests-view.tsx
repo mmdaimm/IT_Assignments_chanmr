@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   reviewDeviceRequest,
   signedDocumentUrl,
   type DeviceRequest,
+  type ReceiptInput,
   type RequestStatus,
   type ReviewStatus,
 } from "@/lib/api";
@@ -17,13 +19,14 @@ import {
   REQUEST_TYPE_LABEL,
   approvalDisplay,
   docStatusOf,
+  hasReceipt,
   type DocStatus,
 } from "@/lib/constants";
 import { errorMessage } from "@/lib/utils";
 import { ConfirmDialog, DialogSubject } from "../components/confirm-dialog";
-import { inputClass } from "../components/form-fields";
-import { ALL, useTableList } from "../components/hooks";
-import { CheckCircleIcon, EyeIcon, FileTextIcon, XIcon } from "../components/icons";
+import { Field, TextInput, inputClass } from "../components/form-fields";
+import { ALL, useRefreshOnReturn, useServerState, useTableList } from "../components/hooks";
+import { CheckCircleIcon, EyeIcon, FileTextIcon, PrinterIcon, XIcon } from "../components/icons";
 import { FilterToolbarCard, TableCardShell } from "../components/management-views";
 import { formatDate } from "../request/format";
 import { ReviewInfo } from "../request/review-info";
@@ -31,13 +34,17 @@ import { ReviewInfo } from "../request/review-info";
 /* ========================================================================== */
 /* หน้าจัดการใบเบิกอุปกรณ์ (ฝ่าย IT)                                               */
 /* - สถานะหลักคือสถานะเอกสาร: รอเอกสาร / เอกสารครบถ้วน / ยกเลิกการขอ               */
-/* - อนุมัติได้ทันทีไม่ต้องรอเอกสารครบ ไม่อนุมัติต้องมีเหตุผล                          */
+/* - อนุมัติได้ทันทีไม่ต้องรอเอกสารครบ พร้อมกรอกรายละเอียดใบรับ ไม่อนุมัติต้องมีเหตุผล     */
+/* - หลังอนุมัติ ผู้ขอพิมพ์ใบรับไปเซ็นแล้วอัปโหลดกลับ (เอกสารครบ = ใบเบิก + ใบรับที่เซ็น)   */
 /* - ไม่มีปุ่มยกเลิก (ยกเลิกได้เฉพาะผู้ขอเอง)                                        */
 /* ========================================================================== */
 
 const DOC_CARD: Record<DocStatus, string> = {
-  WAITING: "border-amber-500/40 text-amber-700 dark:text-amber-300",
+  WAIT_REQUEST: "border-amber-500/40 text-amber-700 dark:text-amber-300",
+  WAIT_APPROVAL: "border-sky-500/40 text-sky-700 dark:text-sky-300",
+  WAIT_RECEIPT: "border-violet-500/40 text-violet-700 dark:text-violet-300",
   COMPLETE: "border-emerald-500/40 text-emerald-700 dark:text-emerald-300",
+  REJECTED: "border-rose-500/40 text-rose-700 dark:text-rose-300",
   CANCELLED: "border-slate-400/40 text-slate-600 dark:text-slate-300",
 };
 
@@ -72,8 +79,44 @@ const REVIEW: Record<
   },
 };
 
+type ReceiptForm = Record<keyof ReceiptInput, string>;
+
+const EMPTY_RECEIPT: ReceiptForm = {
+  receipt_device_name: "",
+  receipt_brand: "",
+  receipt_model: "",
+  receipt_serial: "",
+  receipt_code: "",
+  receipt_spec: "",
+  receipt_upgrade_items: "",
+};
+
+/** ช่องรายละเอียดเครื่องในใบรับ (ใบเบิก) ความยาวตรงกับ API */
+const DEVICE_FIELDS: { key: keyof ReceiptInput; label: string; max: number; placeholder?: string; wide?: boolean }[] = [
+  { key: "receipt_device_name", label: "ชื่ออุปกรณ์", max: 150, placeholder: "เช่น คอมพิวเตอร์ตั้งโต๊ะ", wide: true },
+  { key: "receipt_brand", label: "ยี่ห้อ", max: 100 },
+  { key: "receipt_model", label: "รุ่น", max: 100 },
+  { key: "receipt_serial", label: "S/N / S/T", max: 100 },
+  { key: "receipt_code", label: "CODE", max: 100 },
+  {
+    key: "receipt_spec",
+    label: "สเปคเครื่อง",
+    max: 255,
+    placeholder: "เช่น Intel Core i7-12700F, RAM 32 GB, SSD 512 GB",
+    wide: true,
+  },
+];
+
+const UPGRADE_ITEMS_MAX = 300;
+
+/** คำขอ เช่น "ขอเบิก Notebook" (ใบรุ่นเก่ามีจำนวนต่อท้าย) */
+const requestSummary = (r: DeviceRequest) =>
+  `ขอ${REQUEST_TYPE_LABEL[r.request_type]} ${r.device_type}${r.quantity ? ` × ${r.quantity}` : ""}`;
+
 export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) {
-  const [items, setItems] = useState(requests);
+  const [items, setItems] = useServerState(requests);
+  useRefreshOnReturn();
+  const router = useRouter();
   const list = useTableList(items, {
     searchText: (r) => [
       r.request_no,
@@ -95,12 +138,19 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
     null,
   );
   const [note, setNote] = useState("");
+  const [receipt, setReceipt] = useState<ReceiptForm>(EMPTY_RECEIPT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const openReview = (request: DeviceRequest, status: ReviewStatus) => {
     setReviewing({ request, status });
     setNote("");
+    // ใบอัพเกรด: ตั้งต้นรายการอัพเกรดจากรายละเอียดที่ผู้ขอกรอก IT แก้ได้
+    setReceipt({
+      ...EMPTY_RECEIPT,
+      receipt_upgrade_items:
+        request.request_type === "UPGRADE" ? (request.details ?? "").slice(0, UPGRADE_ITEMS_MAX) : "",
+    });
     setError(null);
   };
 
@@ -111,25 +161,45 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
       setError("กรุณาระบุเหตุผล");
       return;
     }
+    const isUpgrade = reviewing.request.request_type === "UPGRADE";
+    const receiptInput = Object.fromEntries(
+      Object.entries(receipt).map(([k, v]) => [k, v.trim() || null]),
+    ) as ReceiptInput;
+    if (reviewing.status === "APPROVED") {
+      if (isUpgrade && !receiptInput.receipt_upgrade_items) {
+        setError("กรุณากรอกรายการอัพเกรด");
+        return;
+      }
+      if (!isUpgrade && !receiptInput.receipt_device_name) {
+        setError("กรุณากรอกชื่ออุปกรณ์สำหรับใบรับ");
+        return;
+      }
+    }
     setBusy(true);
     setError(null);
     try {
-      const saved = await reviewDeviceRequest(reviewing.request.id, reviewing.status, trimmed || null);
+      const saved = await reviewDeviceRequest(
+        reviewing.request.id,
+        reviewing.status,
+        trimmed || null,
+        reviewing.status === "APPROVED" ? receiptInput : undefined,
+      );
       setItems((all) => all.map((r) => (r.id === saved.id ? saved : r)));
       setReviewing(null);
     } catch (err) {
       setError(errorMessage(err, "บันทึกไม่สำเร็จ"));
+      // เช่น ใบถูกดำเนินการไปแล้ว (ข้อมูลในหน้าเก่า) โหลดรายการล่าสุดมาแสดง
+      router.refresh();
     } finally {
       setBusy(false);
     }
   };
 
-  const reviewingDoc = reviewing && docStatusOf(reviewing.request);
 
   return (
     <>
       {/* สรุปจำนวนตามสถานะเอกสาร กดเพื่อกรอง */}
-      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {DOC_STATUSES.map((doc) => {
           const n = items.filter((r) => docStatusOf(r) === doc).length;
           const active = list.appliedFilter2 === doc;
@@ -166,7 +236,6 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
               <th className="px-4 py-3">เลขที่เอกสาร</th>
               <th className="px-4 py-3">ผู้ขอ</th>
               <th className="px-4 py-3">คำขอ</th>
-              <th className="px-4 py-3">ต้องการใช้</th>
               <th className="px-4 py-3">สถานะเอกสาร</th>
               <th className="px-4 py-3">การอนุมัติ</th>
               <th className="px-4 py-3 text-center">จัดการ</th>
@@ -175,7 +244,7 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
           <tbody className="divide-y divide-border/70 text-[13px]">
             {list.rows.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-10 text-center text-xs text-muted-foreground">
+                <td colSpan={7} className="px-4 py-10 text-center text-xs text-muted-foreground">
                   ไม่พบใบขอเบิกที่ตรงกับเงื่อนไขการค้นหา
                 </td>
               </tr>
@@ -199,23 +268,26 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="font-medium text-foreground">
-                        {REQUEST_TYPE_LABEL[r.request_type]} {r.device_type} × {r.quantity}
-                      </span>
-                      {r.return_due && (
-                        <span className="block text-2xs text-muted-foreground">
-                          กำหนดคืน {formatDate(r.return_due)}
+                      <span className="font-medium text-foreground">{requestSummary(r)}</span>
+                      {r.status === "APPROVED" && (r.receipt_device_name || r.receipt_upgrade_items) && (
+                        <span className="block max-w-64 truncate text-2xs text-muted-foreground">
+                          ใบรับ: {r.receipt_device_name ?? r.receipt_upgrade_items}
                         </span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">{formatDate(r.needed_date)}</td>
                     <td className="px-4 py-3">
                       <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium ${DOC_STATUS_STYLE[doc]}`}>
                         {DOC_STATUS_LABEL[doc]}
                       </span>
-                      {r.signed_uploaded_at && doc !== "CANCELLED" && (
-                        <span className="mt-1 block text-2xs text-muted-foreground">
-                          แนบเมื่อ {formatDate(r.signed_uploaded_at)}
+                      {doc !== "CANCELLED" && (
+                        <span className="mt-1 block whitespace-nowrap text-2xs text-muted-foreground">
+                          ใบเบิก: {r.has_signed ? `แนบ ${formatDate(r.signed_uploaded_at)}` : "ยังไม่แนบ"}
+                          {hasReceipt(r) && (
+                            <>
+                              <br />
+                              ใบรับ: {r.has_receipt ? `แนบ ${formatDate(r.receipt_uploaded_at)}` : "ยังไม่แนบ"}
+                            </>
+                          )}
                         </span>
                       )}
                     </td>
@@ -230,15 +302,34 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
                       <ReviewInfo request={r} />
                     </td>
                     <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      {/* แสดงทุกแถวให้ปุ่มเรียงตรงกัน ยังไม่มีเอกสาร = กดไม่ได้ */}
+                      <div className="grid grid-cols-2 gap-1.5">
                         <ActionLink href={`/request/${r.id}`} icon={FileTextIcon}>
-                          ใบขอเบิก
+                          ใบเบิก
                         </ActionLink>
-                        {r.has_signed && (
-                          <ActionLink href={signedDocumentUrl(r.id)} icon={EyeIcon} external>
-                            ใบที่เซ็น
-                          </ActionLink>
-                        )}
+                        <ActionLink
+                          href={r.has_signed ? signedDocumentUrl(r.id, "signed") : undefined}
+                          icon={EyeIcon}
+                          external
+                          disabledTitle="ผู้ขอยังไม่ได้อัปโหลดใบเบิกที่เซ็นแล้ว"
+                        >
+                          ใบเบิกที่เซ็น
+                        </ActionLink>
+                        <ActionLink
+                          href={hasReceipt(r) ? `/request/${r.id}/receipt` : undefined}
+                          icon={PrinterIcon}
+                          disabledTitle="ใบรับพิมพ์ได้หลังอนุมัติ"
+                        >
+                          ใบรับ
+                        </ActionLink>
+                        <ActionLink
+                          href={r.has_receipt ? signedDocumentUrl(r.id, "receipt") : undefined}
+                          icon={EyeIcon}
+                          external
+                          disabledTitle="ผู้ขอยังไม่ได้อัปโหลดใบรับที่เซ็นแล้ว"
+                        >
+                          ใบรับที่เซ็น
+                        </ActionLink>
                         {r.status === "PENDING" && (
                           <>
                             <button
@@ -276,12 +367,12 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
           subject={
             <DialogSubject
               title={reviewing.request.request_no}
-              subtitle={`${reviewing.request.requester_name} · ${REQUEST_TYPE_LABEL[reviewing.request.request_type]} ${reviewing.request.device_type} × ${reviewing.request.quantity}`}
+              subtitle={`${reviewing.request.requester_name} · ${requestSummary(reviewing.request)}`}
             />
           }
           note={
-            reviewing.status === "APPROVED" && reviewingDoc === "WAITING"
-              ? "ใบนี้ยังรอเอกสาร ผู้ขออัปโหลดใบที่เซ็นแล้วตามมาได้หลังอนุมัติ"
+            reviewing.status === "APPROVED" && !reviewing.request.has_signed
+              ? "ผู้ขอยังไม่ได้อัปโหลดใบเบิกที่เซ็นแล้ว อัปโหลดตามมาได้หลังอนุมัติ"
               : undefined
           }
           error={error}
@@ -289,10 +380,18 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
           busyLabel={REVIEW[reviewing.status].busy}
           cancelLabel="ปิด"
           busy={busy}
+          wide={reviewing.status === "APPROVED"}
           onConfirm={handleReview}
           onClose={() => !busy && setReviewing(null)}
         >
-          <label className="block">
+          {reviewing.status === "APPROVED" && (
+            <ReceiptFields
+              upgrade={reviewing.request.request_type === "UPGRADE"}
+              value={receipt}
+              onChange={(key, v) => setReceipt((f) => ({ ...f, [key]: v }))}
+            />
+          )}
+          <label className="mt-4 block">
             <span className="mb-1.5 block text-xs font-semibold text-foreground">
               {REVIEW[reviewing.status].noteRequired ? "เหตุผล" : "หมายเหตุ (ถ้ามี)"}
               {REVIEW[reviewing.status].noteRequired && <span className="ml-0.5 text-rose-500">*</span>}
@@ -316,19 +415,101 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
   );
 }
 
+/** รายละเอียดใบรับที่ IT กรอกตอนอนุมัติ (พิมพ์ลงใบรับให้ผู้ขอเซ็น) */
+function ReceiptFields({
+  upgrade,
+  value,
+  onChange,
+}: {
+  upgrade: boolean;
+  value: ReceiptForm;
+  onChange: (key: keyof ReceiptInput, v: string) => void;
+}) {
+  return (
+    <fieldset className="rounded-xl border border-border p-4 text-left">
+      <legend className="px-1 text-xs font-semibold text-foreground">
+        {upgrade ? "ใบรับการอัพเกรด" : "ใบรับคอมพิวเตอร์และอุปกรณ์"}
+      </legend>
+      {upgrade ? (
+        <Field
+          label={
+            <>
+              รายการอัพเกรด
+              <span className="ml-1 font-normal text-muted-foreground">
+                ({value.receipt_upgrade_items.trim().length}/{UPGRADE_ITEMS_MAX})
+              </span>
+            </>
+          }
+          required
+        >
+          <textarea
+            rows={4}
+            required
+            maxLength={UPGRADE_ITEMS_MAX}
+            value={value.receipt_upgrade_items}
+            onChange={(e) => onChange("receipt_upgrade_items", e.target.value)}
+            placeholder="เช่น เพิ่ม RAM 16 GB เป็น 32 GB, เปลี่ยน SSD 512 GB"
+            className={`${inputClass("sm")} h-auto py-2 leading-relaxed`}
+          />
+        </Field>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {DEVICE_FIELDS.map((f) => (
+            <Field
+              key={f.key}
+              label={f.label}
+              required={f.key === "receipt_device_name"}
+              className={f.wide ? "sm:col-span-2" : ""}
+            >
+              <TextInput
+                size="sm"
+                required={f.key === "receipt_device_name"}
+                maxLength={f.max}
+                placeholder={f.placeholder}
+                value={value[f.key]}
+                onChange={(e) => onChange(f.key, e.target.value)}
+              />
+            </Field>
+          ))}
+        </div>
+      )}
+      <p className="mt-2 text-2xs text-muted-foreground">
+        ข้อมูลนี้พิมพ์ลงใบรับ ผู้ขอพิมพ์ใบรับไปเซ็นแล้วอัปโหลดกลับเข้าระบบ
+      </p>
+    </fieldset>
+  );
+}
+
 function ActionLink({
   href,
   icon: Icon,
   external,
+  disabledTitle,
   children,
 }: {
-  href: string;
+  /** ไม่มี href = ปุ่มกดไม่ได้ (แสดงจาง) */
+  href?: string;
   icon: typeof EyeIcon;
   external?: boolean;
+  /** ข้อความบอกเหตุผลตอนชี้ที่ปุ่มที่กดไม่ได้ */
+  disabledTitle?: string;
   children: React.ReactNode;
 }) {
   const className =
     "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 text-2xs font-medium text-foreground transition-colors hover:bg-muted";
+  if (!href) {
+    return (
+      <span
+        role="link"
+        aria-disabled="true"
+        title={disabledTitle}
+        className={`${className} cursor-not-allowed opacity-40 hover:bg-transparent`}
+      >
+        <Icon size={12} />
+        {children}
+      </span>
+    );
+  }
   if (external) {
     return (
       <a href={href} target="_blank" rel="noopener noreferrer" className={className}>

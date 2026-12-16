@@ -127,6 +127,41 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       await addColumnIfMissing('device_requests', 'review_note', 'VARCHAR(255) NULL');
     },
   },
+  {
+    // ตำแหน่งของผู้ขอ (กรอกในใบขอเบิก แสดงในเอกสาร)
+    name: 'device_requests_position',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'position', 'VARCHAR(100) NULL AFTER department');
+    },
+  },
+  {
+    // แบบฟอร์มจริง "ใบเบิก อัพเกรด คอมพิวเตอร์และอุปกรณ์": เพิ่มประเภทขออัพเกรด, ตัดจำนวน/วันที่ต้องการใช้ออกจากฟอร์ม
+    // (ใบเก่ายังเก็บค่าเดิมไว้) และใบรับ: IT กรอกรายละเอียดอุปกรณ์ตอนอนุมัติ ผู้ขอพิมพ์ไปเซ็นแล้วอัปโหลดกลับ
+    name: 'device_requests_receipt',
+    run: async () => {
+      await pool.query(
+        `ALTER TABLE device_requests MODIFY COLUMN request_type
+           ENUM('WITHDRAW','UPGRADE','BORROW','RETURN','TRANSFER') NOT NULL DEFAULT 'WITHDRAW'`,
+      );
+      await pool.query('ALTER TABLE device_requests MODIFY COLUMN quantity SMALLINT UNSIGNED NULL');
+      await pool.query('ALTER TABLE device_requests MODIFY COLUMN needed_date DATE NULL');
+      await addColumnIfMissing('device_requests', 'email', 'VARCHAR(255) NULL AFTER phone');
+      await pool.query(
+        `UPDATE device_requests r JOIN employees e ON e.id = r.employee_id
+         SET r.email = e.email WHERE r.email IS NULL`,
+      );
+      await addColumnIfMissing('device_requests', 'receipt_device_name', 'VARCHAR(150) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_brand', 'VARCHAR(100) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_model', 'VARCHAR(100) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_serial', 'VARCHAR(100) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_code', 'VARCHAR(100) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_spec', 'VARCHAR(255) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_upgrade_items', 'TEXT NULL');
+      await addColumnIfMissing('device_requests', 'receipt_file', 'VARCHAR(255) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_mime', 'VARCHAR(50) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_uploaded_at', 'DATETIME NULL');
+    },
+  },
 ];
 
 /**

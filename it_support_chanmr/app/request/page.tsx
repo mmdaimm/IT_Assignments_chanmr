@@ -24,8 +24,13 @@ async function RequestData() {
 
   return (
     <div className="space-y-5">
-      <RequestForm profile={profile} settings={settings} />
-      <MyRequests requests={mine} />
+      <RequestForm
+        profile={profile}
+        settings={settings}
+        // ใบล่าสุดที่มีตำแหน่ง (เรียงใหม่สุดก่อนจาก API)
+        defaultPosition={mine.find((r) => r.position)?.position}
+      />
+      <MyRequests requests={mine} userId={profile.id} />
     </div>
   );
 }

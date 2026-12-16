@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRefreshOnReturn, useServerState } from "../components/hooks";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -10,6 +11,7 @@ import {
   signedDocumentUrl,
   uploadSignedDocument,
   type DeviceRequest,
+  type SignedKind,
 } from "@/lib/api";
 import {
   DOC_STATUS_LABEL,
@@ -18,33 +20,51 @@ import {
   approvalDisplay,
   canUploadSigned,
   docStatusOf,
+  hasReceipt,
 } from "@/lib/constants";
 import { errorMessage } from "@/lib/utils";
 import { ConfirmDialog, DialogSubject } from "../components/confirm-dialog";
-import { EyeIcon, UploadIcon, XIcon } from "../components/icons";
+import { EyeIcon, PrinterIcon, UploadIcon, XIcon } from "../components/icons";
 import { formatDate } from "./format";
 import { ReviewInfo } from "./review-info";
 
+const KIND_LABEL: Record<SignedKind, string> = {
+  signed: "ใบเบิก",
+  receipt: "ใบรับ",
+};
+
+const btnPrimary =
+  "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md bg-primary px-2 text-2xs font-medium text-primary-foreground transition-colors hover:bg-primary/90";
+const btnOutline =
+  "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 text-2xs font-medium text-foreground transition-colors hover:bg-muted";
+
 /**
  * ใบขอเบิกที่เคยส่ง กดเลขที่เอกสารเพื่อเปิดเอกสารพิมพ์ซ้ำได้
- * ขั้นตอน: พิมพ์ใบไปเซ็น → อัปโหลดใบที่เซ็นแล้ว (ส่งให้ IT ตรวจ)
+ * ขั้นตอน: พิมพ์ใบเบิกไปเซ็น → อัปโหลดใบเบิกที่เซ็น → รอ IT อนุมัติ
+ *        → (อนุมัติแล้ว) พิมพ์ใบรับไปเซ็น → อัปโหลดใบรับที่เซ็น
  * ใบที่ยังรออนุมัติ ผู้ขออัปโหลดใหม่หรือยกเลิกเองได้ (ใบที่ยกเลิกยังอยู่ในรายการ)
  */
-export function MyRequests({ requests }: { requests: DeviceRequest[] }) {
+export function MyRequests({
+  requests,
+  userId,
+}: {
+  requests: DeviceRequest[];
+  /** ผู้ใช้ที่ log in อยู่ ปุ่มยกเลิก/อัปโหลดแสดงเฉพาะใบของคนนี้ */
+  userId: number;
+}) {
   const router = useRouter();
-  const [list, setList] = useState(requests);
+  // ตามข้อมูลใหม่จาก server (เช่น เพิ่งส่งใบใหม่แล้วกลับมาหน้านี้)
+  const [list, setList] = useServerState(requests);
+  useRefreshOnReturn();
   const [cancelling, setCancelling] = useState<DeviceRequest | null>(null);
-  const [uploading, setUploading] = useState<DeviceRequest | null>(null);
+  const [uploading, setUploading] = useState<{
+    request: DeviceRequest;
+    kind: SignedKind;
+  } | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // ข้อมูลจาก server เปลี่ยน (เช่น เพิ่งส่งใบใหม่แล้วกลับมาหน้านี้)
-  const [prevRequests, setPrevRequests] = useState(requests);
-  if (requests !== prevRequests) {
-    setPrevRequests(requests);
-    setList(requests);
-  }
 
   const replace = (updated: DeviceRequest) =>
     setList((all) => all.map((r) => (r.id === updated.id ? updated : r)));
@@ -54,8 +74,8 @@ export function MyRequests({ requests }: { requests: DeviceRequest[] }) {
     setError(null);
   };
 
-  const openUpload = (r: DeviceRequest) => {
-    setUploading(r);
+  const openUpload = (r: DeviceRequest, kind: SignedKind) => {
+    setUploading({ request: r, kind });
     setFile(null);
     setError(null);
   };
@@ -106,7 +126,9 @@ export function MyRequests({ requests }: { requests: DeviceRequest[] }) {
     setBusy(true);
     setError(null);
     try {
-      replace(await uploadSignedDocument(uploading.id, file));
+      replace(
+        await uploadSignedDocument(uploading.request.id, file, uploading.kind),
+      );
       setUploading(null);
       router.refresh();
     } catch (err) {
@@ -119,7 +141,7 @@ export function MyRequests({ requests }: { requests: DeviceRequest[] }) {
   const subjectOf = (r: DeviceRequest) => (
     <DialogSubject
       title={r.request_no}
-      subtitle={`${REQUEST_TYPE_LABEL[r.request_type]} ${r.device_type} × ${r.quantity} · ต้องการใช้ ${formatDate(r.needed_date)}`}
+      subtitle={`ขอ${REQUEST_TYPE_LABEL[r.request_type]} ${r.device_type} · ส่งเมื่อ ${formatDate(r.created_at)}`}
     />
   );
 
@@ -128,11 +150,14 @@ export function MyRequests({ requests }: { requests: DeviceRequest[] }) {
       <div className="border-b border-border px-6 py-4">
         <h2 className="text-sm font-semibold text-foreground">ใบขอเบิกของฉัน</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          พิมพ์ใบขอเบิกไปเซ็น แล้วกด &quot;อัปโหลด&quot; ใบที่เซ็นแล้วเพื่อส่งให้ฝ่าย IT ตรวจสอบ
+          พิมพ์ใบเบิกไปเซ็นแล้วอัปโหลด รอฝ่าย IT อนุมัติ
+          เมื่ออนุมัติแล้วพิมพ์ใบรับไปเซ็นแล้วอัปโหลดใบรับ
         </p>
       </div>
       {list.length === 0 ? (
-        <p className="px-6 py-8 text-center text-xs text-muted-foreground">ยังไม่เคยส่งใบขอเบิก</p>
+        <p className="px-6 py-8 text-center text-xs text-muted-foreground">
+          ยังไม่เคยส่งใบขอเบิก
+        </p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -141,51 +166,77 @@ export function MyRequests({ requests }: { requests: DeviceRequest[] }) {
                 <th className="px-4 py-2.5 font-semibold">เลขที่เอกสาร</th>
                 <th className="px-4 py-2.5 font-semibold">วันที่ขอ</th>
                 <th className="px-4 py-2.5 font-semibold">ประเภทคำขอ</th>
-                <th className="px-4 py-2.5 font-semibold">อุปกรณ์</th>
-                <th className="px-4 py-2.5 text-right font-semibold">จำนวน</th>
-                <th className="px-4 py-2.5 font-semibold">ต้องการใช้</th>
+                <th className="px-4 py-2.5 font-semibold">
+                  ประเภทการเบิก/อัพเกรด
+                </th>
                 <th className="px-4 py-2.5 font-semibold">สถานะเอกสาร</th>
                 <th className="px-4 py-2.5 font-semibold">การอนุมัติ</th>
-                <th className="px-4 py-2.5 text-center font-semibold">จัดการ</th>
+                <th className="px-4 py-2.5 font-semibold">จัดการ</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {list.map((r) => {
                 const cancelled = r.status === "CANCELLED";
                 const pending = r.status === "PENDING";
+                // เจ้าของใบเท่านั้นที่ยกเลิก/อัปโหลดได้ (API ตรวจซ้ำอีกชั้น ใบของคนอื่นตอบ 404)
+                const isOwner = r.employee_id === userId;
                 const doc = docStatusOf(r);
                 const approval = approvalDisplay(r);
-                const uploadable = canUploadSigned(r);
+                const uploadable = isOwner && canUploadSigned(r);
+                const receipt = isOwner && hasReceipt(r);
                 return (
-                  <tr key={r.id} className={`hover:bg-muted/40 ${cancelled ? "text-muted-foreground" : ""}`}>
+                  <tr
+                    key={r.id}
+                    className={`hover:bg-muted/40 ${cancelled ? "text-muted-foreground" : ""}`}
+                  >
                     <td className="px-4 py-2.5">
                       <Link
                         href={`/request/${r.id}`}
                         className={`font-medium hover:underline ${
-                          cancelled ? "text-muted-foreground line-through" : "text-primary"
+                          cancelled
+                            ? "text-muted-foreground line-through"
+                            : "text-primary"
                         }`}
                       >
                         {r.request_no}
                       </Link>
                     </td>
-                    <td className="px-4 py-2.5 text-muted-foreground">{formatDate(r.created_at)}</td>
-                    <td className="px-4 py-2.5">{REQUEST_TYPE_LABEL[r.request_type]}</td>
-                    <td className="px-4 py-2.5">{r.device_type}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{r.quantity}</td>
-                    <td className="px-4 py-2.5">{formatDate(r.needed_date)}</td>
+                    <td className="px-4 py-2.5 text-muted-foreground">
+                      {formatDate(r.created_at)}
+                    </td>
                     <td className="px-4 py-2.5">
-                      <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium ${DOC_STATUS_STYLE[doc]}`}>
+                      {REQUEST_TYPE_LABEL[r.request_type]}
+                    </td>
+                    <td className="px-4 py-2.5">{r.device_type}</td>
+                    <td className="px-4 py-2.5">
+                      <span
+                        className={`whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium ${DOC_STATUS_STYLE[doc]}`}
+                      >
                         {DOC_STATUS_LABEL[doc]}
                       </span>
-                      {doc !== "CANCELLED" && r.signed_uploaded_at && (
-                        <span className="mt-0.5 block text-2xs text-muted-foreground">
-                          แนบเมื่อ {formatDate(r.signed_uploaded_at)}
+                      {doc !== "CANCELLED" && (
+                        <span className="mt-0.5 block whitespace-nowrap text-2xs text-muted-foreground">
+                          ใบเบิก:{" "}
+                          {r.has_signed
+                            ? `แนบ ${formatDate(r.signed_uploaded_at)}`
+                            : "ยังไม่แนบ"}
+                          {receipt && (
+                            <>
+                              <br />
+                              ใบรับ:{" "}
+                              {r.has_receipt
+                                ? `แนบ ${formatDate(r.receipt_uploaded_at)}`
+                                : "ยังไม่แนบ"}
+                            </>
+                          )}
                         </span>
                       )}
                     </td>
                     <td className="max-w-52 px-4 py-2.5">
                       {approval ? (
-                        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium ${approval.style}`}>
+                        <span
+                          className={`whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium ${approval.style}`}
+                        >
                           {approval.label}
                         </span>
                       ) : (
@@ -194,40 +245,67 @@ export function MyRequests({ requests }: { requests: DeviceRequest[] }) {
                       <ReviewInfo request={r} />
                     </td>
                     <td className="px-4 py-2.5">
-                      <div className="flex items-center justify-center gap-1.5">
-                        {uploadable && (
-                          <button
-                            type="button"
-                            onClick={() => openUpload(r)}
-                            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md bg-primary px-2 text-2xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                          >
-                            <UploadIcon size={12} />
-                            {r.has_signed ? "อัปโหลดใหม่" : "อัปโหลด"}
-                          </button>
+                      <div className="space-y-1.5">
+                        {/* ใบเบิก */}
+                        {(uploadable || r.has_signed) && (
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-9 shrink-0 text-2xs text-muted-foreground">
+                              ใบเบิก
+                            </span>
+                            {uploadable && (
+                              <button
+                                type="button"
+                                onClick={() => openUpload(r, "signed")}
+                                className={btnPrimary}
+                              >
+                                <UploadIcon size={12} />
+                                {r.has_signed ? "อัปโหลดใหม่" : "อัปโหลด"}
+                              </button>
+                            )}
+                            {r.has_signed && (
+                              <ViewFile id={r.id} kind="signed" />
+                            )}
+                          </div>
                         )}
-                        {r.has_signed && (
-                          <a
-                            href={signedDocumentUrl(r.id)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="เปิดไฟล์ที่เซ็นแล้ว"
-                            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 text-2xs font-medium text-foreground transition-colors hover:bg-muted"
-                          >
-                            <EyeIcon size={12} />
-                            ดูไฟล์
-                          </a>
+                        {/* ใบรับ: หลัง IT อนุมัติ */}
+                        {receipt && (
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-9 shrink-0 text-2xs text-muted-foreground">
+                              ใบรับ
+                            </span>
+                            <Link
+                              href={`/request/${r.id}/receipt`}
+                              className={btnOutline}
+                            >
+                              <PrinterIcon size={12} />
+                              พิมพ์
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => openUpload(r, "receipt")}
+                              className={btnPrimary}
+                            >
+                              <UploadIcon size={12} />
+                              {r.has_receipt ? "อัปโหลดใหม่" : "อัปโหลด"}
+                            </button>
+                            {r.has_receipt && (
+                              <ViewFile id={r.id} kind="receipt" />
+                            )}
+                          </div>
                         )}
-                        {pending && (
+                        {pending && isOwner && (
                           <button
                             type="button"
                             onClick={() => openCancel(r)}
                             className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 px-2 text-2xs font-medium text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-400 dark:hover:bg-rose-500/10"
                           >
                             <XIcon size={12} />
-                            ยกเลิก
+                            ยกเลิกใบขอเบิก
                           </button>
                         )}
-                        {!uploadable && !r.has_signed && <span className="text-muted-foreground">-</span>}
+                        {!uploadable && !r.has_signed && (
+                          <span className="text-muted-foreground">-</span>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -242,9 +320,21 @@ export function MyRequests({ requests }: { requests: DeviceRequest[] }) {
         <ConfirmDialog
           tone="info"
           icon={UploadIcon}
-          title={uploading.has_signed ? "อัปโหลดใบที่เซ็นแล้ว (แทนไฟล์เดิม)" : "อัปโหลดใบที่เซ็นแล้ว"}
-          description="อัปโหลดใบขอเบิกที่ลงลายมือชื่อแล้ว สถานะเอกสารจะเป็น &quot;เอกสารครบถ้วน&quot; และฝ่าย IT นำไปขอเบิกกับบริษัทได้"
-          subject={subjectOf(uploading)}
+          title={`อัปโหลด${KIND_LABEL[uploading.kind]}ที่เซ็นแล้ว${
+            (
+              uploading.kind === "signed"
+                ? uploading.request.has_signed
+                : uploading.request.has_receipt
+            )
+              ? " (แทนไฟล์เดิม)"
+              : ""
+          }`}
+          description={
+            uploading.kind === "signed"
+              ? "อัปโหลดใบเบิกที่ลงลายมือชื่อแล้ว ส่งให้ฝ่าย IT ตรวจสอบและอนุมัติ"
+              : "อัปโหลดใบรับที่ลงลายมือชื่อแล้ว เมื่อได้รับอุปกรณ์เรียบร้อย"
+          }
+          subject={subjectOf(uploading.request)}
           error={error}
           confirmLabel="อัปโหลดและส่งให้ IT"
           busyLabel="กำลังอัปโหลด..."
@@ -264,7 +354,8 @@ export function MyRequests({ requests }: { requests: DeviceRequest[] }) {
             />
             <span className="mt-1 block text-2xs text-muted-foreground">
               PDF, JPG หรือ PNG ขนาดไม่เกิน {SIGNED_DOC_MAX_MB} MB
-              {file && ` · เลือกแล้ว: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`}
+              {file &&
+                ` · เลือกแล้ว: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`}
             </span>
           </label>
         </ConfirmDialog>
@@ -286,5 +377,21 @@ export function MyRequests({ requests }: { requests: DeviceRequest[] }) {
         />
       )}
     </section>
+  );
+}
+
+/** เปิดไฟล์ที่เซ็นแล้วในแท็บใหม่ */
+function ViewFile({ id, kind }: { id: number; kind: SignedKind }) {
+  return (
+    <a
+      href={signedDocumentUrl(id, kind)}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`เปิด${KIND_LABEL[kind]}ที่เซ็นแล้ว`}
+      className={btnOutline}
+    >
+      <EyeIcon size={12} />
+      ดูไฟล์
+    </a>
   );
 }

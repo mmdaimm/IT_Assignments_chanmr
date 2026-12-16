@@ -42,7 +42,7 @@ import {
   SelectInput,
   TextInput,
 } from "../components/form-fields";
-import { useLoader, useTableList } from "../components/hooks";
+import { useLoader, useServerState, useTableList } from "../components/hooks";
 import {
   EMPLOYEE_STATUS_DOT,
   EMPLOYEE_STATUS_LABEL,
@@ -109,7 +109,7 @@ export function EmployeesView({
   const locations = optionValues(settings, "LOCATION");
 
   // เริ่มจากข้อมูลที่โหลดมาจาก server แล้วแก้ใน state นี้หลังบันทึกทุกครั้ง
-  const [list, setList] = useState(employees);
+  const [list, setList] = useServerState(employees);
   const table = useTableList(list, {
     searchText: (e) => [
       e.employee_code,

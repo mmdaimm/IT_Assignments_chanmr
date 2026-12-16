@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { useServerState } from "../components/hooks";
 import {
   CURRENT_USER_CHANGED,
   PICTURE_SLOTS,
@@ -62,7 +63,7 @@ export function ProfileView({
   profile: Profile;
   settings: SettingOption[];
 }) {
-  const [profile, setProfile] = useState(initial);
+  const [profile, setProfile] = useServerState(initial);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<ProfileForm>(() => toForm(initial));
   const [saving, setSaving] = useState(false);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type SubmitEvent } from "react";
+import { useServerState } from "../components/hooks";
 import {
   type SettingCategory,
   type SettingOption,
@@ -26,7 +27,7 @@ import { errorMessage as errMsg } from "@/lib/utils";
 const inputClass = fieldClass();
 
 export function SettingView({ settings: initial }: { settings: SettingOption[] }) {
-  const [settings, setSettings] = useState(initial);
+  const [settings, setSettings] = useServerState(initial);
   const [active, setActive] = useState<SettingCategory>("DEVICE_TYPE");
 
   const [newValue, setNewValue] = useState("");
