@@ -3,15 +3,44 @@ import type { RowDataPacket } from 'mysql2';
 import { pool } from './db';
 
 // MySQL ไม่มี ADD COLUMN IF NOT EXISTS จึงเช็กจาก information_schema ก่อน
-async function addColumnIfMissing(table: string, column: string, definition: string) {
+/** ข้อมูลคอลัมน์จาก information_schema (undefined = ยังไม่มีคอลัมน์นี้) */
+async function columnInfo(table: string, column: string) {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT 1 FROM information_schema.COLUMNS
+    `SELECT COLUMN_TYPE, IS_NULLABLE FROM information_schema.COLUMNS
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
     [table, column],
   );
-  if (rows.length === 0) {
-    await pool.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-  }
+  return rows[0] as { COLUMN_TYPE: string; IS_NULLABLE: 'YES' | 'NO' } | undefined;
+}
+
+/** คืน true ถ้าเพิ่งเพิ่มคอลัมน์ (ใช้เติมข้อมูลเริ่มต้นแค่ครั้งแรก) */
+async function addColumnIfMissing(table: string, column: string, definition: string) {
+  if (await columnInfo(table, column)) return false;
+  await pool.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  return true;
+}
+
+/**
+ * เพิ่มค่าให้คอลัมน์ ENUM เฉพาะตอนที่ยังขาด (ไม่ MODIFY ทุกครั้งที่ API เริ่ม)
+ * ค่าที่มีอยู่แล้วแต่ไม่อยู่ในรายการ (เช่น migration ใหม่กว่าเพิ่มไว้) ยังเก็บไว้ ไม่ถูกตัดทิ้ง
+ * values/rest เป็นค่าคงที่ในโค้ดเท่านั้น ไม่รับจากผู้ใช้
+ */
+async function addEnumValues(table: string, column: string, values: string[], rest: string) {
+  const info = await columnInfo(table, column);
+  if (!info) throw new Error(`ไม่พบคอลัมน์ ${table}.${column}`);
+  // COLUMN_TYPE เช่น enum('A','B') ค่าใน ENUM ของเราไม่มีเครื่องหมาย '
+  const current = [...info.COLUMN_TYPE.matchAll(/'([^']*)'/g)].map((m) => m[1]);
+  if (values.every((v) => current.includes(v))) return;
+  const merged = [...values, ...current.filter((v) => !values.includes(v))];
+  const list = merged.map((v) => `'${v}'`).join(',');
+  await pool.query(`ALTER TABLE ${table} MODIFY COLUMN ${column} ENUM(${list}) ${rest}`);
+}
+
+/** ให้คอลัมน์เป็น NULL ได้ เฉพาะตอนที่ยังเป็น NOT NULL อยู่ */
+async function makeNullable(table: string, column: string) {
+  const info = await columnInfo(table, column);
+  if (!info || info.IS_NULLABLE === 'YES') return;
+  await pool.query(`ALTER TABLE ${table} MODIFY COLUMN ${column} ${info.COLUMN_TYPE} NULL`);
 }
 
 // ไฟล์ใน database/init รันเฉพาะตอนสร้าง DB ครั้งแรก (volume ว่าง)
@@ -98,12 +127,13 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
   },
   {
     // ผู้ขอยกเลิกใบขอเบิกของตัวเองได้ (เก็บใบไว้ แค่เปลี่ยนสถานะ)
-    // MODIFY COLUMN รันซ้ำได้ ถ้า ENUM ตรงอยู่แล้วก็ไม่เปลี่ยนอะไร
     name: 'device_requests_cancel',
     run: async () => {
-      await pool.query(
-        `ALTER TABLE device_requests MODIFY COLUMN status
-           ENUM('PENDING','APPROVED','REJECTED','CANCELLED') NOT NULL DEFAULT 'PENDING'`,
+      await addEnumValues(
+        'device_requests',
+        'status',
+        ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'],
+        "NOT NULL DEFAULT 'PENDING'",
       );
       await addColumnIfMissing('device_requests', 'cancelled_at', 'DATETIME NULL');
     },
@@ -139,17 +169,22 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
     // (ใบเก่ายังเก็บค่าเดิมไว้) และใบรับ: IT กรอกรายละเอียดอุปกรณ์ตอนอนุมัติ ผู้ขอพิมพ์ไปเซ็นแล้วอัปโหลดกลับ
     name: 'device_requests_receipt',
     run: async () => {
-      await pool.query(
-        `ALTER TABLE device_requests MODIFY COLUMN request_type
-           ENUM('WITHDRAW','UPGRADE','BORROW','RETURN','TRANSFER') NOT NULL DEFAULT 'WITHDRAW'`,
+      await addEnumValues(
+        'device_requests',
+        'request_type',
+        ['WITHDRAW', 'UPGRADE', 'BORROW', 'RETURN', 'TRANSFER'],
+        "NOT NULL DEFAULT 'WITHDRAW'",
       );
-      await pool.query('ALTER TABLE device_requests MODIFY COLUMN quantity SMALLINT UNSIGNED NULL');
-      await pool.query('ALTER TABLE device_requests MODIFY COLUMN needed_date DATE NULL');
-      await addColumnIfMissing('device_requests', 'email', 'VARCHAR(255) NULL AFTER phone');
-      await pool.query(
-        `UPDATE device_requests r JOIN employees e ON e.id = r.employee_id
-         SET r.email = e.email WHERE r.email IS NULL`,
-      );
+      await makeNullable('device_requests', 'quantity');
+      await makeNullable('device_requests', 'needed_date');
+      // เติมอีเมลให้ใบเก่าครั้งเดียวตอนเพิ่มคอลัมน์
+      // (ใบหลังจากนั้นเก็บอีเมล ณ วันที่ขอ ห้ามเติมทับภายหลัง)
+      if (await addColumnIfMissing('device_requests', 'email', 'VARCHAR(255) NULL AFTER phone')) {
+        await pool.query(
+          `UPDATE device_requests r JOIN employees e ON e.id = r.employee_id
+           SET r.email = e.email WHERE r.email IS NULL`,
+        );
+      }
       await addColumnIfMissing('device_requests', 'receipt_device_name', 'VARCHAR(150) NULL');
       await addColumnIfMissing('device_requests', 'receipt_brand', 'VARCHAR(100) NULL');
       await addColumnIfMissing('device_requests', 'receipt_model', 'VARCHAR(100) NULL');
