@@ -21,13 +21,17 @@ import {
   XIcon,
 } from "../components/icons";
 import { ConfirmDialog } from "../components/confirm-dialog";
+import { RequestDocLinks } from "../components/request-doc-links";
 
 type PairingDraftItem = {
   employee: Employee;
   device: Device;
   latestAssignment: DeviceAssignmentRow | null;
   /** มาจากใบเบิกที่อนุมัติแล้ว (IT เลือกอุปกรณ์ไว้ตอนอนุมัติ) */
-  request?: Pick<DeviceRequest, "id" | "request_no">;
+  request?: Pick<
+    DeviceRequest,
+    "id" | "request_no" | "status" | "has_signed" | "has_receipt"
+  >;
 };
 
 /**
@@ -58,7 +62,13 @@ function requestItems(
       employee,
       device,
       latestAssignment: latestByDevice.get(device.id) ?? null,
-      request: { id: r.id, request_no: r.request_no },
+      request: {
+        id: r.id,
+        request_no: r.request_no,
+        status: r.status,
+        has_signed: r.has_signed,
+        has_receipt: r.has_receipt,
+      },
     });
   }
   return items;
@@ -535,6 +545,11 @@ export function PairingView({
                           <span className="mt-1 inline-block rounded bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
                             จากใบเบิก {item.request.request_no}
                           </span>
+                        )}
+                        {item.request && (
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            <RequestDocLinks request={item.request} newTab />
+                          </div>
                         )}
                         <div className="mt-0.5 text-xs text-muted-foreground">
                           แผนก: {item.employee.department ?? "-"}

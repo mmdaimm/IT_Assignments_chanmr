@@ -1,11 +1,9 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   reviewDeviceRequest,
-  signedDocumentUrl,
   type Device,
   type DeviceRequest,
   type ReceiptInput,
@@ -27,11 +25,12 @@ import { errorMessage } from "@/lib/utils";
 import { ConfirmDialog, DialogSubject } from "../components/confirm-dialog";
 import { Field, TextInput, inputClass } from "../components/form-fields";
 import { ALL, useRefreshOnReturn, useServerState, useTableList } from "../components/hooks";
-import { CheckCircleIcon, EyeIcon, FileTextIcon, PrinterIcon, XIcon } from "../components/icons";
+import { CheckCircleIcon, XIcon } from "../components/icons";
 import { FilterToolbarCard, TableCardShell } from "../components/management-views";
 import { formatDate } from "../request/format";
 import { DevicePicker, deviceLabel, deviceSpec } from "./device-picker";
 import { ReviewInfo } from "../request/review-info";
+import { RequestDocLinks } from "../components/request-doc-links";
 
 /* ========================================================================== */
 /* หน้าจัดการใบเบิกอุปกรณ์ (ฝ่าย IT)                                               */
@@ -325,32 +324,7 @@ export function HandleRequestsView({
                     <td className="px-4 py-3">
                       {/* แสดงทุกแถวให้ปุ่มเรียงตรงกัน ยังไม่มีเอกสาร = กดไม่ได้ */}
                       <div className="grid grid-cols-2 gap-1.5">
-                        <ActionLink href={`/request/${r.id}`} icon={FileTextIcon}>
-                          ใบเบิก
-                        </ActionLink>
-                        <ActionLink
-                          href={r.has_signed ? signedDocumentUrl(r.id, "signed") : undefined}
-                          icon={EyeIcon}
-                          external
-                          disabledTitle="ผู้ขอยังไม่ได้อัปโหลดใบเบิกที่เซ็นแล้ว"
-                        >
-                          ใบเบิกที่เซ็น
-                        </ActionLink>
-                        <ActionLink
-                          href={hasReceipt(r) ? `/request/${r.id}/receipt` : undefined}
-                          icon={PrinterIcon}
-                          disabledTitle="ใบรับพิมพ์ได้หลังอนุมัติ"
-                        >
-                          ใบรับ
-                        </ActionLink>
-                        <ActionLink
-                          href={r.has_receipt ? signedDocumentUrl(r.id, "receipt") : undefined}
-                          icon={EyeIcon}
-                          external
-                          disabledTitle="ผู้ขอยังไม่ได้อัปโหลดใบรับที่เซ็นแล้ว"
-                        >
-                          ใบรับที่เซ็น
-                        </ActionLink>
+                        <RequestDocLinks request={r} />
                         {r.status === "PENDING" && (
                           <>
                             <button
@@ -555,51 +529,5 @@ function ReceiptFields({
         ข้อมูลนี้พิมพ์ลงใบรับ ผู้ขอพิมพ์ใบรับไปเซ็นแล้วอัปโหลดกลับเข้าระบบ
       </p>
     </fieldset>
-  );
-}
-
-function ActionLink({
-  href,
-  icon: Icon,
-  external,
-  disabledTitle,
-  children,
-}: {
-  /** ไม่มี href = ปุ่มกดไม่ได้ (แสดงจาง) */
-  href?: string;
-  icon: typeof EyeIcon;
-  external?: boolean;
-  /** ข้อความบอกเหตุผลตอนชี้ที่ปุ่มที่กดไม่ได้ */
-  disabledTitle?: string;
-  children: React.ReactNode;
-}) {
-  const className =
-    "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 text-2xs font-medium text-foreground transition-colors hover:bg-muted";
-  if (!href) {
-    return (
-      <span
-        role="link"
-        aria-disabled="true"
-        title={disabledTitle}
-        className={`${className} cursor-not-allowed opacity-40 hover:bg-transparent`}
-      >
-        <Icon size={12} />
-        {children}
-      </span>
-    );
-  }
-  if (external) {
-    return (
-      <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
-        <Icon size={12} />
-        {children}
-      </a>
-    );
-  }
-  return (
-    <Link href={href} className={className}>
-      <Icon size={12} />
-      {children}
-    </Link>
   );
 }

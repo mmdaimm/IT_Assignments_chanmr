@@ -1,0 +1,95 @@
+import Link from "next/link";
+import { signedDocumentUrl, type DeviceRequest } from "@/lib/api";
+import { hasReceipt } from "@/lib/constants";
+import { EyeIcon, FileTextIcon, PrinterIcon } from "./icons";
+
+/**
+ * ปุ่มดูเอกสารของใบเบิก 4 ปุ่ม: ใบเบิก / ใบเบิกที่เซ็น / ใบรับ / ใบรับที่เซ็น
+ * เอกสารที่ยังไม่มีจะแสดงเป็นปุ่มจางกดไม่ได้
+ * newTab = เปิดทุกปุ่มในแท็บใหม่ (ใช้ในหน้าที่ไม่อยากให้ผู้ใช้หลุดออกจากหน้า)
+ */
+export function RequestDocLinks({
+  request: r,
+  newTab,
+}: {
+  request: Pick<DeviceRequest, "id" | "status" | "has_signed" | "has_receipt">;
+  newTab?: boolean;
+}) {
+  return (
+    <>
+      <ActionLink href={`/request/${r.id}`} icon={FileTextIcon} external={newTab}>
+        ใบเบิก
+      </ActionLink>
+      <ActionLink
+        href={r.has_signed ? signedDocumentUrl(r.id, "signed") : undefined}
+        icon={EyeIcon}
+        external
+        disabledTitle="ผู้ขอยังไม่ได้อัปโหลดใบเบิกที่เซ็นแล้ว"
+      >
+        ใบเบิกที่เซ็น
+      </ActionLink>
+      <ActionLink
+        href={hasReceipt(r) ? `/request/${r.id}/receipt` : undefined}
+        icon={PrinterIcon}
+        external={newTab}
+        disabledTitle="ใบรับพิมพ์ได้หลังอนุมัติ"
+      >
+        ใบรับ
+      </ActionLink>
+      <ActionLink
+        href={r.has_receipt ? signedDocumentUrl(r.id, "receipt") : undefined}
+        icon={EyeIcon}
+        external
+        disabledTitle="ผู้ขอยังไม่ได้อัปโหลดใบรับที่เซ็นแล้ว"
+      >
+        ใบรับที่เซ็น
+      </ActionLink>
+    </>
+  );
+}
+
+function ActionLink({
+  href,
+  icon: Icon,
+  external,
+  disabledTitle,
+  children,
+}: {
+  /** ไม่มี href = ปุ่มกดไม่ได้ (แสดงจาง) */
+  href?: string;
+  icon: typeof EyeIcon;
+  external?: boolean;
+  /** ข้อความบอกเหตุผลตอนชี้ที่ปุ่มที่กดไม่ได้ */
+  disabledTitle?: string;
+  children: React.ReactNode;
+}) {
+  const className =
+    "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 text-2xs font-medium text-foreground transition-colors hover:bg-muted";
+  if (!href) {
+    return (
+      <span
+        role="link"
+        aria-disabled="true"
+        title={disabledTitle}
+        className={`${className} cursor-not-allowed opacity-40 hover:bg-transparent`}
+      >
+        <Icon size={12} />
+        {children}
+      </span>
+    );
+  }
+  if (external) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
+        <Icon size={12} />
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link href={href} className={className}>
+      <Icon size={12} />
+      {children}
+    </Link>
+  );
+}
