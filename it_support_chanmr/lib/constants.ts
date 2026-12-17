@@ -22,6 +22,7 @@ export const SETTING_CATEGORIES: {
   { key: "HDD", label: "Harddisk", usedIn: "อุปกรณ์" },
   { key: "VGA", label: "VGA", usedIn: "อุปกรณ์" },
   { key: "MONITOR", label: "Monitor", usedIn: "อุปกรณ์" },
+  { key: "SOFTWARE", label: "Software", usedIn: "อุปกรณ์ประเภท SOFTWARE" },
 ];
 
 // รายชื่อตัวเลือกของหมวดหนึ่ง สำหรับใส่ใน dropdown
@@ -46,6 +47,12 @@ export const hasSpecs = (settings: SettingOption[], deviceType: string) =>
 const MONITOR_DEVICE_TYPES = ["MONITOR", "LAPTOP", "DESKTOP SET"];
 export const hasMonitor = (deviceType: string) =>
   MONITOR_DEVICE_TYPES.includes(deviceType);
+
+// ซอฟต์แวร์ไม่ใช่ของจับต้องได้: ไม่มีสีและไม่ต้องถ่ายรูป 5 รูป
+// (เทียบชื่อประเภท ถ้าเปลี่ยนชื่อประเภทนี้ในหน้า Setting ต้องแก้ตรงนี้ด้วย)
+export const SOFTWARE_DEVICE_TYPE = "SOFTWARE";
+export const isSoftware = (deviceType: string) =>
+  deviceType.trim().toUpperCase() === SOFTWARE_DEVICE_TYPE;
 
 /////////////////////////DEVICE/////////////////////////
 

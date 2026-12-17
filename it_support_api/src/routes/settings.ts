@@ -6,8 +6,20 @@ import { createBody, idParams, patchBody } from '../lib/schema';
 import { count, withTransaction } from '../lib/sql';
 
 // แต่ละหมวดตัวเลือกเก็บเป็นข้อความในคอลัมน์ไหน
-// ชื่อ table/column ใน SQL มาจาก map นี้เท่านั้น ไม่รับจาก client
-export const CATEGORIES = {
+// ชื่อ table/column/scope ใน SQL มาจาก map นี้เท่านั้น ไม่รับจาก client
+// scope = เงื่อนไขเพิ่ม (เช่น SOFTWARE นับ/เปลี่ยนชื่อเฉพาะอุปกรณ์ประเภท SOFTWARE ไม่แตะชื่ออุปกรณ์อื่น)
+export const CATEGORIES: Record<
+  | 'DEVICE_TYPE'
+  | 'DEPARTMENT'
+  | 'LOCATION'
+  | 'CPU'
+  | 'RAM'
+  | 'HDD'
+  | 'VGA'
+  | 'MONITOR'
+  | 'SOFTWARE',
+  { table: string; column: string; scope?: string }
+> = {
   DEVICE_TYPE: { table: 'devices', column: 'device_type' },
   DEPARTMENT: { table: 'employees', column: 'department' },
   LOCATION: { table: 'employees', column: 'location' },
@@ -16,7 +28,14 @@ export const CATEGORIES = {
   HDD: { table: 'devices', column: 'hdd' },
   VGA: { table: 'devices', column: 'vga' },
   MONITOR: { table: 'devices', column: 'monitor' },
-} as const;
+  // ชื่อโปรแกรม = ชื่ออุปกรณ์ของอุปกรณ์ประเภท SOFTWARE
+  SOFTWARE: { table: 'devices', column: 'device_name', scope: "device_type = 'SOFTWARE'" },
+};
+
+const andScope = (category: Category) => {
+  const { scope } = CATEGORIES[category];
+  return scope ? ` AND ${scope}` : '';
+};
 
 type Category = keyof typeof CATEGORIES;
 
@@ -36,7 +55,7 @@ const usageKey = (category: string, value: string) => `${category}\u0000${value.
 
 const countUsage = (category: Category, value: string) => {
   const { table, column } = CATEGORIES[category];
-  return count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`, [value]);
+  return count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?${andScope(category)}`, [value]);
 };
 
 // ตัดช่องว่างหัวท้าย ถ้าเหลือแต่ช่องว่างถือว่าไม่ได้กรอก
@@ -73,7 +92,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
         const { table, column } = CATEGORIES[category];
         const [rows] = await pool.query<RowDataPacket[]>(
           `SELECT ${column} AS value, COUNT(*) AS n FROM ${table}
-           WHERE ${column} IS NOT NULL GROUP BY ${column}`,
+           WHERE ${column} IS NOT NULL${andScope(category)} GROUP BY ${column}`,
         );
         for (const r of rows) usage.set(usageKey(category, r.value), Number(r.n));
       }),
@@ -147,10 +166,10 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
         // เปลี่ยนทุกค่าที่ตรงกับชื่อเดิม แม้ต่างกันแค่ตัวพิมพ์เล็ก-ใหญ่ (ตาม collation)
         if (value !== current.value) {
           const { table, column } = CATEGORIES[current.category];
-          await conn.execute(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`, [
-            value,
-            current.value,
-          ]);
+          await conn.execute(
+            `UPDATE ${table} SET ${column} = ? WHERE ${column} = ?${andScope(current.category)}`,
+            [value, current.value],
+          );
         }
         return { id: current.id, category: current.category, value, has_specs: hasSpecs };
       }).catch((err) => rethrowDbError(err, DB_MESSAGES));

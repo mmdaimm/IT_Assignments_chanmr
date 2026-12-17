@@ -226,6 +226,18 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
         KEY idx_activity_created (created_at)
       )`,
   },
+  {
+    // หมวด SOFTWARE ในหน้า Setting (รายชื่อโปรแกรม ใช้เป็นชื่ออุปกรณ์ประเภท SOFTWARE)
+    name: 'setting_options_software',
+    run: async () => {
+      await addEnumValues(
+        'setting_options',
+        'category',
+        ['DEVICE_TYPE', 'DEPARTMENT', 'LOCATION', 'CPU', 'RAM', 'HDD', 'VGA', 'MONITOR', 'SOFTWARE'],
+        'NOT NULL',
+      );
+    },
+  },
 ];
 
 /**

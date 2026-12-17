@@ -77,7 +77,8 @@ export type SettingCategory =
   | "RAM"
   | "HDD"
   | "VGA"
-  | "MONITOR";
+  | "MONITOR"
+  | "SOFTWARE"; // รายชื่อโปรแกรม (ใช้เป็นชื่ออุปกรณ์ประเภท SOFTWARE)
 
 export type SettingOption = {
   id: number;

@@ -67,13 +67,15 @@ import {
   DEVICE_EMPTY_FORM,
   hasMonitor,
   hasSpecs,
+  isSoftware,
   optionValues,
   withCurrent,
 } from "@/lib/constants";
 import { errorMessage, nullIfBlank as nz } from "@/lib/utils";
 
 const toForm = (d: Device): DeviceForm => ({
-  device_name: d.device_name,
+  // ใช้เฉพาะ SOFTWARE (ชื่อโปรแกรมที่เลือก) ประเภทอื่นตั้งชื่ออัตโนมัติตอนบันทึก
+  device_name: isSoftware(d.device_type) ? (d.device_name ?? "") : "",
   device_type: d.device_type,
   brand: d.brand ?? "",
   model: d.model ?? "",
@@ -166,8 +168,9 @@ export function DevicesView({
     Partial<Record<PictureSlot, File>>
   >({});
   // รูปที่บันทึกไว้แล้วของอุปกรณ์ที่กำลังแก้ไข
-  const [savedPictures, loadSavedPictures, setSavedPictures] =
-    useLoader<DevicePicture[]>([]);
+  const [savedPictures, loadSavedPictures, setSavedPictures] = useLoader<
+    DevicePicture[]
+  >([]);
 
   const field = (name: keyof DeviceForm) => ({
     value: form[name],
@@ -180,6 +183,8 @@ export function DevicesView({
 
   const isComputer = hasSpecs(settings, form.device_type);
   const showMonitor = hasMonitor(form.device_type);
+  // ซอฟต์แวร์: ไม่มีช่องสี และไม่มีรูป 5 รูป
+  const software = isSoftware(form.device_type);
   // ตัวเลือก dropdown จากหน้า Setting + ค่าเดิมของอุปกรณ์ที่กำลังแก้ (ถ้าไม่อยู่ในรายการ)
   const options = (category: SettingCategory, current: string) =>
     withCurrent(optionValues(settings, category), current);
@@ -217,6 +222,10 @@ export function DevicesView({
       setFormError("กรุณาเลือกประเภทอุปกรณ์");
       return;
     }
+    if (software && !form.device_name) {
+      setFormError("กรุณาเลือกชื่อโปรแกรม");
+      return;
+    }
     if (
       form.purchase_date &&
       form.warranty_expiry &&
@@ -227,7 +236,7 @@ export function DevicesView({
     }
     const editing = formMode === "edit" && editingId !== null;
     // เพิ่มอุปกรณ์ใหม่ต้องมีรูปครบทุกช่อง (แก้ไขไม่บังคับ เลือกเฉพาะช่องที่ต้องการเปลี่ยน)
-    if (!editing) {
+    if (!editing && !software) {
       const missing = PICTURE_SLOTS.filter((s) => !newPictures[s.key]);
       if (missing.length > 0) {
         setFormError(
@@ -242,13 +251,14 @@ export function DevicesView({
     setFormError(null);
     const payload = {
       // ตั้งชื่อใหม่ทุกครั้งที่บันทึก ให้ตรงกับข้อมูลล่าสุดเสมอ
-      device_name: autoName(form),
+      // SOFTWARE ใช้ชื่อโปรแกรมที่เลือก ประเภทอื่นตั้งชื่อใหม่ทุกครั้ง ให้ตรงกับข้อมูลล่าสุดเสมอ
+      device_name: software ? form.device_name : autoName(form),
       device_type: form.device_type,
       brand: nz(form.brand),
       model: nz(form.model),
       serial_number: nz(form.serial_number),
       teamview_id: nz(form.teamview_id),
-      color: nz(form.color),
+      color: software ? null : nz(form.color),
       cpu: nz(form.cpu),
       ram: nz(form.ram),
       vga: nz(form.vga),
@@ -257,7 +267,8 @@ export function DevicesView({
       monitor: showMonitor ? nz(form.monitor) : null,
       purchase_date: nz(form.purchase_date),
       warranty_expiry: nz(form.warranty_expiry),
-      status: form.status,
+      // เพิ่มใหม่ = พร้อมใช้งานทันที (ไม่มีช่องเลือกสถานะในหน้าเพิ่ม)
+      status: editing ? form.status : "AVAILABLE",
       notes: nz(form.notes),
     };
     let deviceId: number;
@@ -274,7 +285,7 @@ export function DevicesView({
       return;
     }
 
-    if (Object.keys(newPictures).length > 0) {
+    if (!software && Object.keys(newPictures).length > 0) {
       try {
         await uploadDevicePictures(deviceId, newPictures);
       } catch (err) {
@@ -358,14 +369,34 @@ export function DevicesView({
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               {/* ชื่อตั้งอัตโนมัติจากข้อมูลในฟอร์ม เปลี่ยนตามทันทีที่แก้ยี่ห้อ/รุ่น/Serial/TeamViewer */}
-              <Field label="ชื่ออุปกรณ์ (ตั้งอัตโนมัติ)">
-                <TextInput
-                  readOnly
-                  value={form.device_type ? autoName(form) : ""}
-                  placeholder="เลือกประเภทแล้วกรอกยี่ห้อ+รุ่น หรือ Serial"
-                  className="bg-muted/40"
-                />
-              </Field>
+              {software ? (
+                // SOFTWARE: เลือกชื่อโปรแกรมจากรายการในหน้า Setting (หมวด Software)
+                <Field
+                  label="ชื่อโปรแกรม"
+                  required
+                  hint={
+                    optionValues(settings, "SOFTWARE").length === 0
+                      ? "ยังไม่มีรายชื่อโปรแกรม เพิ่มได้ที่หน้าตั้งค่า หัวข้อ Software"
+                      : undefined
+                  }
+                >
+                  <SelectInput
+                    required
+                    {...field("device_name")}
+                    placeholder="- เลือกโปรแกรม -"
+                    options={options("SOFTWARE", form.device_name)}
+                  />
+                </Field>
+              ) : (
+                <Field label="ชื่ออุปกรณ์ (ตั้งอัตโนมัติ)">
+                  <TextInput
+                    readOnly
+                    value={form.device_type ? autoName(form) : ""}
+                    placeholder="เลือกประเภทแล้วกรอกยี่ห้อ+รุ่น หรือ Serial"
+                    className="bg-muted/40"
+                  />
+                </Field>
+              )}
               <Field label="ประเภท" required>
                 <SelectInput
                   required
@@ -375,7 +406,10 @@ export function DevicesView({
                 />
               </Field>
               <Field label="ยี่ห้อ">
-                <TextInput {...field("brand")} placeholder="ex. ยี่ห้อ dell, ยี่ห้อ hp" />
+                <TextInput
+                  {...field("brand")}
+                  placeholder="ex. ยี่ห้อ dell, ยี่ห้อ hp"
+                />
               </Field>
               <Field label="รุ่น">
                 <TextInput {...field("model")} placeholder="ex. รุ่น S2318H" />
@@ -389,25 +423,46 @@ export function DevicesView({
                   placeholder="ex. CN-0D5428-72201-467-6F9S"
                 />
               </Field>
-              <Field label="สี">
-                <TextInput {...field("color")} placeholder="ex. ดำ แดง ขาว" />
-              </Field>
+              {!software && (
+                <Field label="สี">
+                  <TextInput {...field("color")} placeholder="ex. ดำ แดง ขาว" />
+                </Field>
+              )}
               {isComputer && (
                 <>
                   <Field label="CPU">
-                    <SelectInput {...field("cpu")} placeholder="- CPU -" options={options("CPU", form.cpu)} />
+                    <SelectInput
+                      {...field("cpu")}
+                      placeholder="- CPU -"
+                      options={options("CPU", form.cpu)}
+                    />
                   </Field>
                   <Field label="RAM">
-                    <SelectInput {...field("ram")} placeholder="- RAM -" options={options("RAM", form.ram)} />
+                    <SelectInput
+                      {...field("ram")}
+                      placeholder="- RAM -"
+                      options={options("RAM", form.ram)}
+                    />
                   </Field>
                   <Field label="VGA">
-                    <SelectInput {...field("vga")} placeholder="- VGA -" options={options("VGA", form.vga)} />
+                    <SelectInput
+                      {...field("vga")}
+                      placeholder="- VGA -"
+                      options={options("VGA", form.vga)}
+                    />
                   </Field>
                   <Field label="HARDDISK">
-                    <SelectInput {...field("hdd")} placeholder="- Harddisk -" options={options("HDD", form.hdd)} />
+                    <SelectInput
+                      {...field("hdd")}
+                      placeholder="- Harddisk -"
+                      options={options("HDD", form.hdd)}
+                    />
                   </Field>
                   <Field label="TEAM VIEWER">
-                    <TextInput {...field("teamview_id")} placeholder="ex. 1212221111" />
+                    <TextInput
+                      {...field("teamview_id")}
+                      placeholder="ex. 1212221111"
+                    />
                   </Field>
                 </>
               )}
@@ -434,27 +489,29 @@ export function DevicesView({
                 />
               </Field>
             </div>
-            {/* สถานะ */}
-            <div className="flex flex-wrap items-center gap-6 pt-1">
-              <span className="text-xs font-semibold text-foreground">
-                สถานะ
-              </span>
-              {(["AVAILABLE", "REPAIR", "RETIRED"] as const).map((s) => (
-                <label
-                  key={s}
-                  className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold"
-                >
-                  <input
-                    type="radio"
-                    name="device-status"
-                    checked={form.status === s}
-                    onChange={() => setForm((f) => ({ ...f, status: s }))}
-                    className="h-4 w-4"
-                  />
-                  <span>{DEVICE_STATUS_LABEL[s]}</span>
-                </label>
-              ))}
-            </div>
+            {/* สถานะ: เฉพาะตอนแก้ไข อุปกรณ์ใหม่เป็น "พร้อมใช้งาน" เสมอ */}
+            {editingId !== null && (
+              <div className="flex flex-wrap items-center gap-6 pt-1">
+                <span className="text-xs font-semibold text-foreground">
+                  สถานะ
+                </span>
+                {(["AVAILABLE", "REPAIR", "RETIRED"] as const).map((s) => (
+                  <label
+                    key={s}
+                    className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold"
+                  >
+                    <input
+                      type="radio"
+                      name="device-status"
+                      checked={form.status === s}
+                      onChange={() => setForm((f) => ({ ...f, status: s }))}
+                      className="h-4 w-4"
+                    />
+                    <span>{DEVICE_STATUS_LABEL[s]}</span>
+                  </label>
+                ))}
+              </div>
+            )}
 
             {/* รายละเอียดเพิ่มเติม */}
             <div className="space-y-1.5">
@@ -468,39 +525,48 @@ export function DevicesView({
               />
             </div>
 
-            {/* รูปภาพประกอบ 5 ช่อง: หน้าแก้ไขแสดงแค่ชื่อไฟล์เดิม เลือกไฟล์ใหม่เพื่อแทนที่ */}
-            {savedPictures === null && (
-              <p className="text-xs text-muted-foreground">กำลังโหลดรายชื่อรูป...</p>
+            {/* รูปภาพประกอบ 5 ช่อง: หน้าแก้ไขแสดงแค่ชื่อไฟล์เดิม เลือกไฟล์ใหม่เพื่อแทนที่ (ซอฟต์แวร์ไม่มีรูป) */}
+            {!software && (
+              <>
+                {savedPictures === null && (
+                  <p className="text-xs text-muted-foreground">
+                    กำลังโหลดรายชื่อรูป...
+                  </p>
+                )}
+                {savedPictures === "error" && (
+                  <p className="text-xs text-rose-500">
+                    โหลดรายชื่อรูปเดิมไม่สำเร็จ (ยังเลือกไฟล์ใหม่เพื่อแทนที่ได้)
+                  </p>
+                )}
+                <div className="grid gap-4 pt-1 md:grid-cols-2">
+                  {PICTURE_SLOTS.map((slot) => (
+                    <AttachmentUploadSlot
+                      key={slot.key}
+                      label={slot.label}
+                      required={formMode === "add"}
+                      fileName={pictureFileName(slot.key)}
+                      onSelectFile={(file) =>
+                        setNewPictures((prev) => ({
+                          ...prev,
+                          [slot.key]: file,
+                        }))
+                      }
+                      // ล้างได้เฉพาะไฟล์ที่เพิ่งเลือก (กลับไปใช้รูปเดิม) รูปที่บันทึกแล้วลบไม่ได้
+                      onClearFile={
+                        newPictures[slot.key]
+                          ? () =>
+                              setNewPictures((prev) => {
+                                const next = { ...prev };
+                                delete next[slot.key];
+                                return next;
+                              })
+                          : undefined
+                      }
+                    />
+                  ))}
+                </div>
+              </>
             )}
-            {savedPictures === "error" && (
-              <p className="text-xs text-rose-500">
-                โหลดรายชื่อรูปเดิมไม่สำเร็จ (ยังเลือกไฟล์ใหม่เพื่อแทนที่ได้)
-              </p>
-            )}
-            <div className="grid gap-4 pt-1 md:grid-cols-2">
-              {PICTURE_SLOTS.map((slot) => (
-                <AttachmentUploadSlot
-                  key={slot.key}
-                  label={slot.label}
-                  required={formMode === "add"}
-                  fileName={pictureFileName(slot.key)}
-                  onSelectFile={(file) =>
-                    setNewPictures((prev) => ({ ...prev, [slot.key]: file }))
-                  }
-                  // ล้างได้เฉพาะไฟล์ที่เพิ่งเลือก (กลับไปใช้รูปเดิม) รูปที่บันทึกแล้วลบไม่ได้
-                  onClearFile={
-                    newPictures[slot.key]
-                      ? () =>
-                          setNewPictures((prev) => {
-                            const next = { ...prev };
-                            delete next[slot.key];
-                            return next;
-                          })
-                      : undefined
-                  }
-                />
-              ))}
-            </div>
             <FormError>{formError}</FormError>
 
             {/* Bottom Actions */}
@@ -601,8 +667,12 @@ export function DevicesView({
                       <RowActions
                         label={displayName}
                         onView={() => openView(item)}
-                        onEdit={canManage ? () => openEditForm(item) : undefined}
-                        onDelete={canManage ? () => openDelete(item) : undefined}
+                        onEdit={
+                          canManage ? () => openEditForm(item) : undefined
+                        }
+                        onDelete={
+                          canManage ? () => openDelete(item) : undefined
+                        }
                       />
                     </td>
                   </tr>
@@ -637,10 +707,16 @@ export function DevicesView({
             {
               title: "ข้อมูลอุปกรณ์",
               fields: [
-                { label: "ประเภท", value: viewing.device_type, icon: LaptopIcon },
+                {
+                  label: "ประเภท",
+                  value: viewing.device_type,
+                  icon: LaptopIcon,
+                },
                 {
                   label: "ยี่ห้อ / รุ่น",
-                  value: [viewing.brand, viewing.model].filter(Boolean).join(" "),
+                  value: [viewing.brand, viewing.model]
+                    .filter(Boolean)
+                    .join(" "),
                   icon: BriefcaseIcon,
                 },
                 {
@@ -650,13 +726,17 @@ export function DevicesView({
                   ),
                   icon: HashIcon,
                 },
-                { label: "สี", value: viewing.color, icon: ShapesIcon },
+                ...(isSoftware(viewing.device_type)
+                  ? []
+                  : [{ label: "สี", value: viewing.color, icon: ShapesIcon }]),
                 ...(viewing.teamview_id
                   ? [
                       {
                         label: "TeamViewer ID",
                         value: (
-                          <span className="font-mono">{viewing.teamview_id}</span>
+                          <span className="font-mono">
+                            {viewing.teamview_id}
+                          </span>
                         ),
                         icon: Link2Icon,
                       },
@@ -676,11 +756,22 @@ export function DevicesView({
                     fields: [
                       { label: "CPU", value: viewing.cpu, icon: CpuIcon },
                       { label: "RAM", value: viewing.ram, icon: LayersIcon },
-                      { label: "Harddisk", value: viewing.hdd, icon: PackageIcon },
+                      {
+                        label: "Harddisk",
+                        value: viewing.hdd,
+                        icon: PackageIcon,
+                      },
                       { label: "VGA", value: viewing.vga, icon: MonitorIcon },
                       // Monitor แสดงเฉพาะประเภทที่มีจอ (หรือข้อมูลเก่าที่บันทึกไว้แล้ว)
                       ...(hasMonitor(viewing.device_type) || viewing.monitor
-                        ? [{ label: "Monitor", value: viewing.monitor, icon: MonitorIcon, wide: true }]
+                        ? [
+                            {
+                              label: "Monitor",
+                              value: viewing.monitor,
+                              icon: MonitorIcon,
+                              wide: true,
+                            },
+                          ]
                         : []),
                     ],
                   },
@@ -690,7 +781,12 @@ export function DevicesView({
                     {
                       title: "หน้าจอ",
                       fields: [
-                        { label: "Monitor", value: viewing.monitor, icon: MonitorIcon, wide: true },
+                        {
+                          label: "Monitor",
+                          value: viewing.monitor,
+                          icon: MonitorIcon,
+                          wide: true,
+                        },
                       ],
                     },
                   ]
@@ -700,7 +796,11 @@ export function DevicesView({
                   {
                     title: "การซื้อและประกัน",
                     fields: [
-                      { label: "วันที่ซื้อ", value: viewing.purchase_date, icon: CalendarIcon },
+                      {
+                        label: "วันที่ซื้อ",
+                        value: viewing.purchase_date,
+                        icon: CalendarIcon,
+                      },
                       {
                         label: "หมดประกัน",
                         icon: ShieldCheckIcon,
@@ -728,50 +828,57 @@ export function DevicesView({
                   },
                 ]
               : []),
-            {
-              title: "รูปภาพ",
-              content:
-                viewPictures === null ? (
-                  <DetailEmpty>กำลังโหลด...</DetailEmpty>
-                ) : viewPictures === "error" ? (
-                  <DetailEmpty>โหลดรูปภาพไม่สำเร็จ</DetailEmpty>
-                ) : (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                    {PICTURE_SLOTS.map((slot) => {
-                      const pic = viewPictures.find((p) => p.slot_key === slot.key);
-                      return (
-                        <figure key={slot.key} className="space-y-1.5">
-                          {pic ? (
-                            // กดเพื่อเปิดรูปขนาดเต็มในแท็บใหม่
-                            <a
-                              href={fileUrl(pic.file_path)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="block overflow-hidden rounded-xl border border-border bg-muted/40 transition-opacity hover:opacity-90"
-                            >
-                              {/* รูปมาจาก API (ผ่าน /api ต้องส่ง cookie log in) จึงใช้ img ธรรมดาแทน next/image */}
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={fileUrl(pic.file_path)}
-                                alt={slot.label}
-                                loading="lazy"
-                                className="aspect-[4/3] w-full object-cover"
-                              />
-                            </a>
-                          ) : (
-                            <div className="flex aspect-[4/3] items-center justify-center rounded-xl border border-dashed border-border text-xs text-muted-foreground">
-                              ไม่มีรูป
-                            </div>
-                          )}
-                          <figcaption className="text-center text-xs text-muted-foreground">
-                            {slot.label}
-                          </figcaption>
-                        </figure>
-                      );
-                    })}
-                  </div>
-                ),
-            },
+            // ซอฟต์แวร์ไม่มีรูป ไม่แสดงหัวข้อรูปภาพ
+            ...(isSoftware(viewing.device_type)
+              ? []
+              : [
+                  {
+                    title: "รูปภาพ",
+                    content:
+                      viewPictures === null ? (
+                        <DetailEmpty>กำลังโหลด...</DetailEmpty>
+                      ) : viewPictures === "error" ? (
+                        <DetailEmpty>โหลดรูปภาพไม่สำเร็จ</DetailEmpty>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                          {PICTURE_SLOTS.map((slot) => {
+                            const pic = viewPictures.find(
+                              (p) => p.slot_key === slot.key,
+                            );
+                            return (
+                              <figure key={slot.key} className="space-y-1.5">
+                                {pic ? (
+                                  // กดเพื่อเปิดรูปขนาดเต็มในแท็บใหม่
+                                  <a
+                                    href={fileUrl(pic.file_path)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="block overflow-hidden rounded-xl border border-border bg-muted/40 transition-opacity hover:opacity-90"
+                                  >
+                                    {/* รูปมาจาก API (ผ่าน /api ต้องส่ง cookie log in) จึงใช้ img ธรรมดาแทน next/image */}
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={fileUrl(pic.file_path)}
+                                      alt={slot.label}
+                                      loading="lazy"
+                                      className="aspect-[4/3] w-full object-cover"
+                                    />
+                                  </a>
+                                ) : (
+                                  <div className="flex aspect-[4/3] items-center justify-center rounded-xl border border-dashed border-border text-xs text-muted-foreground">
+                                    ไม่มีรูป
+                                  </div>
+                                )}
+                                <figcaption className="text-center text-xs text-muted-foreground">
+                                  {slot.label}
+                                </figcaption>
+                              </figure>
+                            );
+                          })}
+                        </div>
+                      ),
+                  },
+                ]),
             {
               title: `ประวัติการจับคู่${Array.isArray(history) ? ` (${history.length})` : ""}`,
               content:

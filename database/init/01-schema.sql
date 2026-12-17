@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS device_assignments (
 -- ตัวเลือกของ dropdown ที่แก้ได้จากหน้า Setting
 CREATE TABLE IF NOT EXISTS setting_options (
   id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  category   ENUM('DEVICE_TYPE','DEPARTMENT','LOCATION','CPU','RAM','HDD','VGA','MONITOR') NOT NULL,
+  category   ENUM('DEVICE_TYPE','DEPARTMENT','LOCATION','CPU','RAM','HDD','VGA','MONITOR','SOFTWARE') NOT NULL,  -- SOFTWARE = รายชื่อโปรแกรม
   value      VARCHAR(100) NOT NULL,
   -- ใช้เฉพาะ DEVICE_TYPE: TRUE = ฟอร์มอุปกรณ์แสดงช่องสเปคคอม (CPU/RAM/VGA/HDD/TeamViewer)
   has_specs  BOOLEAN NOT NULL DEFAULT FALSE,
@@ -91,6 +91,7 @@ INSERT IGNORE INTO setting_options (category, value, has_specs) VALUES
   ('DEVICE_TYPE', 'PRINTER',     FALSE),
   ('DEVICE_TYPE', 'NETWORK',     FALSE),
   ('DEVICE_TYPE', 'PHONE',       FALSE),
+  ('DEVICE_TYPE', 'SOFTWARE',    FALSE),  -- ไม่มีสีและรูป (it_support_chanmr/lib/constants.ts isSoftware)
   ('DEPARTMENT',  'IT',          FALSE),
   ('DEPARTMENT',  'HR',          FALSE),
   ('DEPARTMENT',  'Accounting',  FALSE),
