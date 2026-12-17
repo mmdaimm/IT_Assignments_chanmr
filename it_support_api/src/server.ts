@@ -14,8 +14,12 @@ import authRoutes from './routes/auth';
 import profileRoutes from './routes/profile';
 import requestsRoutes from './routes/requests';
 import { AUTH_ENABLED, canManage, findSessionUser } from './lib/auth';
+import { activityOnSend } from './lib/activity';
 
-const app = Fastify({ logger: true });
+// req.ip = IP ของผู้ใช้จริง (ใช้เก็บใน activity log)
+// API ไม่เปิดให้เข้าตรง ทุก request ผ่าน Next.js (rewrite /api) มาก่อน 1 ทอด
+// จึงเชื่อ X-Forwarded-For แค่ตัวท้ายสุดที่ Next.js/reverse proxy ต่อท้ายให้ (ผู้ใช้ปลอมค่าข้างหน้าได้ แต่ไม่มีผล)
+const app = Fastify({ logger: true, trustProxy: (_addr, hop) => hop === 0 });
 
 
 const start = async () => {
@@ -62,6 +66,9 @@ const start = async () => {
       throw new HttpError(403, 'เฉพาะแผนก IT เท่านั้นที่เพิ่ม แก้ไข หรือลบข้อมูลได้');
     }
   });
+
+  // เก็บ log การเพิ่ม/แก้ไข/ลบ และการเปิดดูเอกสารที่เซ็นแล้ว (รวมที่ถูกปฏิเสธ เช่น 403)
+  app.addHook('onSend', activityOnSend);
 
   await app.register(multipart, {
     limits: {

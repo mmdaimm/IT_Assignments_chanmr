@@ -61,3 +61,15 @@ VALUES
 (8, 8, '2025-05-10', NULL, 'รับ Desktop สำหรับงาน HR'),
 (11, 9, '2025-06-01', NULL, 'รับ Monitor สำหรับงาน Engineering'),
 (12, 10, '2025-06-15', NULL, 'รับ Monitor สำหรับงาน Marketing');
+
+-- ตัวเลือกใน dropdown หน้า Setting: เพิ่มค่าที่มีอยู่ในข้อมูลตัวอย่างด้านบน (รันหลัง INSERT ข้อมูลเสมอ)
+-- dropdown จะได้มีค่าเดิมครบ และแก้ชื่อหรือลบจากหน้า Setting ได้
+INSERT IGNORE INTO setting_options (category, value)
+  SELECT DISTINCT 'DEVICE_TYPE', device_type FROM devices WHERE device_type <> ''
+  UNION SELECT DISTINCT 'DEPARTMENT', department FROM employees WHERE department <> ''
+  UNION SELECT DISTINCT 'LOCATION',   location   FROM employees WHERE location   <> ''
+  UNION SELECT DISTINCT 'CPU',        cpu        FROM devices   WHERE cpu        <> ''
+  UNION SELECT DISTINCT 'RAM',        ram        FROM devices   WHERE ram        <> ''
+  UNION SELECT DISTINCT 'HDD',        hdd        FROM devices   WHERE hdd        <> ''
+  UNION SELECT DISTINCT 'VGA',        vga        FROM devices   WHERE vga        <> ''
+  UNION SELECT DISTINCT 'MONITOR',    monitor    FROM devices   WHERE monitor    <> '';

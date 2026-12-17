@@ -100,7 +100,7 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       )`,
   },
   {
-    // ใบคำขอเบิกอุปกรณ์จากหน้า "ขอเบิกอุปกรณ์" (ตรงกับ database/init/06-requests.sql)
+    // ใบคำขอเบิกอุปกรณ์จากหน้า "ขอเบิกอุปกรณ์" (ตรงกับ database/init/01-schema.sql)
     name: 'device_requests',
     sql: `
       CREATE TABLE IF NOT EXISTS device_requests (
@@ -203,6 +203,28 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
     run: async () => {
       await addColumnIfMissing('device_requests', 'receipt_device_id', 'INT UNSIGNED NULL AFTER review_note');
     },
+  },
+  {
+    // log การใช้งาน (ตรงกับ database/init/01-schema.sql)
+    name: 'activity_logs',
+    sql: `
+      CREATE TABLE IF NOT EXISTS activity_logs (
+        id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        -- ผู้ใช้ (เก็บรหัส/ชื่อ ณ ตอนนั้นไว้ด้วย ไม่ทำ FK ลบพนักงานแล้วประวัติยังอยู่)
+        employee_id   INT UNSIGNED NULL,
+        employee_code VARCHAR(20)  NULL,
+        employee_name VARCHAR(201) NULL,
+        action        ENUM('LOGIN','LOGOUT','CREATE','UPDATE','DELETE','VIEW') NOT NULL,
+        description   VARCHAR(255) NOT NULL,                 -- เช่น 'แก้ไขอุปกรณ์ #12', 'อนุมัติใบขอเบิก #3'
+        method        VARCHAR(10)  NULL,
+        path          VARCHAR(255) NULL,
+        status_code   SMALLINT UNSIGNED NULL,                -- 4xx/5xx = ทำไม่สำเร็จ (เช่น 403 ไม่มีสิทธิ์)
+        ip            VARCHAR(45)  NULL,
+        user_agent    VARCHAR(255) NULL,                     -- browser/อุปกรณ์ที่ใช้
+        created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_activity_employee (employee_id, created_at),
+        KEY idx_activity_created (created_at)
+      )`,
   },
 ];
 

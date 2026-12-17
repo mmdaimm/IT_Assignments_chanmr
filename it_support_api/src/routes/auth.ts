@@ -15,6 +15,9 @@ import {
 } from '../lib/auth';
 import { authorizeUrl, fetchLineProfile, lineConfig } from '../lib/line';
 import { text } from '../lib/schema';
+import { logActivity } from '../lib/activity';
+
+type LogUser = Parameters<typeof logActivity>[1];
 
 // cookie ชั่วคราวระหว่างไปหน้า LINE แล้วกลับมา (กัน CSRF + replay ด้วย state/nonce)
 const LINE_AUTH_COOKIE = 'line_auth';
@@ -106,7 +109,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const [rows] = await pool.query<RowDataPacket[]>(
-        'SELECT id, status FROM employees WHERE line_user_id = ?',
+        'SELECT id, employee_code, first_name, last_name, status FROM employees WHERE line_user_id = ?',
         [profile.userId],
       );
       const employee = rows[0];
@@ -120,6 +123,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
           [profile.displayName, profile.pictureUrl, employee.id],
         );
         await startSession(reply, employee.id);
+        await logActivity(req, employee as LogUser, 'LOGIN', 'เข้าสู่ระบบด้วย LINE');
         return toApp(reply, '/');
       }
 
@@ -177,7 +181,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
       ]);
 
       const [rows] = await pool.query<RowDataPacket[]>(
-        'SELECT id, phone, status, line_user_id FROM employees WHERE employee_code = ?',
+        'SELECT id, employee_code, first_name, last_name, phone, status, line_user_id FROM employees WHERE employee_code = ?',
         [req.body.employee_code.trim()],
       );
       const employee = rows[0];
@@ -222,6 +226,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
       await pool.execute('DELETE FROM line_link_requests WHERE id = ?', [link.id]);
       clearCookie(reply, LINE_LINK_COOKIE);
       await startSession(reply, employee.id);
+      await logActivity(req, employee as LogUser, 'LOGIN', 'ผูกบัญชี LINE และเข้าสู่ระบบครั้งแรก');
       return { ok: true };
     },
   );
@@ -235,6 +240,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
 
   /* -------------------------------- log out ------------------------------- */
   app.post('/logout', async (req, reply) => {
+    if (req.user) await logActivity(req, req.user, 'LOGOUT', 'ออกจากระบบ');
     await endSession(req, reply);
     return reply.code(204).send();
   });
