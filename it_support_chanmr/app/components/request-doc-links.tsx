@@ -7,19 +7,24 @@ import { EyeIcon, FileTextIcon, PrinterIcon } from "./icons";
  * ปุ่มดูเอกสารของใบเบิก 4 ปุ่ม: ใบเบิก / ใบเบิกที่เซ็น / ใบรับ / ใบรับที่เซ็น
  * เอกสารที่ยังไม่มีจะแสดงเป็นปุ่มจางกดไม่ได้
  * newTab = เปิดทุกปุ่มในแท็บใหม่ (ใช้ในหน้าที่ไม่อยากให้ผู้ใช้หลุดออกจากหน้า)
+ * signedOnly = แสดงเฉพาะเอกสารที่ผู้ขอเซ็นแล้วอัปโหลด (ใบเบิกที่เซ็น / ใบรับที่เซ็น)
  */
 export function RequestDocLinks({
   request: r,
   newTab,
+  signedOnly,
 }: {
   request: Pick<DeviceRequest, "id" | "status" | "has_signed" | "has_receipt">;
   newTab?: boolean;
+  signedOnly?: boolean;
 }) {
   return (
     <>
-      <ActionLink href={`/request/${r.id}`} icon={FileTextIcon} external={newTab}>
-        ใบเบิก
-      </ActionLink>
+      {!signedOnly && (
+        <ActionLink href={`/request/${r.id}`} icon={FileTextIcon} external={newTab}>
+          ใบเบิก
+        </ActionLink>
+      )}
       <ActionLink
         href={r.has_signed ? signedDocumentUrl(r.id, "signed") : undefined}
         icon={EyeIcon}
@@ -28,14 +33,16 @@ export function RequestDocLinks({
       >
         ใบเบิกที่เซ็น
       </ActionLink>
-      <ActionLink
-        href={hasReceipt(r) ? `/request/${r.id}/receipt` : undefined}
-        icon={PrinterIcon}
-        external={newTab}
-        disabledTitle="ใบรับพิมพ์ได้หลังอนุมัติ"
-      >
-        ใบรับ
-      </ActionLink>
+      {!signedOnly && (
+        <ActionLink
+          href={hasReceipt(r) ? `/request/${r.id}/receipt` : undefined}
+          icon={PrinterIcon}
+          external={newTab}
+          disabledTitle="ใบรับพิมพ์ได้หลังอนุมัติ"
+        >
+          ใบรับ
+        </ActionLink>
+      )}
       <ActionLink
         href={r.has_receipt ? signedDocumentUrl(r.id, "receipt") : undefined}
         icon={EyeIcon}

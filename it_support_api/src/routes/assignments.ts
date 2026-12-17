@@ -91,6 +91,26 @@ const assertAssignable = async (deviceId?: number, employeeId?: number) => {
   }
 };
 
+// อุปกรณ์ที่ IT เลือกไว้ตอนอนุมัติใบเบิกของพนักงานคนนี้ จะจับคู่ได้เมื่อเอกสารครบแล้ว
+// (ผู้ขออัปโหลดทั้งใบเบิกและใบรับที่เซ็นแล้ว)
+const assertRequestDocsComplete = async (deviceId: number, employeeId: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT request_no, signed_file IS NOT NULL AS has_signed, receipt_file IS NOT NULL AS has_receipt
+       FROM device_requests
+      WHERE status = 'APPROVED' AND receipt_device_id = ? AND employee_id = ?
+        AND (signed_file IS NULL OR receipt_file IS NULL)
+      LIMIT 1`,
+    [deviceId, employeeId],
+  );
+  if (rows.length === 0) return;
+  const missing = [!rows[0].has_signed && 'ใบเบิก', !rows[0].has_receipt && 'ใบรับ']
+    .filter(Boolean)
+    .join('และ');
+  throw badRequest(
+    `ใบเบิก ${rows[0].request_no} เอกสารยังไม่ครบ (ยังไม่ได้อัปโหลด${missing}ที่เซ็นแล้ว) จึงยังจับคู่ไม่ได้`,
+  );
+};
+
 // วันที่คืนต้องไม่ก่อนวันที่เบิก (รูปแบบ YYYY-MM-DD เทียบแบบข้อความได้)
 const assertDates = (assignedAt?: string | null, returnedAt?: string | null) => {
   if (assignedAt && returnedAt && returnedAt < assignedAt) {
@@ -111,6 +131,7 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
     { schema: { body: createBody(bodyProps, ['device_id', 'employee_id', 'assigned_at']) } },
     async (req, reply) => {
       await assertAssignable(req.body.device_id, req.body.employee_id);
+      await assertRequestDocsComplete(req.body.device_id!, req.body.employee_id!);
       assertDates(req.body.assigned_at, req.body.returned_at);
       const id = await insertRow('device_assignments', req.body, COLUMNS).catch((err) =>
         rethrowDbError(err, DB_MESSAGES),

@@ -23,6 +23,10 @@ import {
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { RequestDocLinks } from "../components/request-doc-links";
 
+/** รายการจากใบเบิกที่ผู้ขอยังอัปโหลดใบเบิก/ใบรับที่เซ็นแล้วไม่ครบ = ยังจับคู่ไม่ได้ */
+const docsIncomplete = (item: PairingDraftItem) =>
+  !!item.request && !(item.request.has_signed && item.request.has_receipt);
+
 type PairingDraftItem = {
   employee: Employee;
   device: Device;
@@ -249,7 +253,8 @@ export function PairingView({
       queue.filter(
         (item) =>
           item.device.status !== "AVAILABLE" ||
-          item.latestAssignment?.returned_at === null,
+          item.latestAssignment?.returned_at === null ||
+          docsIncomplete(item),
       ),
     [queue],
   );
@@ -501,8 +506,9 @@ export function PairingView({
                 queue.map((item, idx) => {
                   const last = item.latestAssignment;
                   const isStillHeld = last?.returned_at === null;
+                  const waitingDocs = docsIncomplete(item);
                   const isAvailable =
-                    item.device.status === "AVAILABLE" && !isStillHeld;
+                    item.device.status === "AVAILABLE" && !isStillHeld && !waitingDocs;
                   const isComputer =
                     item.device.device_type === "LAPTOP" ||
                     item.device.device_type === "DESKTOP";
@@ -548,7 +554,7 @@ export function PairingView({
                         )}
                         {item.request && (
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
-                            <RequestDocLinks request={item.request} newTab />
+                            <RequestDocLinks request={item.request} signedOnly />
                           </div>
                         )}
                         <div className="mt-0.5 text-xs text-muted-foreground">
@@ -581,14 +587,18 @@ export function PairingView({
                           className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
                             isAvailable
                               ? "bg-emerald-100 text-emerald-800"
-                              : "bg-rose-100 text-rose-800"
+                              : waitingDocs && item.device.status === "AVAILABLE" && !isStillHeld
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-rose-100 text-rose-800"
                           }`}
                         >
                           {isAvailable
                             ? "พร้อมจับคู่"
                             : isStillHeld
                               ? "ยังไม่คืนเครื่อง"
-                              : "เครื่องส่งซ่อม"}
+                              : item.device.status !== "AVAILABLE"
+                                ? "เครื่องส่งซ่อม"
+                                : "รอเอกสารครบ"}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-xs">
@@ -644,7 +654,8 @@ export function PairingView({
             รายการ
             {blockedItems.length > 0 && (
               <span className="ml-2 font-medium text-rose-600">
-                (มี {blockedItems.length} รายการที่อุปกรณ์ยังไม่พร้อมจับคู่
+                (มี {blockedItems.length} รายการที่ยังไม่พร้อมจับคู่
+                (อุปกรณ์ไม่ว่าง หรือเอกสารใบเบิก/ใบรับที่เซ็นยังไม่ครบ)
                 กรุณาลบออกก่อนบันทึก)
               </span>
             )}
