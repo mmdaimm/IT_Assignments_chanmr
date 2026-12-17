@@ -197,6 +197,13 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       await addColumnIfMissing('device_requests', 'receipt_uploaded_at', 'DATETIME NULL');
     },
   },
+  {
+    // อุปกรณ์ในคลังที่ IT เลือกมาใส่ใบรับตอนอนุมัติ (อ้างอิงเท่านั้น ไม่จับคู่ให้อัตโนมัติ ไม่ทำ FK)
+    name: 'device_requests_receipt_device',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'receipt_device_id', 'INT UNSIGNED NULL AFTER review_note');
+    },
+  },
 ];
 
 /**

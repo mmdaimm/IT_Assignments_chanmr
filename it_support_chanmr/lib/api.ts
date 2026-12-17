@@ -435,6 +435,8 @@ export type DeviceRequest = {
   reviewed_at: string | null;
   /** เหตุผล/หมายเหตุจาก IT */
   review_note: string | null;
+  /** อุปกรณ์ในคลังที่ IT เลือกมาใส่ใบรับ (อ้างอิงเท่านั้น ไม่ได้จับคู่ให้) */
+  receipt_device_id: number | null;
   /** รายละเอียดใบรับที่ IT กรอกตอนอนุมัติ (เบิก = อุปกรณ์, อัพเกรด = รายการอัพเกรด) */
   receipt_device_name: string | null;
   receipt_brand: string | null;
@@ -519,5 +521,5 @@ export const reviewDeviceRequest = (
   id: number,
   status: ReviewStatus,
   note: string | null,
-  receipt?: ReceiptInput,
+  receipt?: ReceiptInput & { receipt_device_id: number | null },
 ) => send<DeviceRequest>("PATCH", `/requests/${id}/review`, { status, note, ...receipt });

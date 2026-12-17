@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS device_requests (
   reviewed_at        DATETIME NULL,
   review_note        VARCHAR(255) NULL,                  -- เหตุผล (บังคับตอนไม่อนุมัติ)
   -- ใบรับ: IT กรอกตอนอนุมัติ (เบิก = รายละเอียดอุปกรณ์, อัพเกรด = รายการอัพเกรด)
+  receipt_device_id     INT UNSIGNED NULL,             -- อุปกรณ์ในคลังที่เลือก (อ้างอิงเท่านั้น ไม่ทำ FK)
   receipt_device_name   VARCHAR(150) NULL,
   receipt_brand         VARCHAR(100) NULL,
   receipt_model         VARCHAR(100) NULL,

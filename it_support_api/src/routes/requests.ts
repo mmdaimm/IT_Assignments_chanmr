@@ -41,7 +41,7 @@ const SELECT_SQL = `
          DATE_FORMAT(signed_uploaded_at, '%Y-%m-%d %H:%i') AS signed_uploaded_at,
          reviewed_by_name, review_note,
          DATE_FORMAT(reviewed_at, '%Y-%m-%d %H:%i') AS reviewed_at,
-         receipt_device_name, receipt_brand, receipt_model, receipt_serial, receipt_code,
+         receipt_device_id, receipt_device_name, receipt_brand, receipt_model, receipt_serial, receipt_code,
          receipt_spec, receipt_upgrade_items,
          receipt_file IS NOT NULL AS has_receipt,
          DATE_FORMAT(receipt_uploaded_at, '%Y-%m-%d %H:%i') AS receipt_uploaded_at,
@@ -94,6 +94,21 @@ const receiptProps = {
 type ReceiptKey = keyof typeof receiptProps;
 const RECEIPT_KEYS = Object.keys(receiptProps) as ReceiptKey[];
 
+/** อุปกรณ์ที่เลือกใส่ใบรับต้องมีอยู่ สถานะใช้งานได้ และไม่ได้ถูกจับคู่กับใครอยู่ */
+const assertDeviceFree = async (deviceId: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT d.status,
+            EXISTS (SELECT 1 FROM device_assignments a
+                    WHERE a.device_id = d.id AND a.returned_at IS NULL) AS in_use
+     FROM devices d WHERE d.id = ?`,
+    [deviceId],
+  );
+  const d = rows[0];
+  if (!d) throw badRequest('ไม่พบอุปกรณ์ที่เลือก');
+  if (d.status !== 'AVAILABLE') throw badRequest('อุปกรณ์ที่เลือกอยู่ระหว่างซ่อมหรือปลดระวางแล้ว');
+  if (d.in_use) throw badRequest('อุปกรณ์ที่เลือกถูกจับคู่กับพนักงานอยู่ กรุณาเลือกตัวอื่น');
+};
+
 const requireUser = (req: FastifyRequest) => {
   if (!req.user) throw new HttpError(401, 'กรุณาเข้าสู่ระบบก่อนส่งใบขอเบิก');
   return req.user;
@@ -133,7 +148,12 @@ const findOwnRequest = async (id: number, userId: number) => {
 const signedPath = (fileName: string) => path.join(REQUEST_UPLOAD_DIR, path.basename(fileName));
 
 type ReviewStatus = 'APPROVED' | 'REJECTED';
-type ReviewBody = { status: ReviewStatus; note?: string | null } & Partial<Record<ReceiptKey, string | null>>;
+type ReviewBody = {
+  status: ReviewStatus;
+  note?: string | null;
+  /** อุปกรณ์ในคลังที่ IT เลือกมาใส่ใบรับ (ไม่จับคู่ให้อัตโนมัติ แค่อ้างอิง) */
+  receipt_device_id?: number | null;
+} & Partial<Record<ReceiptKey, string | null>>;
 
 /**
  * ไฟล์ที่ผู้ขออัปโหลดได้ 2 ชนิด
@@ -283,6 +303,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
             status: { type: 'string', enum: ['APPROVED', 'REJECTED'] },
             note: nullableText(255),
             ...receiptProps,
+            receipt_device_id: { type: ['integer', 'null'], minimum: 1 },
           },
           ['status'],
         ),
@@ -314,15 +335,19 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           throw badRequest('กรุณากรอกชื่ออุปกรณ์สำหรับใบรับ');
         }
       }
+      // อุปกรณ์ที่เลือกจากคลัง (ใบเบิกเท่านั้น) ต้องยังว่างอยู่ตอนอนุมัติ
+      const deviceId =
+        status === 'APPROVED' && row.request_type !== 'UPGRADE' ? (req.body.receipt_device_id ?? null) : null;
+      if (deviceId) await assertDeviceFree(deviceId);
 
       const reviewer = req.user ? `${req.user.first_name} ${req.user.last_name}` : null;
       // เงื่อนไข status ซ้ำใน UPDATE กันกรณีผู้ขอยกเลิก/IT อีกคนดำเนินการพร้อมกัน
       const [res] = await pool.execute<ResultSetHeader>(
         `UPDATE device_requests
          SET status = ?, review_note = ?, reviewed_by = ?, reviewed_by_name = ?, reviewed_at = NOW(),
-             ${RECEIPT_KEYS.map((k) => `${k} = ?`).join(', ')}
+             receipt_device_id = ?, ${RECEIPT_KEYS.map((k) => `${k} = ?`).join(', ')}
          WHERE id = ? AND status = 'PENDING'`,
-        [status, note, req.user?.id ?? null, reviewer, ...RECEIPT_KEYS.map((k) => receipt[k]), id],
+        [status, note, req.user?.id ?? null, reviewer, deviceId, ...RECEIPT_KEYS.map((k) => receipt[k]), id],
       );
       if (res.affectedRows === 0) throw conflict('ใบนี้ถูกดำเนินการไปแล้ว');
       return findRequest(id);

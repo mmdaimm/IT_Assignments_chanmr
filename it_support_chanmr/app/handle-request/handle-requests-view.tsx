@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   reviewDeviceRequest,
   signedDocumentUrl,
+  type Device,
   type DeviceRequest,
   type ReceiptInput,
   type RequestStatus,
@@ -29,6 +30,7 @@ import { ALL, useRefreshOnReturn, useServerState, useTableList } from "../compon
 import { CheckCircleIcon, EyeIcon, FileTextIcon, PrinterIcon, XIcon } from "../components/icons";
 import { FilterToolbarCard, TableCardShell } from "../components/management-views";
 import { formatDate } from "../request/format";
+import { DevicePicker, deviceLabel, deviceSpec } from "./device-picker";
 import { ReviewInfo } from "../request/review-info";
 
 /* ========================================================================== */
@@ -93,7 +95,7 @@ const EMPTY_RECEIPT: ReceiptForm = {
 
 /** ช่องรายละเอียดเครื่องในใบรับ (ใบเบิก) ความยาวตรงกับ API */
 const DEVICE_FIELDS: { key: keyof ReceiptInput; label: string; max: number; placeholder?: string; wide?: boolean }[] = [
-  { key: "receipt_device_name", label: "ชื่ออุปกรณ์", max: 150, placeholder: "เช่น คอมพิวเตอร์ตั้งโต๊ะ", wide: true },
+  { key: "receipt_device_name", label: "ชื่ออุปกรณ์", max: 150, placeholder: "กดเพื่อเลือกอุปกรณ์ที่ว่าง หรือพิมพ์ชื่อเอง", wide: true },
   { key: "receipt_brand", label: "ยี่ห้อ", max: 100 },
   { key: "receipt_model", label: "รุ่น", max: 100 },
   { key: "receipt_serial", label: "S/N / S/T", max: 100 },
@@ -113,7 +115,14 @@ const UPGRADE_ITEMS_MAX = 300;
 const requestSummary = (r: DeviceRequest) =>
   `ขอ${REQUEST_TYPE_LABEL[r.request_type]} ${r.device_type}${r.quantity ? ` × ${r.quantity}` : ""}`;
 
-export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) {
+export function HandleRequestsView({
+  requests,
+  freeDevices,
+}: {
+  requests: DeviceRequest[];
+  /** อุปกรณ์ว่างในคลัง ให้เลือกใส่ใบรับตอนอนุมัติ */
+  freeDevices: Device[];
+}) {
   const [items, setItems] = useServerState(requests);
   useRefreshOnReturn();
   const router = useRouter();
@@ -139,6 +148,8 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
   );
   const [note, setNote] = useState("");
   const [receipt, setReceipt] = useState<ReceiptForm>(EMPTY_RECEIPT);
+  // อุปกรณ์ในคลังที่เลือกใส่ใบรับ (null = พิมพ์เอง)
+  const [receiptDevice, setReceiptDevice] = useState<Device | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -146,6 +157,7 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
     setReviewing({ request, status });
     setNote("");
     // ใบอัพเกรด: ตั้งต้นรายการอัพเกรดจากรายละเอียดที่ผู้ขอกรอก IT แก้ได้
+    setReceiptDevice(null);
     setReceipt({
       ...EMPTY_RECEIPT,
       receipt_upgrade_items:
@@ -153,6 +165,13 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
     });
     setError(null);
   };
+
+  // อุปกรณ์ที่ถูกเลือกใส่ใบรับของใบที่อนุมัติแล้ว (ยังว่างในคลังเพราะไม่ได้จับคู่ให้) เตือนตอนเลือกซ้ำ
+  const takenBy = new Map(
+    items
+      .filter((r) => r.status === "APPROVED" && r.receipt_device_id)
+      .map((r) => [r.receipt_device_id as number, r.request_no]),
+  );
 
   const handleReview = async () => {
     if (!reviewing) return;
@@ -182,7 +201,9 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
         reviewing.request.id,
         reviewing.status,
         trimmed || null,
-        reviewing.status === "APPROVED" ? receiptInput : undefined,
+        reviewing.status === "APPROVED"
+          ? { ...receiptInput, receipt_device_id: isUpgrade ? null : (receiptDevice?.id ?? null) }
+          : undefined,
       );
       setItems((all) => all.map((r) => (r.id === saved.id ? saved : r)));
       setReviewing(null);
@@ -389,6 +410,23 @@ export function HandleRequestsView({ requests }: { requests: DeviceRequest[] }) 
               upgrade={reviewing.request.request_type === "UPGRADE"}
               value={receipt}
               onChange={(key, v) => setReceipt((f) => ({ ...f, [key]: v }))}
+              devices={freeDevices}
+              preferType={reviewing.request.device_type}
+              takenBy={takenBy}
+              picked={receiptDevice}
+              onPick={(d) => {
+                setReceiptDevice(d);
+                // เติมช่องใบรับจากข้อมูลอุปกรณ์ (CODE ไม่มีในข้อมูลอุปกรณ์ คงค่าเดิม แก้ต่อได้ทุกช่อง)
+                setReceipt((f) => ({
+                  ...f,
+                  receipt_device_name: deviceLabel(d).slice(0, 150),
+                  receipt_brand: (d.brand ?? "").slice(0, 100),
+                  receipt_model: (d.model ?? "").slice(0, 100),
+                  receipt_serial: (d.serial_number ?? "").slice(0, 100),
+                  receipt_spec: deviceSpec(d).slice(0, 255),
+                }));
+              }}
+              onUnpick={() => setReceiptDevice(null)}
             />
           )}
           <label className="mt-4 block">
@@ -420,10 +458,22 @@ function ReceiptFields({
   upgrade,
   value,
   onChange,
+  devices,
+  preferType,
+  takenBy,
+  picked,
+  onPick,
+  onUnpick,
 }: {
   upgrade: boolean;
   value: ReceiptForm;
   onChange: (key: keyof ReceiptInput, v: string) => void;
+  devices: Device[];
+  preferType: string;
+  takenBy: Map<number, string>;
+  picked: Device | null;
+  onPick: (d: Device) => void;
+  onUnpick: () => void;
 }) {
   return (
     <fieldset className="rounded-xl border border-border p-4 text-left">
@@ -455,21 +505,49 @@ function ReceiptFields({
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           {DEVICE_FIELDS.map((f) => (
-            <Field
-              key={f.key}
-              label={f.label}
-              required={f.key === "receipt_device_name"}
-              className={f.wide ? "sm:col-span-2" : ""}
-            >
-              <TextInput
-                size="sm"
+            <Fragment key={f.key}>
+              <Field
+                label={f.label}
                 required={f.key === "receipt_device_name"}
-                maxLength={f.max}
-                placeholder={f.placeholder}
-                value={value[f.key]}
-                onChange={(e) => onChange(f.key, e.target.value)}
-              />
-            </Field>
+                className={f.wide ? "sm:col-span-2" : ""}
+              >
+                {f.key === "receipt_device_name" ? (
+                  <DevicePicker
+                    devices={devices}
+                    preferType={preferType}
+                    takenBy={takenBy}
+                    value={value.receipt_device_name}
+                    maxLength={f.max}
+                    placeholder={f.placeholder}
+                    onType={(v) => onChange("receipt_device_name", v)}
+                    onPick={onPick}
+                  />
+                ) : (
+                  <TextInput
+                    size="sm"
+                    maxLength={f.max}
+                    placeholder={f.placeholder}
+                    value={value[f.key]}
+                    onChange={(e) => onChange(f.key, e.target.value)}
+                  />
+                )}
+              </Field>
+              {f.key === "receipt_device_name" && (
+                <p className="-mt-1.5 text-2xs text-muted-foreground sm:col-span-2">
+                  {picked ? (
+                    <>
+                      เลือกจากคลัง: <span className="font-medium text-foreground">{deviceLabel(picked)}</span>
+                      {picked.serial_number && ` (S/N ${picked.serial_number})`} · ไม่ได้จับคู่ให้ จับคู่เองที่หน้าจับคู่อุปกรณ์ ·{" "}
+                      <button type="button" onClick={onUnpick} className="font-medium text-primary hover:underline">
+                        ยกเลิกการเลือก
+                      </button>
+                    </>
+                  ) : (
+                    `กดที่ช่องเพื่อเลือกจากอุปกรณ์ที่ว่าง (${devices.length} รายการ) หรือพิมพ์ชื่อเอง`
+                  )}
+                </p>
+              )}
+            </Fragment>
           ))}
         </div>
       )}

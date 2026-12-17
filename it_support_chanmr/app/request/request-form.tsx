@@ -161,6 +161,7 @@ export function RequestForm({
       reviewed_by_name: null,
       reviewed_at: null,
       review_note: null,
+      receipt_device_id: null,
       receipt_device_name: null,
       receipt_brand: null,
       receipt_model: null,
