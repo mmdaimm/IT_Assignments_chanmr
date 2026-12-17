@@ -254,8 +254,8 @@ export function DevicesView({
       // SOFTWARE ใช้ชื่อโปรแกรมที่เลือก ประเภทอื่นตั้งชื่อใหม่ทุกครั้ง ให้ตรงกับข้อมูลล่าสุดเสมอ
       device_name: software ? form.device_name : autoName(form),
       device_type: form.device_type,
-      brand: nz(form.brand),
-      model: nz(form.model),
+      brand: software ? null : nz(form.brand),
+      model: software ? null : nz(form.model),
       serial_number: nz(form.serial_number),
       teamview_id: nz(form.teamview_id),
       color: software ? null : nz(form.color),
@@ -405,15 +405,23 @@ export function DevicesView({
                   options={options("DEVICE_TYPE", form.device_type)}
                 />
               </Field>
-              <Field label="ยี่ห้อ">
-                <TextInput
-                  {...field("brand")}
-                  placeholder="ex. ยี่ห้อ dell, ยี่ห้อ hp"
-                />
-              </Field>
-              <Field label="รุ่น">
-                <TextInput {...field("model")} placeholder="ex. รุ่น S2318H" />
-              </Field>
+              {/* ซอฟต์แวร์ไม่มียี่ห้อ/รุ่น (ชื่อโปรแกรมเลือกจากหน้าตั้งค่าแทน) */}
+              {!software && (
+                <>
+                  <Field label="ยี่ห้อ">
+                    <TextInput
+                      {...field("brand")}
+                      placeholder="ex. ยี่ห้อ dell, ยี่ห้อ hp"
+                    />
+                  </Field>
+                  <Field label="รุ่น">
+                    <TextInput
+                      {...field("model")}
+                      placeholder="ex. รุ่น S2318H"
+                    />
+                  </Field>
+                </>
+              )}
               <Field
                 label="Serial Number / Service Tag ของอุปกรณ์"
                 hint="สามารถดูรหัสได้ที่ตัวอุปกรณ์ด้านบน หรือด้านข้างของอุปกรณ์"
@@ -712,13 +720,17 @@ export function DevicesView({
                   value: viewing.device_type,
                   icon: LaptopIcon,
                 },
-                {
-                  label: "ยี่ห้อ / รุ่น",
-                  value: [viewing.brand, viewing.model]
-                    .filter(Boolean)
-                    .join(" "),
-                  icon: BriefcaseIcon,
-                },
+                ...(isSoftware(viewing.device_type)
+                  ? []
+                  : [
+                      {
+                        label: "ยี่ห้อ / รุ่น",
+                        value: [viewing.brand, viewing.model]
+                          .filter(Boolean)
+                          .join(" "),
+                        icon: BriefcaseIcon,
+                      },
+                    ]),
                 {
                   label: "Serial Number / Service Tag",
                   value: viewing.serial_number && (
