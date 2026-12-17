@@ -184,12 +184,8 @@ const UPLOAD_KINDS = {
 } as const;
 type UploadKind = keyof typeof UPLOAD_KINDS;
 
-/**
- * ชั่วคราว: เปิดหน้าจัดการใบเบิกให้ทุกแผนก (เห็นทุกใบ เปิดใบที่เซ็นของทุกคน อนุมัติ/ไม่อนุมัติ/ยกเลิกได้)
- * ตั้งเป็น false เพื่อกลับไปเป็นเฉพาะแผนก IT (ต้องแก้ REVIEW_OPEN_TO_ALL ของหน้าเว็บให้ตรงกันด้วย)
- */
-const REVIEW_OPEN_TO_ALL = true;
-const canReview = (user: FastifyRequest['user']) => REVIEW_OPEN_TO_ALL || canManage(user);
+/** แผนก IT เท่านั้นที่เห็นทุกใบ เปิดไฟล์ที่เซ็นของทุกคน และอนุมัติ/ไม่อนุมัติได้ */
+const canReview = (user: FastifyRequest['user']) => canManage(user);
 
 const isDuplicate = (err: unknown) =>
   (err as { code?: unknown } | null)?.code === DB_ERR.DUPLICATE;
@@ -291,11 +287,10 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
 
   // แผนก IT ตรวจใบ: อนุมัติ (ไม่ต้องรอเอกสารครบ) พร้อมกรอกรายละเอียดใบรับ หรือไม่อนุมัติ (ต้องระบุเหตุผล)
   // ใบเบิก: ต้องมีชื่ออุปกรณ์  ใบอัพเกรด: ต้องมีรายการอัพเกรด
-  // ไม่ใช่ anyEmployee = เฉพาะแผนก IT (ตรวจใน server.ts) ตอนนี้เปิดให้ทุกแผนกชั่วคราวด้วย REVIEW_OPEN_TO_ALL
+  // ไม่ใช่ anyEmployee = เฉพาะแผนก IT (hook ใน server.ts ตอบ 403 ให้แผนกอื่น)
   app.patch<{ Params: { id: number }; Body: ReviewBody }>(
     '/:id/review',
     {
-      config: { anyEmployee: REVIEW_OPEN_TO_ALL },
       schema: {
         params: idParams,
         body: createBody(

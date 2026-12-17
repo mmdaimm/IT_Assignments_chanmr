@@ -204,8 +204,3 @@ export function approvalDisplay(r: Pick<DeviceRequest, "status">) {
 export const canUploadSigned = (r: Pick<DeviceRequest, "status">) =>
   r.status === "PENDING" || r.status === "APPROVED";
 
-/**
- * ชั่วคราว: หน้าจัดการใบเบิกเปิดให้ทุกแผนก ตั้งเป็น false เพื่อกลับไปเป็นเฉพาะแผนก IT
- * ต้องแก้ REVIEW_OPEN_TO_ALL ใน it_support_api/src/routes/requests.ts ให้ตรงกันด้วย
- */
-export const REVIEW_OPEN_TO_ALL = true;
