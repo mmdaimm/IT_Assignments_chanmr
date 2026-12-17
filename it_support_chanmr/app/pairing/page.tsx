@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import {
   getAssignments,
   getCanManage,
+  getDeviceRequests,
   getDevices,
   getEmployees,
 } from "@/lib/server-api";
@@ -19,17 +20,21 @@ async function PairingData() {
     );
   }
 
-  const [employees, devices, assignments] = await Promise.all([
+  const [employees, devices, assignments, requests] = await Promise.all([
     getEmployees(),
     getDevices(),
     getAssignments(),
+    getDeviceRequests(),
   ]);
+  // ใบเบิกที่อนุมัติแล้วและ IT เลือกอุปกรณ์จากคลังไว้ ขึ้นในตารางรอจับคู่ให้อัตโนมัติ
+  const approvedRequests = requests.filter((r) => r.status === "APPROVED" && r.receipt_device_id);
 
   return (
     <PairingView
       employees={employees}
       devices={devices}
       assignments={assignments}
+      approvedRequests={approvedRequests}
     />
   );
 }

@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRefreshOnReturn, useServerState } from "../components/hooks";
 import {
   createAssignment,
   getAssignments,
   type Device,
   type DeviceAssignmentRow,
+  type DeviceRequest,
   type Employee,
 } from "@/lib/api";
 import { inputClass } from "../components/form-fields";
@@ -24,20 +26,61 @@ type PairingDraftItem = {
   employee: Employee;
   device: Device;
   latestAssignment: DeviceAssignmentRow | null;
+  /** มาจากใบเบิกที่อนุมัติแล้ว (IT เลือกอุปกรณ์ไว้ตอนอนุมัติ) */
+  request?: Pick<DeviceRequest, "id" | "request_no">;
 };
+
+/**
+ * ใบเบิกที่อนุมัติแล้วแต่ยังไม่ได้จับคู่ = ยังไม่มีการจับคู่อุปกรณ์ชิ้นนั้นกับผู้ขอ
+ * ตั้งแต่วันที่อนุมัติ (ถ้าจับคู่แล้วคืนเครื่องภายหลัง ใบนั้นก็ไม่กลับมาอีก)
+ */
+function requestItems(
+  requests: DeviceRequest[],
+  employees: Employee[],
+  devices: Device[],
+  assignments: DeviceAssignmentRow[],
+  latestByDevice: Map<number, DeviceAssignmentRow>,
+): PairingDraftItem[] {
+  const items: PairingDraftItem[] = [];
+  for (const r of requests) {
+    const device = devices.find((d) => d.id === r.receipt_device_id);
+    const employee = employees.find((e) => e.id === r.employee_id && e.status === "ACTIVE");
+    if (!device || !employee) continue;
+    const approvedOn = (r.reviewed_at ?? r.created_at).slice(0, 10);
+    const paired = assignments.some(
+      (a) =>
+        a.device_id === device.id &&
+        a.employee_id === employee.id &&
+        a.assigned_at.slice(0, 10) >= approvedOn,
+    );
+    if (paired) continue;
+    items.push({
+      employee,
+      device,
+      latestAssignment: latestByDevice.get(device.id) ?? null,
+      request: { id: r.id, request_no: r.request_no },
+    });
+  }
+  return items;
+}
 
 export function PairingView({
   employees,
   devices,
   assignments,
+  approvedRequests,
 }: {
   employees: Employee[];
   devices: Device[];
   assignments: DeviceAssignmentRow[];
+  /** ใบเบิกที่อนุมัติแล้วและเลือกอุปกรณ์จากคลังไว้ */
+  approvedRequests: DeviceRequest[];
 }) {
   // ข้อมูลพนักงาน/อุปกรณ์มาจาก server ตอนเปิดหน้า ส่วนประวัติการจับคู่โหลดใหม่หลังบันทึกทุกครั้ง
   const [latestAssignments, setLatestAssignments] =
-    useState<DeviceAssignmentRow[]>(assignments);
+    useServerState<DeviceAssignmentRow[]>(assignments);
+  // กลับมาหน้านี้ = โหลดใบเบิกที่เพิ่งอนุมัติ/ประวัติจับคู่ล่าสุด
+  useRefreshOnReturn();
 
   // State สำหรับค้นหาและเลือกพนักงาน (เฉพาะ ACTIVE)
   const [empSearch, setEmpSearch] = useState("");
@@ -80,6 +123,35 @@ export function PairingView({
     }
     return map;
   }, [latestAssignments]);
+
+  // ใบเบิกที่อนุมัติแล้ว: ใส่ลงตารางให้เอง (ข้อมูลจาก server เปลี่ยน = คำนวณใหม่)
+  // ใบที่ผู้ใช้กดลบออกจากตารางเอง ไม่ใส่กลับเข้ามาอีกจนกว่าจะเปิดหน้าใหม่
+  const [dismissed, setDismissed] = useState<Set<number>>(() => new Set());
+  const [syncedFrom, setSyncedFrom] = useState<{
+    requests: DeviceRequest[];
+    assignments: DeviceAssignmentRow[];
+  } | null>(null);
+  if (
+    !syncedFrom ||
+    syncedFrom.requests !== approvedRequests ||
+    syncedFrom.assignments !== latestAssignments
+  ) {
+    setSyncedFrom({ requests: approvedRequests, assignments: latestAssignments });
+    const fromRequests = requestItems(
+      approvedRequests,
+      employees,
+      devices,
+      latestAssignments,
+      latestAssignmentByDevice,
+    ).filter((i) => !dismissed.has(i.request!.id));
+    setQueue((prev) => {
+      const manual = prev.filter((i) => !i.request);
+      return [
+        ...fromRequests.filter((i) => !manual.some((m) => m.device.id === i.device.id)),
+        ...manual,
+      ];
+    });
+  }
 
   // 1. กรองพนักงานเฉพาะ ACTIVE + คำค้นหา (รหัส, ชื่อ, นามสกุล, แผนก)
   const activeEmployees = useMemo(() => {
@@ -156,6 +228,8 @@ export function PairingView({
   };
 
   const handleRemoveFromQueue = (deviceId: number) => {
+    const req = queue.find((item) => item.device.id === deviceId)?.request;
+    if (req) setDismissed((prev) => new Set(prev).add(req.id));
     setQueue((prev) => prev.filter((item) => item.device.id !== deviceId));
   };
 
@@ -186,7 +260,9 @@ export function PairingView({
           employee_id: item.employee.id,
           assigned_at: assignedAt,
           returned_at: null,
-          note: nullIfBlank(note),
+          // รายการจากใบเบิก: ไม่ได้ใส่หมายเหตุ = อ้างอิงเลขที่ใบเบิก
+          note:
+            nullIfBlank(note) ?? (item.request ? `ตามใบเบิก ${item.request.request_no}` : null),
         });
         successCount++;
       } catch (err) {
@@ -455,6 +531,11 @@ export function PairingView({
                           {item.employee.employee_code} ·{" "}
                           {item.employee.first_name} {item.employee.last_name}
                         </div>
+                        {item.request && (
+                          <span className="mt-1 inline-block rounded bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                            จากใบเบิก {item.request.request_no}
+                          </span>
+                        )}
                         <div className="mt-0.5 text-xs text-muted-foreground">
                           แผนก: {item.employee.department ?? "-"}
                         </div>
