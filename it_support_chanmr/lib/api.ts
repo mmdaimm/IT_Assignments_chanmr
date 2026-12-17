@@ -451,7 +451,7 @@ export type DeviceRequest = {
 };
 
 export type DeviceRequestInput = Pick<DeviceRequest, "device_type" | "details" | "programs"> & {
-  position: string;
+  position: string | null;
   request_type: NewRequestType;
 };
 

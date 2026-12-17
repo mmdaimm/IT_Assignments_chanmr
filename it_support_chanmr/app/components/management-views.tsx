@@ -1,7 +1,6 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ArrowUpDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   PencilIcon,
@@ -166,7 +165,6 @@ export function TableCardShell({
               title="สลับลำดับการเรียง"
               className="ml-2 inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
             >
-              <ArrowUpDownIcon size={13} />
               <span>{newestFirst ? "NEW → OLD" : "OLD → NEW"}</span>
             </button>
           )}

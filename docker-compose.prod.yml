@@ -1,0 +1,78 @@
+# สำหรับ server จริง (HTTPS ผ่าน reverse proxy เช่น Nginx ของ Plesk หรือ Caddy)
+# ใช้: docker compose -f docker-compose.prod.yml up -d --build
+#
+# ต่างจาก docker-compose.yml (dev):
+# - frontend build แบบ production (dockerfile.prod) ไม่ mount โค้ด ไม่มี hot reload
+# - เปิดพอร์ตเฉพาะ frontend ที่ 127.0.0.1:3000 ให้ reverse proxy ส่งต่อมา (เครื่องอื่นเข้าตรงไม่ได้)
+# - API และ DB ไม่เปิดพอร์ตออกนอก docker (หน้าเว็บเรียก API ผ่าน /api ภายในอยู่แล้ว)
+# - เปิดระบบ log in และ cookie แบบ Secure เป็นค่าเริ่มต้น
+#
+# ค่าที่ต้องตั้งใน .env ข้างไฟล์นี้ (ดู .env.example): MYSQL_*, CORS_ORIGIN, LINE_*
+# เปลี่ยน AUTH_ENABLED ต้อง build frontend ใหม่ (ค่าถูกฝังตอน build)
+
+services:
+  frontend:
+    build:
+      context: ./it_support_chanmr
+      dockerfile: dockerfile.prod
+      args:
+        NEXT_PUBLIC_AUTH_ENABLED: ${AUTH_ENABLED:-true}
+        API_URL: http://api:4000
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
+
+  api:
+    build:
+      context: ./it_support_api
+      dockerfile: dockerfile
+    restart: unless-stopped
+    volumes:
+      # ไฟล์ที่อัปโหลด (รูปอุปกรณ์ ใบที่เซ็นแล้ว) อยู่นอก container ไม่หายตอน rebuild
+      - uploads_data:/app/uploads
+    environment:
+      PORT: 4000
+      CORS_ORIGIN: ${CORS_ORIGIN:?ตั้ง CORS_ORIGIN ใน .env เช่น https://it.chanmr.com}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: ${MYSQL_USER:?ตั้ง MYSQL_USER ใน .env}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?ตั้ง MYSQL_PASSWORD ใน .env}
+      DB_NAME: ${MYSQL_DATABASE:?ตั้ง MYSQL_DATABASE ใน .env}
+      # API กับ DB อยู่ใน docker network ส่วนตัวเดียวกัน (DB ไม่เปิดพอร์ตออกนอก)
+      DB_ALLOW_PUBLIC_KEY: "true"
+      AUTH_ENABLED: ${AUTH_ENABLED:-true}
+      LINE_CHANNEL_ID: ${LINE_CHANNEL_ID:?ตั้ง LINE_CHANNEL_ID ใน .env}
+      LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:?ตั้ง LINE_CHANNEL_SECRET ใน .env}
+      # ต้องตรงกับ Callback URL ใน LINE Developers ทุกตัวอักษร
+      LINE_CALLBACK_URL: ${LINE_CALLBACK_URL:?ตั้ง LINE_CALLBACK_URL ใน .env เช่น https://it.chanmr.com/api/auth/line/callback}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TZ: Asia/Bangkok
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?ตั้ง MYSQL_ROOT_PASSWORD ใน .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: Asia/Bangkok
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    # ไม่เปิดพอร์ต: เข้า DB ด้วย docker compose -f docker-compose.prod.yml exec db mysql ...
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db_data:
+  uploads_data:

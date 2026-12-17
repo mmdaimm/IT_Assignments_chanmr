@@ -51,8 +51,8 @@ const SELECT_SQL = `
 
 // details/programs ยาวสุด 200 ตัว ให้พอดีช่องในเอกสาร A4 (ตรงกับ REQUEST_TEXT_MAX ของหน้าเว็บ)
 const bodyProps = {
-  // ตำแหน่งของผู้ขอ (ตาราง employees ไม่มีตำแหน่ง ผู้ขอกรอกเองในใบ)
-  position: text(100),
+  // ตำแหน่งของผู้ขอ (ไม่บังคับ ตาราง employees ไม่มีตำแหน่ง ผู้ขอกรอกเองในใบ ว่าง = เขียนเองในเอกสาร)
+  position: nullableText(100),
   // ช่อง "มีความประสงค์ที่จะดำเนินการ" ในใบ: ขอเบิก / ขออัพเกรด
   request_type: { type: 'string', enum: ['WITHDRAW', 'UPGRADE'] },
   // ประเภทการเบิก/อัพเกรด ค่าที่ใช้ได้ตรวจกับตาราง setting_options ใน assertKnownDeviceType
@@ -62,7 +62,7 @@ const bodyProps = {
 } as const;
 
 type RequestBody = {
-  position: string;
+  position?: string | null;
   request_type: 'WITHDRAW' | 'UPGRADE';
   device_type: string;
   details?: string | null;
@@ -207,13 +207,12 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     {
       config: { anyEmployee: true },
       schema: {
-        body: createBody(bodyProps, ['position', 'request_type', 'device_type']),
+        body: createBody(bodyProps, ['request_type', 'device_type']),
       },
     },
     async (req, reply) => {
       const user = requireUser(req);
       const body = req.body;
-      if (!body.position.trim()) throw badRequest('กรุณากรอกตำแหน่ง');
       await assertKnownDeviceType(body.device_type);
 
       // ข้อมูลผู้ขอ ณ วันที่ขอ (ดึงจาก DB ไม่รับจาก client)
@@ -226,7 +225,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
 
       const row = {
         ...body,
-        position: body.position.trim(),
+        position: body.position?.trim() || null,
         employee_id: user.id,
         requester_name: `${e.first_name} ${e.last_name}`,
         employee_code: e.employee_code,

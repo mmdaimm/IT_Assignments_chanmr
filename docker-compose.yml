@@ -5,7 +5,7 @@ services:
       context: ./it_support_chanmr
       dockerfile: dockerfile # แยกไฟล์ Dockerfile สำหรับ dev
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./it_support_chanmr:/app          # ซิงค์โค้ดจากเครื่องเข้าคอนเทนเนอร์
       - /app/node_modules        # ป้องกันไม่ให้ node_modules ในเครื่องทับของในคอนเทนเนอร์
@@ -27,13 +27,14 @@ services:
     container_name: it_support_api
     restart: unless-stopped
     ports:
-      - "4000:4000"
+      # เปิดเฉพาะในเครื่องนี้ (npm run dev บนเครื่องเรียก API ผ่าน localhost:4000) เครื่องอื่นเข้าไม่ได้
+      - "127.0.0.1:4000:4000"
     volumes:
       # เก็บรูปที่อัปโหลดไว้นอก container ไม่ให้หายตอน rebuild
       - uploads_data:/app/uploads
     environment:
       PORT: 4000
-      CORS_ORIGIN: http://localhost:3000
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       DB_HOST: db
       DB_PORT: 3306
       DB_USER: ${MYSQL_USER}

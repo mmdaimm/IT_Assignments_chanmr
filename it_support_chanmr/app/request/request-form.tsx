@@ -70,7 +70,7 @@ export function RequestForm({
   });
 
   const toInput = (): DeviceRequestInput => ({
-    position: form.position.trim(),
+    position: nullIfBlank(form.position),
     request_type: form.request_type,
     device_type: form.device_type,
     details: nullIfBlank(form.details),
@@ -216,9 +216,8 @@ export function RequestForm({
           </p>
         </div>
         <div className="border-b border-border px-6 pt-5 pb-4">
-          <Field label="ตำแหน่ง" required className="max-w-md">
+          <Field label="ตำแหน่ง" className="max-w-md">
             <TextInput
-              required
               maxLength={100}
               placeholder="เช่น เจ้าหน้าที่บัญชี"
               {...field("position")}

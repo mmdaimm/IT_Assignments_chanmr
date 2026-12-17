@@ -1,0 +1,10 @@
+# ไม่ส่งไฟล์เหล่านี้เข้า image (COPY . .)
+# .env* มีค่าของเครื่อง dev และอาจมีรหัสผ่าน ค่าของ production ส่งผ่าน docker-compose.prod.yml
+node_modules
+.next
+.env*
+!.env.example
+.git
+*.log
+dockerfile
+dockerfile.prod

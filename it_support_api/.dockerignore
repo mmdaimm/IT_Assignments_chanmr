@@ -1,0 +1,8 @@
+# ไม่ส่งไฟล์เหล่านี้เข้า build context (.env มีรหัสผ่านของเครื่อง dev)
+node_modules
+dist
+uploads
+.env*
+!.env.example
+.git
+*.log
