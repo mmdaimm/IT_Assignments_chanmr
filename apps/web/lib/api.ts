@@ -1,0 +1,546 @@
+export type DeviceInput = Partial<
+  Omit<Device, "id" | "created_at" | "updated_at">
+>;
+
+export type Employee = {
+  id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department: string | null;
+  location: string | null;
+  email: string | null;
+  phone: string | null;
+  status: "ACTIVE" | "INACTIVE";
+  device_count: number;
+  /** ผูกบัญชี LINE แล้วหรือยัง (ใช้ log in) */
+  line_linked: boolean;
+};
+
+export type Device = {
+  id: number;
+  device_name: string;
+  device_type: DeviceType;
+  brand: string | null;
+  model: string | null;
+  serial_number: string | null;
+  teamview_id: string | null;
+  color: string | null;
+  cpu: string | null;
+  vga: string | null;
+  ram: string | null;
+  hdd: string | null;
+  monitor: string | null;
+  purchase_date: string | null;
+  warranty_expiry: string | null;
+  status: "AVAILABLE" | "REPAIR" | "RETIRED";
+  notes: string | null;
+};
+
+export type Device_assignments = {
+  id: number;
+  device_id: number;
+  employee_id: number;
+  assigned_at: string;
+  returned_at: string;
+  note: string;
+};
+
+export type DeviceAssignmentRow = {
+  id: number;
+  device_id: number;
+  employee_id: number;
+  assigned_at: string;
+  returned_at: string | null;
+  note: string | null;
+  device_name: string;
+  device_type: Device["device_type"];
+  brand: string | null;
+  model: string | null;
+  serial_number: string | null;
+  teamview_id: string | null;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department: string | null;
+};
+
+// ประเภทอุปกรณ์เพิ่ม/แก้ได้จากหน้า Setting จึงเป็น string ไม่ใช่รายการตายตัว
+export type DeviceType = string;
+
+export type SettingCategory =
+  | "DEVICE_TYPE"
+  | "DEPARTMENT"
+  | "LOCATION"
+  | "CPU"
+  | "RAM"
+  | "HDD"
+  | "VGA"
+  | "MONITOR"
+  | "SOFTWARE"; // รายชื่อโปรแกรม (ใช้เป็นชื่ออุปกรณ์ประเภท SOFTWARE)
+
+export type SettingOption = {
+  id: number;
+  category: SettingCategory;
+  value: string;
+  has_specs: boolean; // ใช้กับ DEVICE_TYPE: แสดงช่องสเปคคอมในฟอร์มอุปกรณ์
+  is_software: boolean; // ใช้กับ DEVICE_TYPE: ชื่อเลือกจากหมวด SOFTWARE, ไม่มียี่ห้อ/รุ่น/สี/รูป
+  usage_count: number; // จำนวนอุปกรณ์/พนักงานที่ใช้ค่านี้อยู่
+};
+export type DeviceStatus = "active" | "maintenance" | "inactive";
+
+// ฟังก์ชันในไฟล์นี้ใช้ฝั่ง browser (client component)
+// - เรียกผ่าน /api ของหน้าเว็บ (rewrite ใน next.config.ts) cookie log in จึงไปด้วยเอง
+// - หน้า server component ใช้ lib/server-api.ts แทน (ต้องส่ง cookie ต่อให้ API เอง)
+export const API_BASE = "/api";
+
+/** session หมดอายุ/ยังไม่ log in: กลับไปหน้า log in */
+function handleUnauthorized(res: Response) {
+  if (res.status === 401 && typeof window !== "undefined") {
+    window.location.replace("/login");
+  }
+}
+
+async function request<T>(path: string): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { cache: "no-store" });
+  handleUnauthorized(res);
+  if (!res.ok) throw new Error(`เรียก API ไม่สำเร็จ (${res.status}) ${path}`);
+  return res.json() as Promise<T>;
+}
+
+async function send<T>(
+  method: "POST" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      // ห้ามส่ง Content-Type json ตอนไม่มี body (เช่น DELETE) เพราะ Fastify จะตอบ 400
+      ...(body !== undefined && {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    });
+  } catch {
+    throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+  }
+  handleUnauthorized(res);
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.message ?? "บันทึกไม่สำเร็จ");
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+/**
+ * ชื่ออุปกรณ์อัตโนมัติ
+ * 1. มีทั้งยี่ห้อและรุ่น   → "ยี่ห้อ รุ่น" (ทุกประเภท รวม DESKTOP)
+ * 2. มีไม่ครบ           → Serial
+ * 3. ไม่มี Serial        → TeamViewer ID (กรณี DESKTOP คอมประกอบ)
+ * ถ้าไม่มีค่าเลย ใช้ยี่ห้อหรือรุ่นที่มี แล้วค่อยใช้ชื่อประเภท
+ */
+export function getDeviceDisplayName(d: {
+  device_type: Device["device_type"];
+  brand?: string | null;
+  model?: string | null;
+  serial_number?: string | null;
+  teamview_id?: string | null;
+}): string {
+  const brand = d.brand?.trim() ?? "";
+  const model = d.model?.trim() ?? "";
+  const serial = d.serial_number?.trim() ?? "";
+  const tv = d.teamview_id?.trim() ?? "";
+
+  if (brand && model) return `${brand} ${model}`;
+  return serial || tv || brand || model || d.device_type;
+}
+
+export const createDevice = (input: DeviceInput) =>
+  send<Device>("POST", "/devices", input);
+export const updateDevice = (id: number, input: DeviceInput) =>
+  send<Device>("PATCH", `/devices/${id}`, input);
+// ลบถาวร: API ยอมเฉพาะอุปกรณ์ที่ปลดระวางแล้วและไม่มีประวัติการเบิก
+export const deleteDevice = (id: number) =>
+  send<void>("DELETE", `/devices/${id}`);
+
+/* ---------------------------- รูปภาพอุปกรณ์ ---------------------------- */
+
+// ช่องรูปของอุปกรณ์ทุกชิ้น (key ต้องตรงกับ slot_key ที่เก็บใน DB)
+export const PICTURE_SLOTS = [
+  { key: "requisitionForm", label: "รูปใบเบิกอุปกรณ์" },
+  { key: "receiptForm", label: "รูปใบรับอุปกรณ์" },
+  { key: "devicePhoto1", label: "รูปอุปกรณ์ 1" },
+  { key: "devicePhoto2", label: "รูปอุปกรณ์ 2" },
+  { key: "devicePhoto3", label: "รูปอุปกรณ์ 3" },
+] as const;
+
+export type PictureSlot = (typeof PICTURE_SLOTS)[number]["key"];
+
+export type DevicePicture = {
+  id: number;
+  device_id: number;
+  slot_key: string;
+  file_path: string; // เช่น /uploads/devices/dev-1-receiptForm-1734250000.jpg
+  created_at: string;
+};
+
+// ต้องตรงกับที่ API รับ (multipart limit 5 MB, jpg/png/webp)
+export const PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+export const PICTURE_ACCEPT = "image/jpeg,image/png,image/webp";
+
+/** URL เต็มของไฟล์ที่อัปโหลด (file_path จาก API เป็น path ของเซิร์ฟเวอร์ API) */
+export const fileUrl = (filePath: string) => `${API_BASE}${filePath}`;
+
+/** ชื่อไฟล์จาก file_path สำหรับแสดงในฟอร์มแก้ไข */
+export const fileNameOf = (filePath: string) =>
+  filePath.slice(filePath.lastIndexOf("/") + 1);
+
+export const getDevicePictures = (deviceId: number) =>
+  request<DevicePicture[]>(`/devices/${deviceId}/pictures`);
+
+/** อัปโหลดหลายรูปในครั้งเดียว ช่องเดิมที่มีรูปอยู่แล้วจะถูกแทนที่ */
+export async function uploadDevicePictures(
+  deviceId: number,
+  files: Partial<Record<PictureSlot, File>>,
+) {
+  const body = new FormData();
+  for (const [slot, file] of Object.entries(files)) {
+    if (file) body.append(slot, file);
+  }
+  let res: Response;
+  try {
+    // ไม่ต้องตั้ง Content-Type เอง browser จะใส่ boundary ของ multipart ให้
+    res = await fetch(`${API_BASE}/devices/${deviceId}/pictures`, {
+      method: "POST",
+      body,
+    });
+  } catch {
+    throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+  }
+  handleUnauthorized(res);
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.message ?? "อัปโหลดรูปไม่สำเร็จ");
+  }
+}
+
+export type EmployeeInput = Partial<
+  Omit<Employee, "id" | "device_count" | "line_linked">
+>;
+
+export type AssignmentInput = {
+  device_id?: number;
+  employee_id?: number;
+  assigned_at?: string;
+  returned_at?: string | null;
+  note?: string | null;
+};
+
+// API คืนข้อมูลพนักงานโดยไม่มี device_count
+export const createEmployee = (input: EmployeeInput) =>
+  send<Omit<Employee, "device_count">>("POST", "/employees", input);
+export const updateEmployee = (id: number, input: EmployeeInput) =>
+  send<Omit<Employee, "device_count">>("PATCH", `/employees/${id}`, input);
+// อุปกรณ์ที่พนักงานถืออยู่ตอนนี้ (จาก GET /employees/:id)
+export type HeldDevice = {
+  assignment_id: number;
+  assigned_at: string;
+  device_id: number;
+  device_name: string;
+  device_type: DeviceType;
+  brand: string | null;
+  model: string | null;
+  serial_number: string | null;
+  teamview_id: string | null;
+};
+export const getEmployee = (id: number) =>
+  request<
+    Omit<Employee, "device_count"> & {
+      line_display_name: string | null;
+      line_linked_at: string | null;
+      devices: HeldDevice[];
+    }
+  >(`/employees/${id}`);
+/** ยกเลิกการผูก LINE ของพนักงาน (พนักงานจะถูก log out ทุกเครื่อง) */
+export const unlinkEmployeeLine = (id: number) =>
+  send<Omit<Employee, "device_count">>("DELETE", `/employees/${id}/line`);
+// ลบถาวร: API ยอมเฉพาะพนักงานที่ออกแล้วและไม่มีประวัติการเบิก
+export const deleteEmployee = (id: number) =>
+  send<void>("DELETE", `/employees/${id}`);
+
+export const createAssignment = (input: AssignmentInput) =>
+  send<DeviceAssignmentRow>("POST", "/assignments", input);
+export const updateAssignment = (id: number, input: AssignmentInput) =>
+  send<DeviceAssignmentRow>("PATCH", `/assignments/${id}`, input);
+
+export const getSettings = () => request<SettingOption[]>("/settings");
+export const createSetting = (input: {
+  category: SettingCategory;
+  value: string;
+  has_specs?: boolean;
+  is_software?: boolean;
+}) => send<SettingOption>("POST", "/settings", input);
+export const updateSetting = (
+  id: number,
+  input: { value?: string; has_specs?: boolean; is_software?: boolean },
+) => send<SettingOption>("PATCH", `/settings/${id}`, input);
+export const deleteSetting = (id: number) =>
+  send<void>("DELETE", `/settings/${id}`);
+
+export const getEmployees = () => request<Employee[]>("/employees");
+export const getDevices = () => request<Device[]>("/devices");
+export const getAssignments = () =>
+  request<DeviceAssignmentRow[]>("/assignments");
+
+/* -------------------------------- log in -------------------------------- */
+
+/** พนักงานที่ log in อยู่ */
+export type CurrentUser = {
+  id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department: string | null;
+  line_display_name: string | null;
+  line_picture_url: string | null;
+  /** แผนก IT: เพิ่ม/แก้ไข/ลบข้อมูลได้ แผนกอื่นดูได้อย่างเดียว */
+  can_manage: boolean;
+};
+
+/** เริ่ม log in: ไปที่ URL นี้ทั้งหน้า (ไม่ใช่ fetch) API จะพาไปหน้า LINE */
+export const LINE_LOGIN_URL = `${API_BASE}/auth/line/login`;
+
+/** null = ยังไม่ log in (ไม่ redirect เอง ให้หน้าที่เรียกตัดสินใจ) */
+export async function getCurrentUser(): Promise<CurrentUser | null> {
+  const res = await fetch(`${API_BASE}/auth/me`, { cache: "no-store" });
+  if (!res.ok) return null;
+  return res.json() as Promise<CurrentUser>;
+}
+
+export const logout = () => send<void>("POST", "/auth/logout");
+
+/** บัญชี LINE ที่กำลังรอผูกกับพนักงาน (null = หมดเวลา ต้อง log in ใหม่) */
+export type PendingLink = {
+  display_name: string | null;
+  picture_url: string | null;
+  attempts_left: number;
+};
+
+export async function getPendingLink(): Promise<PendingLink | null> {
+  const res = await fetch(`${API_BASE}/auth/link`, { cache: "no-store" });
+  if (!res.ok) return null;
+  return res.json() as Promise<PendingLink>;
+}
+
+/**
+ * ผูก LINE กับพนักงานด้วยรหัสพนักงาน + เบอร์โทร สำเร็จแล้ว API ตั้ง cookie log in ให้เลย
+ * ไม่ใช้ send() เพราะ 401 ที่นี่แปลว่าหมดเวลาผูก ต้องแสดงข้อความ ไม่ใช่ redirect
+ */
+export async function linkLineAccount(input: {
+  employee_code: string;
+  phone: string;
+}) {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/auth/link`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+  } catch {
+    throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw Object.assign(new Error(err?.message ?? "ผูกบัญชีไม่สำเร็จ"), {
+      // 401 = หมดเวลา, 429 = ผิดเกินจำนวนครั้ง: ทั้งสองแบบต้องกลับไป log in ด้วย LINE ใหม่
+      restart: res.status === 401 || res.status === 429,
+    });
+  }
+}
+
+/* ---------------------------- ข้อมูลส่วนตัว ---------------------------- */
+
+/** อุปกรณ์ที่พนักงานถืออยู่ พร้อมรายละเอียดและรูป (แสดงอย่างเดียว แก้ไม่ได้) */
+export type ProfileDevice = Device & {
+  assignment_id: number;
+  assigned_at: string;
+  assignment_note: string | null;
+  pictures: DevicePicture[];
+};
+
+/** ข้อมูลของพนักงานที่ log in อยู่ (GET /profile) */
+export type Profile = {
+  id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department: string | null;
+  location: string | null;
+  email: string | null;
+  phone: string | null;
+  status: Employee["status"];
+  line_display_name: string | null;
+  line_picture_url: string | null;
+  line_linked_at: string | null;
+  created_at: string;
+  devices: ProfileDevice[];
+};
+
+/** ช่องที่พนักงานแก้เองได้ (ช่องอื่น API ไม่รับ) */
+export type ProfileInput = Partial<
+  Pick<Profile, "first_name" | "last_name" | "location" | "email" | "phone">
+>;
+
+export const updateProfile = (input: ProfileInput) =>
+  send<Profile>("PATCH", "/profile", input);
+
+/** แจ้งเมนูผู้ใช้มุมขวาบนให้โหลดชื่อใหม่ หลังแก้ข้อมูลส่วนตัว */
+export const CURRENT_USER_CHANGED = "current-user-changed";
+
+/* ------------------------------ ใบขอเบิก ------------------------------ */
+
+/** ขอเบิก / ขออัพเกรด (BORROW/RETURN/TRANSFER เป็นของใบรุ่นเก่า แสดงผลอย่างเดียว) */
+export type RequestType =
+  "WITHDRAW" | "UPGRADE" | "BORROW" | "RETURN" | "TRANSFER";
+/** ประเภทที่เลือกได้ในฟอร์มปัจจุบัน */
+export type NewRequestType = "WITHDRAW" | "UPGRADE";
+export type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+
+/** ใบเบิก/อัพเกรดคอมพิวเตอร์และอุปกรณ์ ข้อมูลผู้ขอเป็นค่า ณ วันที่ขอ */
+export type DeviceRequest = {
+  id: number;
+  request_no: string;
+  employee_id: number;
+  requester_name: string;
+  employee_code: string;
+  department: string | null;
+  /** ตำแหน่ง (ผู้ขอกรอกเองในใบ ใบเก่าก่อนมีช่องนี้เป็น null) */
+  position: string | null;
+  location: string | null;
+  phone: string | null;
+  email: string | null;
+  request_type: RequestType;
+  device_type: string;
+  /** จำนวน/วันที่ต้องการใช้/กำหนดคืน: ใบรุ่นเก่าเท่านั้น ใบใหม่เป็น null */
+  quantity: number | null;
+  needed_date: string | null;
+  return_due: string | null;
+  details: string | null;
+  programs: string | null;
+  status: RequestStatus;
+  /** ผู้ขอยกเลิกเมื่อ YYYY-MM-DD HH:mm (null = ไม่ได้ยกเลิก) */
+  cancelled_at: string | null;
+  /** อัปโหลดใบเบิกที่เซ็นแล้วหรือยัง (เปิดไฟล์ด้วย signedDocumentUrl(id, "signed")) */
+  has_signed: boolean;
+  /** อัปโหลดใบที่เซ็นแล้วเมื่อ YYYY-MM-DD HH:mm */
+  signed_uploaded_at: string | null;
+  /** เจ้าหน้าที่ IT ที่อนุมัติ/ไม่อนุมัติ/ยกเลิก (null + CANCELLED = ผู้ขอยกเลิกเอง) */
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  /** เหตุผล/หมายเหตุจาก IT */
+  review_note: string | null;
+  /** อุปกรณ์ในคลังที่ IT เลือกมาใส่ใบรับ (อ้างอิงเท่านั้น ไม่ได้จับคู่ให้) */
+  receipt_device_id: number | null;
+  /** รายละเอียดใบรับที่ IT กรอกตอนอนุมัติ (เบิก = อุปกรณ์, อัพเกรด = รายการอัพเกรด) */
+  receipt_device_name: string | null;
+  receipt_brand: string | null;
+  receipt_model: string | null;
+  receipt_serial: string | null;
+  receipt_code: string | null;
+  receipt_spec: string | null;
+  receipt_upgrade_items: string | null;
+  /** อัปโหลดใบรับที่เซ็นแล้วหรือยัง (เปิดไฟล์ด้วย signedDocumentUrl(id, "receipt")) */
+  has_receipt: boolean;
+  receipt_uploaded_at: string | null;
+  /** YYYY-MM-DD HH:mm */
+  created_at: string;
+};
+
+export type DeviceRequestInput = Pick<
+  DeviceRequest,
+  "device_type" | "details" | "programs"
+> & {
+  position: string | null;
+  request_type: NewRequestType;
+  /** ช่องข้อมูลผู้ขอที่ให้เว้นว่างในใบ (ผู้ขอเขียนเองด้วยมือ) */
+  blank_fields?: BlankableRequestField[];
+};
+
+/** ช่องข้อมูลผู้ขอที่เลือกเว้นว่างได้ (ชื่อและรหัสพนักงานต้องมีเสมอ) */
+export type BlankableRequestField = "department" | "location" | "phone";
+
+/** ส่งใบขอเบิกของผู้ใช้ที่ log in อยู่ */
+export const createDeviceRequest = (input: DeviceRequestInput) =>
+  send<DeviceRequest>("POST", "/requests", input);
+
+/** ผู้ขอยกเลิกใบของตัวเอง (เฉพาะใบที่ยังรออนุมัติ) ใบยังเก็บไว้ในระบบ */
+export const cancelDeviceRequest = (id: number) =>
+  send<DeviceRequest>("POST", `/requests/${id}/cancel`);
+
+/** ชนิดและขนาดไฟล์ใบที่เซ็นแล้ว (ต้องตรงกับ API) */
+export const SIGNED_DOC_ACCEPT = "application/pdf,image/jpeg,image/png";
+export const SIGNED_DOC_MAX_MB = 8;
+
+/** ไฟล์ที่เซ็นแล้ว: signed = ใบเบิก, receipt = ใบรับ (อัปโหลดได้หลังอนุมัติ) */
+export type SignedKind = "signed" | "receipt";
+
+/** URL เปิดไฟล์ที่เซ็นแล้ว (API ตรวจว่าเป็นผู้ขอหรือแผนก IT) */
+export const signedDocumentUrl = (id: number, kind: SignedKind = "signed") =>
+  `${API_BASE}/requests/${id}/${kind}`;
+
+/** ผู้ขออัปโหลดใบเบิก/ใบรับที่เซ็นแล้ว ส่งให้ IT (อัปโหลดใหม่ = แทนไฟล์เดิม) */
+export async function uploadSignedDocument(
+  id: number,
+  file: File,
+  kind: SignedKind = "signed",
+): Promise<DeviceRequest> {
+  const body = new FormData();
+  body.append("file", file);
+  let res: Response;
+  try {
+    // ไม่ต้องตั้ง Content-Type เอง browser จะใส่ boundary ของ multipart ให้
+    res = await fetch(signedDocumentUrl(id, kind), { method: "POST", body });
+  } catch {
+    throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+  }
+  handleUnauthorized(res);
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.message ?? "อัปโหลดไม่สำเร็จ");
+  }
+  return res.json() as Promise<DeviceRequest>;
+}
+
+export type ReviewStatus = "APPROVED" | "REJECTED";
+
+/** รายละเอียดใบรับที่ IT กรอกตอนอนุมัติ */
+export type ReceiptInput = Pick<
+  DeviceRequest,
+  | "receipt_device_name"
+  | "receipt_brand"
+  | "receipt_model"
+  | "receipt_serial"
+  | "receipt_code"
+  | "receipt_spec"
+  | "receipt_upgrade_items"
+>;
+
+/**
+ * แผนก IT: อนุมัติ (ไม่ต้องรอเอกสารครบ ต้องกรอกรายละเอียดใบรับ) / ไม่อนุมัติ (ต้องมีเหตุผล)
+ * ยกเลิกได้เฉพาะผู้ขอ
+ */
+export const reviewDeviceRequest = (
+  id: number,
+  status: ReviewStatus,
+  note: string | null,
+  receipt?: ReceiptInput & { receipt_device_id: number | null },
+) =>
+  send<DeviceRequest>("PATCH", `/requests/${id}/review`, {
+    status,
+    note,
+    ...receipt,
+  });

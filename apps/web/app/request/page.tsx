@@ -1,0 +1,47 @@
+import { Suspense } from "react";
+import { getDeviceRequests, getProfile, getSettings } from "@/lib/server-api";
+import { NoPermission } from "@/components/ui/no-permission";
+import { RequestForm } from "@/features/requests/request-form";
+import { MyRequests } from "@/features/requests/my-requests";
+import { AUTH_ENABLED } from "@/lib/auth-flag";
+
+async function RequestData() {
+  // ผู้ขอคือคนที่ log in อยู่ ปิดระบบ log in อยู่จึงไม่รู้ว่าใครเป็นผู้ขอ
+  if (!AUTH_ENABLED) {
+    return (
+      <NoPermission title="ยังส่งใบขอเบิกไม่ได้">
+        ต้องเปิดระบบ log in ก่อน ระบบจึงจะรู้ว่าใครเป็นผู้ขอ
+      </NoPermission>
+    );
+  }
+
+  const [profile, settings, requests] = await Promise.all([
+    getProfile(),
+    getSettings(),
+    getDeviceRequests(),
+  ]);
+  // หน้านี้แสดงเฉพาะใบของตัวเอง (IT ดูทุกใบได้ที่หน้าจัดการใบเบิก)
+  const mine = requests.filter((r) => r.employee_id === profile.id);
+
+  return (
+    <div className="space-y-5">
+      <RequestForm
+        profile={profile}
+        settings={settings}
+        // ใบล่าสุดที่มีตำแหน่ง (เรียงใหม่สุดก่อนจาก API)
+        defaultPosition={mine.find((r) => r.position)?.position}
+      />
+      <MyRequests requests={mine} userId={profile.id} />
+    </div>
+  );
+}
+
+export default function RequestPage() {
+  return (
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">กำลังโหลด...</p>}
+    >
+      <RequestData />
+    </Suspense>
+  );
+}

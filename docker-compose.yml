@@ -2,12 +2,12 @@ services:
   # 1. Frontend - Next.js
   frontend:
     build:
-      context: ./it_support_chanmr
+      context: ./apps/web
       dockerfile: dockerfile # แยกไฟล์ Dockerfile สำหรับ dev
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - ./it_support_chanmr:/app          # ซิงค์โค้ดจากเครื่องเข้าคอนเทนเนอร์
+      - ./apps/web:/app          # ซิงค์โค้ดจากเครื่องเข้าคอนเทนเนอร์
       - /app/node_modules        # ป้องกันไม่ให้ node_modules ในเครื่องทับของในคอนเทนเนอร์
       - /app/.next
     environment:
@@ -21,7 +21,7 @@ services:
   # 2. API (Backend) - Fastify
   api:
     build:
-      context: ./it_support_api
+      context: ./apps/api
       dockerfile: dockerfile
     container_name: it_support_api
     restart: unless-stopped

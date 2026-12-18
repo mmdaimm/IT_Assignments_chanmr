@@ -1,0 +1,128 @@
+import Fastify, { type FastifyError } from 'fastify';
+import cors from '@fastify/cors';
+import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import { pool } from './db';
+import { runMigrations } from './db/migrate';
+import { REQUEST_UPLOAD_SUBDIR, UPLOAD_ROOT } from './lib/uploads';
+import { HttpError } from './lib/http';
+import employeesRoutes from './routes/employees';
+import devicesRoutes from './routes/devices';
+import assignmentsRoutes from './routes/assignments';
+import settingsRoutes from './routes/settings';
+import authRoutes from './routes/auth';
+import profileRoutes from './routes/profile';
+import requestsRoutes from './routes/requests';
+import { AUTH_ENABLED, canManage, findSessionUser } from './lib/auth';
+import { activityOnSend } from './lib/activity';
+import { scheduleCleanup } from './lib/cleanup';
+
+// req.ip = IP ของผู้ใช้จริง (ใช้เก็บใน activity log)
+// API ไม่เปิดให้เข้าตรง ทุก request ผ่าน Next.js (rewrite /api) มาก่อน 1 ทอด
+// จึงเชื่อ X-Forwarded-For แค่ตัวท้ายสุดที่ Next.js/reverse proxy ต่อท้ายให้ (ผู้ใช้ปลอมค่าข้างหน้าได้ แต่ไม่มีผล)
+const app = Fastify({ logger: true, trustProxy: (_addr, hop) => hop === 0 });
+
+
+const start = async () => {
+  await runMigrations(app.log);
+  // ลบ log เก่า / session หมดอายุ ตอนเริ่มและทุก 24 ชั่วโมง
+  const stopCleanup = scheduleCleanup(app.log);
+
+  await app.register(cors, {
+    origin: (process.env.CORS_ORIGIN ?? 'http://localhost:3000').split(','),
+    // ค่าเริ่มต้นของ cors ไม่รวม PATCH/DELETE ต้องระบุเอง
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    // ส่ง cookie session ข้าม origin ได้ (กรณีหน้าเว็บเรียก API ตรงไม่ผ่าน /api)
+    credentials: true,
+  });
+
+  // ทุก error ตอบเป็น { message } รูปแบบเดียวกัน
+  // error 4xx (เช่น HttpError, schema ไม่ผ่าน) ส่งข้อความกลับได้
+  // error อื่น (เช่น SQL) ไม่ส่งรายละเอียดภายในกลับไปให้ client
+  app.setErrorHandler((err: FastifyError, req, reply) => {
+    const status = err.statusCode ?? 500;
+    if (status < 500) return reply.code(status).send({ message: err.message });
+    req.log.error(err);
+    return reply.code(500).send({ message: 'เกิดข้อผิดพลาดภายในระบบ' });
+  });
+
+  // hook ต้องเพิ่มก่อน register static/route ถึงจะครอบทุก route
+  // ทุก request ต้อง log in ก่อน (รวมรูปใน /uploads) ยกเว้น /health และ /auth/*
+  // /auth/* ตรวจเองในแต่ละ route (เช่น /auth/me)
+  app.decorateRequest('user', null);
+  app.addHook('onRequest', async (req) => {
+    if (!AUTH_ENABLED || req.method === 'OPTIONS') return;
+    // ใช้ pattern ของ route ที่ match แล้ว ไม่ใช้ req.url ตรง ๆ (กัน path แปลก ๆ เช่น /auth/../)
+    // route ที่ไม่มีอยู่ (404) ได้ค่าว่าง จึงต้อง log in เหมือนกัน
+    const route = req.routeOptions.url ?? '';
+    if (route === '/health') return;
+    req.user = await findSessionUser(req);
+    if (route.startsWith('/auth/')) return;
+    if (!req.user) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
+
+    // เพิ่ม/แก้ไข/ลบ ทำได้เฉพาะแผนก IT ทุกแผนกดูข้อมูลได้
+    // ยกเว้น /profile ที่ทุกคนแก้ข้อมูลของตัวเองได้ (route นั้นใช้ id จาก session เท่านั้น)
+    // และ route ที่ตั้ง config.anyEmployee (เช่น ส่งใบขอเบิก)
+    const readOnly = req.method === 'GET' || req.method === 'HEAD';
+    const isProfile = route === '/profile' || route.startsWith('/profile/');
+    if (!readOnly && !isProfile && !req.routeOptions.config.anyEmployee && !canManage(req.user)) {
+      throw new HttpError(403, 'เฉพาะแผนก IT เท่านั้นที่เพิ่ม แก้ไข หรือลบข้อมูลได้');
+    }
+  });
+
+  // เก็บ log การเพิ่ม/แก้ไข/ลบ และการเปิดดูเอกสารที่เซ็นแล้ว (รวมที่ถูกปฏิเสธ เช่น 403)
+  app.addHook('onSend', activityOnSend);
+
+  await app.register(multipart, {
+    limits: {
+      fileSize: 5 * 1024 * 1024, // 5 MB
+      files: 5,
+    },
+    // ไฟล์เกินขนาดให้ error แทนการตัดไฟล์ทิ้งเงียบ ๆ
+    throwFileSizeLimit: true,
+  });
+
+  await app.register(fastifyStatic, {
+    root: UPLOAD_ROOT,
+    prefix: '/uploads/',
+    // ไม่แสดงรายชื่อไฟล์ในโฟลเดอร์ และไม่ให้ browser เดาชนิดไฟล์เอง
+    list: false,
+    // เอกสารใบขอเบิกที่เซ็นแล้วห้ามโหลดตรง ต้องผ่าน GET /requests/:id/signed (ตรวจสิทธิ์)
+    allowedPath: (pathname) =>
+      !new RegExp(`^/?${REQUEST_UPLOAD_SUBDIR}(/|$)`, 'i').test(pathname),
+    setHeaders: (res) => {
+      res.header('X-Content-Type-Options', 'nosniff');
+      res.header('Content-Security-Policy', "default-src 'none'");
+    },
+  });
+
+  app.addHook('onClose', async () => {
+    stopCleanup();
+    await pool.end();
+  });
+
+  app.get('/health', async (_req, reply) => {
+    try {
+      await pool.query('SELECT 1');
+      return { status: 'ok', db: 'up' };
+    } catch (err) {
+      app.log.error(err);
+      return reply.code(503).send({ status: 'error', db: 'down' });
+    }
+  });
+
+  await app.register(authRoutes, { prefix: '/auth' });
+  await app.register(profileRoutes, { prefix: '/profile' });
+  await app.register(employeesRoutes, { prefix: '/employees' });
+  await app.register(devicesRoutes, { prefix: '/devices' });
+  await app.register(assignmentsRoutes, { prefix: '/assignments' });
+  await app.register(settingsRoutes, { prefix: '/settings' });
+  await app.register(requestsRoutes, { prefix: '/requests' });
+  app.log.info(`ระบบ log in: ${AUTH_ENABLED ? 'เปิด' : 'ปิด (AUTH_ENABLED=false หรือไม่ได้ตั้งค่าในโหมด dev)'}`);
+  await app.listen({ port: Number(process.env.PORT ?? 4000), host: '0.0.0.0' });
+};
+
+start().catch((err) => {
+  app.log.error(err);
+  process.exit(1);
+});

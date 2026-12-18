@@ -1,0 +1,284 @@
+import type { FastifyBaseLogger } from 'fastify';
+import type { RowDataPacket } from 'mysql2';
+import { pool } from '.';
+
+// MySQL ไม่มี ADD COLUMN IF NOT EXISTS จึงเช็กจาก information_schema ก่อน
+/** ข้อมูลคอลัมน์จาก information_schema (undefined = ยังไม่มีคอลัมน์นี้) */
+async function columnInfo(table: string, column: string) {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT COLUMN_TYPE, IS_NULLABLE FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+    [table, column],
+  );
+  return rows[0] as { COLUMN_TYPE: string; IS_NULLABLE: 'YES' | 'NO' } | undefined;
+}
+
+/** คืน true ถ้าเพิ่งเพิ่มคอลัมน์ (ใช้เติมข้อมูลเริ่มต้นแค่ครั้งแรก) */
+async function addColumnIfMissing(table: string, column: string, definition: string) {
+  if (await columnInfo(table, column)) return false;
+  await pool.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  return true;
+}
+
+/**
+ * เพิ่มค่าให้คอลัมน์ ENUM เฉพาะตอนที่ยังขาด (ไม่ MODIFY ทุกครั้งที่ API เริ่ม)
+ * ค่าที่มีอยู่แล้วแต่ไม่อยู่ในรายการ (เช่น migration ใหม่กว่าเพิ่มไว้) ยังเก็บไว้ ไม่ถูกตัดทิ้ง
+ * values/rest เป็นค่าคงที่ในโค้ดเท่านั้น ไม่รับจากผู้ใช้
+ */
+async function addEnumValues(table: string, column: string, values: string[], rest: string) {
+  const info = await columnInfo(table, column);
+  if (!info) throw new Error(`ไม่พบคอลัมน์ ${table}.${column}`);
+  // COLUMN_TYPE เช่น enum('A','B') ค่าใน ENUM ของเราไม่มีเครื่องหมาย '
+  const current = [...info.COLUMN_TYPE.matchAll(/'([^']*)'/g)].map((m) => m[1]);
+  if (values.every((v) => current.includes(v))) return;
+  const merged = [...values, ...current.filter((v) => !values.includes(v))];
+  const list = merged.map((v) => `'${v}'`).join(',');
+  await pool.query(`ALTER TABLE ${table} MODIFY COLUMN ${column} ENUM(${list}) ${rest}`);
+}
+
+/** ให้คอลัมน์เป็น NULL ได้ เฉพาะตอนที่ยังเป็น NOT NULL อยู่ */
+async function makeNullable(table: string, column: string) {
+  const info = await columnInfo(table, column);
+  if (!info || info.IS_NULLABLE === 'YES') return;
+  await pool.query(`ALTER TABLE ${table} MODIFY COLUMN ${column} ${info.COLUMN_TYPE} NULL`);
+}
+
+// ไฟล์ใน database/init รันเฉพาะตอนสร้าง DB ครั้งแรก (volume ว่าง)
+// ตารางที่เพิ่มทีหลังจึงต้องสร้างตอน API เริ่มทำงานด้วย
+// ทุกคำสั่งต้องรันซ้ำได้โดยไม่เสียหาย (IF NOT EXISTS)
+const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = [
+  {
+    name: 'device_pictures',
+    sql: `
+      CREATE TABLE IF NOT EXISTS device_pictures (
+        id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        device_id  INT UNSIGNED NOT NULL,
+        slot_key   VARCHAR(50) NOT NULL,
+        file_path  VARCHAR(255) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_device_slot (device_id, slot_key),
+        CONSTRAINT fk_pic_device FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+      )`,
+  },
+  {
+    // บัญชี LINE ที่ผูกกับพนักงาน (1 คน : 1 LINE)
+    name: 'employees_line',
+    run: async () => {
+      await addColumnIfMissing('employees', 'line_user_id', 'VARCHAR(64) NULL UNIQUE');
+      await addColumnIfMissing('employees', 'line_display_name', 'VARCHAR(255) NULL');
+      await addColumnIfMissing('employees', 'line_picture_url', 'VARCHAR(500) NULL');
+      await addColumnIfMissing('employees', 'line_linked_at', 'DATETIME NULL');
+    },
+  },
+  {
+    // session ที่ log in อยู่ (เก็บ hash ของ token ไม่เก็บ token จริง)
+    name: 'sessions',
+    sql: `
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash  CHAR(64) PRIMARY KEY,
+        employee_id INT UNSIGNED NOT NULL,
+        expires_at  DATETIME NOT NULL,
+        created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_sessions_employee (employee_id),
+        KEY idx_sessions_expires (expires_at),
+        CONSTRAINT fk_session_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+      )`,
+  },
+  {
+    // LINE ยืนยันตัวแล้วแต่ยังไม่ได้ผูกกับพนักงาน (รอกรอกรหัส + เบอร์โทร)
+    name: 'line_link_requests',
+    sql: `
+      CREATE TABLE IF NOT EXISTS line_link_requests (
+        id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        token_hash   CHAR(64) NOT NULL UNIQUE,
+        line_user_id VARCHAR(64) NOT NULL,
+        display_name VARCHAR(255) NULL,
+        picture_url  VARCHAR(500) NULL,
+        attempts     TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        expires_at   DATETIME NOT NULL,
+        created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )`,
+  },
+  {
+    // ใบคำขอเบิกอุปกรณ์จากหน้า "ขอเบิกอุปกรณ์" (ตรงกับ database/init/01-schema.sql)
+    name: 'device_requests',
+    sql: `
+      CREATE TABLE IF NOT EXISTS device_requests (
+        id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        request_no     VARCHAR(30)  NOT NULL UNIQUE,          -- REQ-YYYYMMDD-XXXXXX
+        employee_id    INT UNSIGNED NOT NULL,
+        requester_name VARCHAR(201) NOT NULL,
+        employee_code  VARCHAR(20)  NOT NULL,
+        department     VARCHAR(100) NULL,
+        location       VARCHAR(100) NULL,
+        phone          VARCHAR(20)  NULL,
+        request_type   ENUM('WITHDRAW','BORROW','RETURN','TRANSFER') NOT NULL DEFAULT 'WITHDRAW',
+        device_type    VARCHAR(100) NOT NULL,
+        quantity       SMALLINT UNSIGNED NOT NULL,
+        needed_date    DATE NOT NULL,
+        return_due     DATE NULL,                              -- กำหนดคืน (เฉพาะคำขอยืม)
+        details        TEXT NULL,
+        programs       TEXT NULL,
+        status         ENUM('PENDING','APPROVED','REJECTED') NOT NULL DEFAULT 'PENDING',
+        created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_requests_employee (employee_id),
+        CONSTRAINT fk_request_employee FOREIGN KEY (employee_id) REFERENCES employees(id)
+      )`,
+  },
+  {
+    // ผู้ขอยกเลิกใบขอเบิกของตัวเองได้ (เก็บใบไว้ แค่เปลี่ยนสถานะ)
+    name: 'device_requests_cancel',
+    run: async () => {
+      await addEnumValues(
+        'device_requests',
+        'status',
+        ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'],
+        "NOT NULL DEFAULT 'PENDING'",
+      );
+      await addColumnIfMissing('device_requests', 'cancelled_at', 'DATETIME NULL');
+    },
+  },
+  {
+    // ใบขอเบิกที่ผู้ขอเซ็นแล้วอัปโหลดกลับมา (ไฟล์อยู่ใน uploads/requests ไม่เปิดผ่าน /uploads/)
+    name: 'device_requests_signed',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'signed_file', 'VARCHAR(255) NULL');
+      await addColumnIfMissing('device_requests', 'signed_mime', 'VARCHAR(50) NULL');
+      await addColumnIfMissing('device_requests', 'signed_uploaded_at', 'DATETIME NULL');
+    },
+  },
+  {
+    // แผนก IT ตรวจใบขอเบิก: ใครดำเนินการ เมื่อไร และเหตุผล
+    name: 'device_requests_review',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'reviewed_by', 'INT UNSIGNED NULL');
+      await addColumnIfMissing('device_requests', 'reviewed_by_name', 'VARCHAR(201) NULL');
+      await addColumnIfMissing('device_requests', 'reviewed_at', 'DATETIME NULL');
+      await addColumnIfMissing('device_requests', 'review_note', 'VARCHAR(255) NULL');
+    },
+  },
+  {
+    // ตำแหน่งของผู้ขอ (กรอกในใบขอเบิก แสดงในเอกสาร)
+    name: 'device_requests_position',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'position', 'VARCHAR(100) NULL AFTER department');
+    },
+  },
+  {
+    // แบบฟอร์มจริง "ใบเบิก อัพเกรด คอมพิวเตอร์และอุปกรณ์": เพิ่มประเภทขออัพเกรด, ตัดจำนวน/วันที่ต้องการใช้ออกจากฟอร์ม
+    // (ใบเก่ายังเก็บค่าเดิมไว้) และใบรับ: IT กรอกรายละเอียดอุปกรณ์ตอนอนุมัติ ผู้ขอพิมพ์ไปเซ็นแล้วอัปโหลดกลับ
+    name: 'device_requests_receipt',
+    run: async () => {
+      await addEnumValues(
+        'device_requests',
+        'request_type',
+        ['WITHDRAW', 'UPGRADE', 'BORROW', 'RETURN', 'TRANSFER'],
+        "NOT NULL DEFAULT 'WITHDRAW'",
+      );
+      await makeNullable('device_requests', 'quantity');
+      await makeNullable('device_requests', 'needed_date');
+      // เติมอีเมลให้ใบเก่าครั้งเดียวตอนเพิ่มคอลัมน์
+      // (ใบหลังจากนั้นเก็บอีเมล ณ วันที่ขอ ห้ามเติมทับภายหลัง)
+      if (await addColumnIfMissing('device_requests', 'email', 'VARCHAR(255) NULL AFTER phone')) {
+        await pool.query(
+          `UPDATE device_requests r JOIN employees e ON e.id = r.employee_id
+           SET r.email = e.email WHERE r.email IS NULL`,
+        );
+      }
+      await addColumnIfMissing('device_requests', 'receipt_device_name', 'VARCHAR(150) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_brand', 'VARCHAR(100) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_model', 'VARCHAR(100) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_serial', 'VARCHAR(100) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_code', 'VARCHAR(100) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_spec', 'VARCHAR(255) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_upgrade_items', 'TEXT NULL');
+      await addColumnIfMissing('device_requests', 'receipt_file', 'VARCHAR(255) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_mime', 'VARCHAR(50) NULL');
+      await addColumnIfMissing('device_requests', 'receipt_uploaded_at', 'DATETIME NULL');
+    },
+  },
+  {
+    // อุปกรณ์ในคลังที่ IT เลือกมาใส่ใบรับตอนอนุมัติ (อ้างอิงเท่านั้น ไม่จับคู่ให้อัตโนมัติ ไม่ทำ FK)
+    name: 'device_requests_receipt_device',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'receipt_device_id', 'INT UNSIGNED NULL AFTER review_note');
+    },
+  },
+  {
+    // log การใช้งาน (ตรงกับ database/init/01-schema.sql)
+    name: 'activity_logs',
+    sql: `
+      CREATE TABLE IF NOT EXISTS activity_logs (
+        id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        -- ผู้ใช้ (เก็บรหัส/ชื่อ ณ ตอนนั้นไว้ด้วย ไม่ทำ FK ลบพนักงานแล้วประวัติยังอยู่)
+        employee_id   INT UNSIGNED NULL,
+        employee_code VARCHAR(20)  NULL,
+        employee_name VARCHAR(201) NULL,
+        action        ENUM('LOGIN','LOGOUT','CREATE','UPDATE','DELETE','VIEW') NOT NULL,
+        description   VARCHAR(255) NOT NULL,                 -- เช่น 'แก้ไขอุปกรณ์ #12', 'อนุมัติใบขอเบิก #3'
+        method        VARCHAR(10)  NULL,
+        path          VARCHAR(255) NULL,
+        status_code   SMALLINT UNSIGNED NULL,                -- 4xx/5xx = ทำไม่สำเร็จ (เช่น 403 ไม่มีสิทธิ์)
+        ip            VARCHAR(45)  NULL,
+        user_agent    VARCHAR(255) NULL,                     -- browser/อุปกรณ์ที่ใช้
+        created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_activity_employee (employee_id, created_at),
+        KEY idx_activity_created (created_at)
+      )`,
+  },
+  {
+    // หมวด SOFTWARE ในหน้า Setting (รายชื่อโปรแกรม ใช้เป็นชื่ออุปกรณ์ประเภท SOFTWARE)
+    name: 'setting_options_software',
+    run: async () => {
+      await addEnumValues(
+        'setting_options',
+        'category',
+        ['DEVICE_TYPE', 'DEPARTMENT', 'LOCATION', 'CPU', 'RAM', 'HDD', 'VGA', 'MONITOR', 'SOFTWARE'],
+        'NOT NULL',
+      );
+    },
+  },
+  {
+    // devices.picture เป็นคอลัมน์เก่า (รูปเดียว) ไม่ได้ใช้แล้ว รูปทั้งหมดเก็บใน device_pictures
+    name: 'devices_drop_picture',
+    run: async () => {
+      if (await columnInfo('devices', 'picture')) {
+        await pool.query('ALTER TABLE devices DROP COLUMN picture');
+      }
+    },
+  },
+  {
+    // ติ๊ก "เป็นซอฟต์แวร์" ได้ในหน้า Setting แทนการเทียบชื่อประเภท 'SOFTWARE' ในโค้ด
+    // เพิ่มคอลัมน์ครั้งแรก: ติ๊กให้ประเภทชื่อ SOFTWARE ที่มีอยู่แล้ว (ทำครั้งเดียว ผู้ใช้แก้ทีหลังได้)
+    name: 'setting_options_is_software',
+    run: async () => {
+      const added = await addColumnIfMissing(
+        'setting_options',
+        'is_software',
+        'BOOLEAN NOT NULL DEFAULT FALSE AFTER has_specs',
+      );
+      if (added) {
+        await pool.query(
+          "UPDATE setting_options SET is_software = TRUE WHERE category = 'DEVICE_TYPE' AND value = 'SOFTWARE'",
+        );
+      }
+    },
+  },
+];
+
+/**
+ * สร้างตารางที่ยังไม่มี ถ้า DB ยังไม่พร้อม (เช่นยังไม่เปิด) จะ log ไว้แล้วให้ API ทำงานต่อ
+ * /health จะบอกว่า DB down และ migration จะรันใหม่ตอน restart API ครั้งถัดไป
+ */
+export async function runMigrations(log: FastifyBaseLogger) {
+  for (const m of MIGRATIONS) {
+    try {
+      if (m.sql) await pool.query(m.sql);
+      if (m.run) await m.run();
+    } catch (err) {
+      log.error({ err, migration: m.name }, 'migration ไม่สำเร็จ');
+      return;
+    }
+  }
+  log.info('migrations ok');
+}

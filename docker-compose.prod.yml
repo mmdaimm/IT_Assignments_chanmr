@@ -18,7 +18,7 @@ name: mrm-prod
 services:
   frontend:
     build:
-      context: ./it_support_chanmr
+      context: ./apps/web
       dockerfile: dockerfile.prod
       args:
         NEXT_PUBLIC_AUTH_ENABLED: ${AUTH_ENABLED:-true}
@@ -34,7 +34,7 @@ services:
 
   api:
     build:
-      context: ./it_support_api
+      context: ./apps/api
       dockerfile: dockerfile
     restart: unless-stopped
     volumes:
