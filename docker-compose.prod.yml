@@ -23,6 +23,9 @@ services:
       args:
         NEXT_PUBLIC_AUTH_ENABLED: ${AUTH_ENABLED:-true}
         API_URL: http://api:4000
+    environment:
+      # หน้าฝั่ง server เรียก API ตรงตอนรัน (ต้องตรงกับ API_URL ตอน build)
+      API_URL: http://api:4000
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"

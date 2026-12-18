@@ -15,6 +15,7 @@ COPY . .
 # ค่าเหล่านี้ถูกฝังลงในไฟล์ตอน build เปลี่ยนแล้วต้อง build ใหม่
 # - NEXT_PUBLIC_AUTH_ENABLED: ฝังใน JavaScript ฝั่ง browser
 # - API_URL: ปลายทางของ /api (rewrites ใน next.config.ts) อ่านตอน build
+#   (หน้าฝั่ง server เรียก API ตรงด้วยค่านี้ตอนรันด้วย ต้องตั้งในขั้นที่ 3 อีกครั้ง)
 ARG NEXT_PUBLIC_AUTH_ENABLED=true
 ARG API_URL=http://api:4000
 ENV NEXT_PUBLIC_AUTH_ENABLED=$NEXT_PUBLIC_AUTH_ENABLED \
@@ -25,7 +26,11 @@ RUN npm run build
 # 3) image ที่รันจริง: เฉพาะไฟล์ที่ต้องใช้ (output: "standalone")
 FROM node:22-alpine
 WORKDIR /app
-ENV NODE_ENV=production \
+# server component (lib/server-api.ts) อ่าน API_URL ตอนรัน ไม่ได้ฝังตอน build
+# ไม่ตั้งตรงนี้ = ใช้ localhost:4000 ซึ่งไม่มี API ใน container นี้ (log in แล้วหน้าพัง)
+ARG API_URL=http://api:4000
+ENV API_URL=$API_URL \
+    NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
     HOSTNAME=0.0.0.0

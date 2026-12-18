@@ -475,7 +475,7 @@ export function DevicesView({
                 </>
               )}
             </div>
-            {/* Monitor: เฉพาะ MONITOR, LAPTOP, DESKTOP SET */}
+            {/* Monitor: เฉพาะ Monitor, Notebook, Notebook Owner, Computer Set (hasMonitor) */}
             {showMonitor && (
               <Field label="Monitor">
                 <SelectInput

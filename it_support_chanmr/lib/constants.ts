@@ -44,10 +44,16 @@ export const hasSpecs = (settings: SettingOption[], deviceType: string) =>
       o.category === "DEVICE_TYPE" && o.value === deviceType && o.has_specs,
   );
 
-// ประเภทที่มีช่อง Monitor (ตัวจอเอง และเครื่องที่มีจอติดมา)
-const MONITOR_DEVICE_TYPES = ["MONITOR", "LAPTOP", "DESKTOP SET"];
+// ประเภทที่มีช่อง Monitor (ตัวจอเอง และเครื่องที่มีจอติดมา) เทียบแบบไม่สนตัวพิมพ์เล็ก-ใหญ่
+// (เปลี่ยนชื่อประเภทเหล่านี้ในหน้า Setting ต้องแก้รายการนี้ด้วย)
+const MONITOR_DEVICE_TYPES = [
+  "monitor",
+  "notebook",
+  "notebook owner",
+  "computer set",
+];
 export const hasMonitor = (deviceType: string) =>
-  MONITOR_DEVICE_TYPES.includes(deviceType);
+  MONITOR_DEVICE_TYPES.includes(deviceType.trim().toLowerCase());
 
 // ประเภทที่ติ๊ก "เป็นซอฟต์แวร์" ในหน้า Setting: ชื่อเลือกจากหมวด SOFTWARE
 // และไม่มีช่องยี่ห้อ รุ่น สี และรูป 5 รูป

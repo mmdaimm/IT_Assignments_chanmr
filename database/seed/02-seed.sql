@@ -27,26 +27,26 @@ VALUES
 INSERT INTO devices
 (device_name, device_type, brand, model, serial_number, teamview_id, color, cpu, vga, ram, hdd, monitor, purchase_date, warranty_expiry, status, notes)
 VALUES
-('IT-Laptop-001', 'LAPTOP', 'Dell', 'Latitude 5440', 'SN-LAP-0001', '123456789', 'Silver', 'Intel Core i5-1345U', 'Intel Iris Xe', '16GB', '512GB SSD', '14 inch', '2025-01-10', '2028-01-10', 'AVAILABLE', 'Laptop สำหรับงานทั่วไป'),
-('IT-Laptop-002', 'LAPTOP', 'HP', 'ProBook 450 G10', 'SN-LAP-0002', '123456790', 'Silver', 'Intel Core i5-1335U', 'Intel Iris Xe', '16GB', '512GB SSD', '15.6 inch', '2025-02-15', '2028-02-15', 'AVAILABLE', 'Laptop สำหรับพนักงาน'),
-('IT-Laptop-003', 'LAPTOP', 'Lenovo', 'ThinkPad E14', 'SN-LAP-0003', '123456791', 'Black', 'Intel Core i7-1355U', 'Intel Iris Xe', '16GB', '1TB SSD', '14 inch', '2024-06-20', '2027-06-20', 'AVAILABLE', 'Laptop สำหรับ Developer'),
-('IT-Laptop-004', 'LAPTOP', 'ASUS', 'ExpertBook B1', 'SN-LAP-0004', '123456792', 'Black', 'Intel Core i5-1235U', 'Intel UHD', '8GB', '512GB SSD', '14 inch', '2024-08-10', '2027-08-10', 'AVAILABLE', 'Laptop สำหรับ Office'),
-('IT-Laptop-005', 'LAPTOP', 'Acer', 'Aspire 5', 'SN-LAP-0005', '123456793', 'Silver', 'Intel Core i5-12450H', 'Intel UHD', '16GB', '512GB SSD', '15.6 inch', '2025-03-01', '2028-03-01', 'AVAILABLE', 'Laptop สำหรับงานทั่วไป'),
-('IT-Desktop-001', 'DESKTOP', 'Dell', 'OptiPlex 7010', 'SN-DES-0001', '223456789', 'Black', 'Intel Core i5-13500', 'Intel UHD 770', '16GB', '512GB SSD', 'Dell 24 inch', '2024-01-15', '2027-01-15', 'AVAILABLE', 'Desktop Office'),
-('IT-Desktop-002', 'DESKTOP', 'HP', 'ProDesk 400 G9', 'SN-DES-0002', '223456790', 'Black', 'Intel Core i5-12500', 'Intel UHD 770', '16GB', '512GB SSD', 'HP 24 inch', '2024-04-20', '2027-04-20', 'AVAILABLE', 'Desktop สำหรับบัญชี'),
-('IT-Desktop-003', 'DESKTOP', 'Lenovo', 'ThinkCentre M70s', 'SN-DES-0003', '223456791', 'Black', 'Intel Core i7-12700', 'Intel UHD 770', '32GB', '1TB SSD', 'Lenovo 24 inch', '2025-01-05', '2028-01-05', 'AVAILABLE', 'Desktop สำหรับ Developer'),
-('IT-Desktop-004', 'DESKTOP', 'Acer', 'Veriton M4', 'SN-DES-0004', '223456792', 'Black', 'Intel Core i5-12400', 'Intel UHD 730', '16GB', '512GB SSD', 'Acer 24 inch', '2023-05-10', '2026-05-10', 'REPAIR', 'รอเปลี่ยน Power Supply'),
-('IT-Desktop-005', 'DESKTOP', 'Dell', 'OptiPlex 5000', 'SN-DES-0005', '223456793', 'Black', 'Intel Core i5-12500', 'Intel UHD 770', '8GB', '256GB SSD', 'Dell 22 inch', '2022-02-10', '2025-02-10', 'RETIRED', 'อุปกรณ์หมดอายุการใช้งาน'),
-('IT-Monitor-001', 'MONITOR', 'Dell', 'P2422H', 'SN-MON-0001', NULL, 'Black', NULL, NULL, NULL, NULL, '24 inch FHD', '2024-01-10', '2027-01-10', 'AVAILABLE', 'Monitor IPS'),
-('IT-Monitor-002', 'MONITOR', 'LG', '24MP400', 'SN-MON-0002', NULL, 'Black', NULL, NULL, NULL, NULL, '24 inch FHD', '2024-03-10', '2027-03-10', 'AVAILABLE', 'Monitor IPS'),
-('IT-Monitor-003', 'MONITOR', 'Samsung', 'S24R350', 'SN-MON-0003', NULL, 'Black', NULL, NULL, NULL, NULL, '24 inch FHD', '2025-01-15', '2028-01-15', 'AVAILABLE', 'Monitor LED'),
+('IT-Laptop-001', 'Notebook', 'Dell', 'Latitude 5440', 'SN-LAP-0001', '123456789', 'Silver', 'Intel Core i5-1345U', 'Intel Iris Xe', '16GB', '512GB SSD', '14 inch', '2025-01-10', '2028-01-10', 'AVAILABLE', 'Laptop สำหรับงานทั่วไป'),
+('IT-Laptop-002', 'Notebook', 'HP', 'ProBook 450 G10', 'SN-LAP-0002', '123456790', 'Silver', 'Intel Core i5-1335U', 'Intel Iris Xe', '16GB', '512GB SSD', '15.6 inch', '2025-02-15', '2028-02-15', 'AVAILABLE', 'Laptop สำหรับพนักงาน'),
+('IT-Laptop-003', 'Notebook', 'Lenovo', 'ThinkPad E14', 'SN-LAP-0003', '123456791', 'Black', 'Intel Core i7-1355U', 'Intel Iris Xe', '16GB', '1TB SSD', '14 inch', '2024-06-20', '2027-06-20', 'AVAILABLE', 'Laptop สำหรับ Developer'),
+('IT-Laptop-004', 'Notebook', 'ASUS', 'ExpertBook B1', 'SN-LAP-0004', '123456792', 'Black', 'Intel Core i5-1235U', 'Intel UHD', '8GB', '512GB SSD', '14 inch', '2024-08-10', '2027-08-10', 'AVAILABLE', 'Laptop สำหรับ Office'),
+('IT-Laptop-005', 'Notebook', 'Acer', 'Aspire 5', 'SN-LAP-0005', '123456793', 'Silver', 'Intel Core i5-12450H', 'Intel UHD', '16GB', '512GB SSD', '15.6 inch', '2025-03-01', '2028-03-01', 'AVAILABLE', 'Laptop สำหรับงานทั่วไป'),
+('IT-Desktop-001', 'Computer PC', 'Dell', 'OptiPlex 7010', 'SN-DES-0001', '223456789', 'Black', 'Intel Core i5-13500', 'Intel UHD 770', '16GB', '512GB SSD', 'Dell 24 inch', '2024-01-15', '2027-01-15', 'AVAILABLE', 'Desktop Office'),
+('IT-Desktop-002', 'Computer PC', 'HP', 'ProDesk 400 G9', 'SN-DES-0002', '223456790', 'Black', 'Intel Core i5-12500', 'Intel UHD 770', '16GB', '512GB SSD', 'HP 24 inch', '2024-04-20', '2027-04-20', 'AVAILABLE', 'Desktop สำหรับบัญชี'),
+('IT-Desktop-003', 'Computer PC', 'Lenovo', 'ThinkCentre M70s', 'SN-DES-0003', '223456791', 'Black', 'Intel Core i7-12700', 'Intel UHD 770', '32GB', '1TB SSD', 'Lenovo 24 inch', '2025-01-05', '2028-01-05', 'AVAILABLE', 'Desktop สำหรับ Developer'),
+('IT-Desktop-004', 'Computer PC', 'Acer', 'Veriton M4', 'SN-DES-0004', '223456792', 'Black', 'Intel Core i5-12400', 'Intel UHD 730', '16GB', '512GB SSD', 'Acer 24 inch', '2023-05-10', '2026-05-10', 'REPAIR', 'รอเปลี่ยน Power Supply'),
+('IT-Desktop-005', 'Computer PC', 'Dell', 'OptiPlex 5000', 'SN-DES-0005', '223456793', 'Black', 'Intel Core i5-12500', 'Intel UHD 770', '8GB', '256GB SSD', 'Dell 22 inch', '2022-02-10', '2025-02-10', 'RETIRED', 'อุปกรณ์หมดอายุการใช้งาน'),
+('IT-Monitor-001', 'Monitor', 'Dell', 'P2422H', 'SN-MON-0001', NULL, 'Black', NULL, NULL, NULL, NULL, '24 inch FHD', '2024-01-10', '2027-01-10', 'AVAILABLE', 'Monitor IPS'),
+('IT-Monitor-002', 'Monitor', 'LG', '24MP400', 'SN-MON-0002', NULL, 'Black', NULL, NULL, NULL, NULL, '24 inch FHD', '2024-03-10', '2027-03-10', 'AVAILABLE', 'Monitor IPS'),
+('IT-Monitor-003', 'Monitor', 'Samsung', 'S24R350', 'SN-MON-0003', NULL, 'Black', NULL, NULL, NULL, NULL, '24 inch FHD', '2025-01-15', '2028-01-15', 'AVAILABLE', 'Monitor LED'),
 ('IT-Printer-001', 'PRINTER', 'HP', 'LaserJet Pro M404dn', 'SN-PRI-0001', NULL, 'White', NULL, NULL, NULL, NULL, NULL, '2024-02-01', '2027-02-01', 'AVAILABLE', 'เครื่องพิมพ์แผนก HR'),
 ('IT-Printer-002', 'PRINTER', 'Canon', 'imageCLASS LBP6030', 'SN-PRI-0002', NULL, 'White', NULL, NULL, NULL, NULL, NULL, '2023-06-01', '2026-06-01', 'AVAILABLE', 'เครื่องพิมพ์แผนกบัญชี'),
-('IT-Phone-001', 'PHONE', 'Apple', 'iPhone 15', 'SN-PHO-0001', NULL, 'Black', 'A16 Bionic', NULL, '6GB', '128GB', '6.1 inch', '2025-01-20', '2026-01-20', 'AVAILABLE', 'โทรศัพท์สำหรับผู้บริหาร'),
-('IT-Phone-002', 'PHONE', 'Samsung', 'Galaxy S24', 'SN-PHO-0002', NULL, 'Gray', 'Snapdragon 8 Gen 3', 'Adreno 750', '8GB', '256GB', '6.2 inch', '2025-02-20', '2026-02-20', 'AVAILABLE', 'โทรศัพท์สำหรับฝ่ายขาย'),
-('IT-Network-001', 'NETWORK', 'Cisco', 'Catalyst 9200', 'SN-NET-0001', NULL, 'Gray', NULL, NULL, NULL, NULL, NULL, '2024-01-01', '2027-01-01', 'AVAILABLE', 'Core Network Switch'),
-('IT-Network-002', 'NETWORK', 'TP-Link', 'Archer AX73', 'SN-NET-0002', NULL, 'Black', NULL, NULL, NULL, NULL, NULL, '2024-05-01', '2027-05-01', 'AVAILABLE', 'Wireless Router'),
-('IT-DesktopSet-001', 'DESKTOP SET', 'Dell', 'OptiPlex 7010 Set', 'SN-SET-0001', '323456789', 'Black', 'Intel Core i5-13500', 'Intel UHD 770', '16GB', '512GB SSD', 'Dell 24 inch', '2025-01-01', '2028-01-01', 'AVAILABLE', 'ชุดคอมพิวเตอร์พร้อมจอ');
+('IT-Phone-001', 'Mobile', 'Apple', 'iPhone 15', 'SN-PHO-0001', NULL, 'Black', 'A16 Bionic', NULL, '6GB', '128GB', '6.1 inch', '2025-01-20', '2026-01-20', 'AVAILABLE', 'โทรศัพท์สำหรับผู้บริหาร'),
+('IT-Phone-002', 'Mobile', 'Samsung', 'Galaxy S24', 'SN-PHO-0002', NULL, 'Gray', 'Snapdragon 8 Gen 3', 'Adreno 750', '8GB', '256GB', '6.2 inch', '2025-02-20', '2026-02-20', 'AVAILABLE', 'โทรศัพท์สำหรับฝ่ายขาย'),
+('IT-Network-001', 'Router', 'Cisco', 'Catalyst 9200', 'SN-NET-0001', NULL, 'Gray', NULL, NULL, NULL, NULL, NULL, '2024-01-01', '2027-01-01', 'AVAILABLE', 'Core Network Switch'),
+('IT-Network-002', 'Router', 'TP-Link', 'Archer AX73', 'SN-NET-0002', NULL, 'Black', NULL, NULL, NULL, NULL, NULL, '2024-05-01', '2027-05-01', 'AVAILABLE', 'Wireless Router'),
+('IT-DesktopSet-001', 'Computer Set', 'Dell', 'OptiPlex 7010 Set', 'SN-SET-0001', '323456789', 'Black', 'Intel Core i5-13500', 'Intel UHD 770', '16GB', '512GB SSD', 'Dell 24 inch', '2025-01-01', '2028-01-01', 'AVAILABLE', 'ชุดคอมพิวเตอร์พร้อมจอ');
 
 INSERT INTO device_assignments
 (device_id, employee_id, assigned_at, returned_at, note)

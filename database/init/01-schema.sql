@@ -86,13 +86,16 @@ CREATE TABLE IF NOT EXISTS setting_options (
 
 -- ค่าเริ่มต้น
 INSERT IGNORE INTO setting_options (category, value, has_specs) VALUES
-  ('DEVICE_TYPE', 'LAPTOP',      TRUE),
-  ('DEVICE_TYPE', 'DESKTOP',     TRUE),
-  ('DEVICE_TYPE', 'DESKTOP SET', TRUE),
-  ('DEVICE_TYPE', 'MONITOR',     FALSE),
-  ('DEVICE_TYPE', 'PRINTER',     FALSE),
-  ('DEVICE_TYPE', 'NETWORK',     FALSE),
-  ('DEVICE_TYPE', 'PHONE',       FALSE),
+  ('DEVICE_TYPE', 'Notebook',       TRUE),
+  ('DEVICE_TYPE', 'Notebook Owner', TRUE),
+  ('DEVICE_TYPE', 'Computer PC',    TRUE),
+  ('DEVICE_TYPE', 'Computer Set',   TRUE),
+  ('DEVICE_TYPE', 'Monitor',        FALSE),
+  ('DEVICE_TYPE', 'Mobile',         FALSE),
+  ('DEVICE_TYPE', 'Tablet',         FALSE),
+  ('DEVICE_TYPE', 'Router',         FALSE),
+  ('DEVICE_TYPE', 'Conference',     FALSE),
+  ('DEVICE_TYPE', 'Drone',          FALSE),
   ('DEPARTMENT',  'IT',          FALSE),
   ('DEPARTMENT',  'HR',          FALSE),
   ('DEPARTMENT',  'Accounting',  FALSE),
@@ -101,7 +104,7 @@ INSERT IGNORE INTO setting_options (category, value, has_specs) VALUES
   ('DEPARTMENT',  'Engineering', FALSE);
 
 INSERT IGNORE INTO setting_options (category, value, has_specs, is_software) VALUES
-  ('DEVICE_TYPE', 'SOFTWARE', FALSE, TRUE);
+  ('DEVICE_TYPE', 'Software', FALSE, TRUE);
 
 -- ======================================================================
 -- รูปอุปกรณ์

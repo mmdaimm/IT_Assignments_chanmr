@@ -52,7 +52,9 @@ function requestItems(
   const items: PairingDraftItem[] = [];
   for (const r of requests) {
     const device = devices.find((d) => d.id === r.receipt_device_id);
-    const employee = employees.find((e) => e.id === r.employee_id && e.status === "ACTIVE");
+    const employee = employees.find(
+      (e) => e.id === r.employee_id && e.status === "ACTIVE",
+    );
     if (!device || !employee) continue;
     const approvedOn = (r.reviewed_at ?? r.created_at).slice(0, 10);
     const paired = assignments.some(
@@ -150,7 +152,10 @@ export function PairingView({
     syncedFrom.requests !== approvedRequests ||
     syncedFrom.assignments !== latestAssignments
   ) {
-    setSyncedFrom({ requests: approvedRequests, assignments: latestAssignments });
+    setSyncedFrom({
+      requests: approvedRequests,
+      assignments: latestAssignments,
+    });
     const fromRequests = requestItems(
       approvedRequests,
       employees,
@@ -161,7 +166,9 @@ export function PairingView({
     setQueue((prev) => {
       const manual = prev.filter((i) => !i.request);
       return [
-        ...fromRequests.filter((i) => !manual.some((m) => m.device.id === i.device.id)),
+        ...fromRequests.filter(
+          (i) => !manual.some((m) => m.device.id === i.device.id),
+        ),
         ...manual,
       ];
     });
@@ -277,7 +284,8 @@ export function PairingView({
           returned_at: null,
           // รายการจากใบเบิก: ไม่ได้ใส่หมายเหตุ = อ้างอิงเลขที่ใบเบิก
           note:
-            nullIfBlank(note) ?? (item.request ? `ตามใบเบิก ${item.request.request_no}` : null),
+            nullIfBlank(note) ??
+            (item.request ? `ตามใบเบิก ${item.request.request_no}` : null),
         });
         successCount++;
       } catch (err) {
@@ -447,9 +455,7 @@ export function PairingView({
                         }`}
                       >
                         <div>
-                          <span className="font-medium">
-                            {dev.device_name}
-                          </span>
+                          <span className="font-medium">{dev.device_name}</span>
                           <span className="ml-2 text-muted-foreground">
                             {dev.device_type} ·{" "}
                             {[dev.brand, dev.model].filter(Boolean).join(" ")}
@@ -508,10 +514,13 @@ export function PairingView({
                   const isStillHeld = last?.returned_at === null;
                   const waitingDocs = docsIncomplete(item);
                   const isAvailable =
-                    item.device.status === "AVAILABLE" && !isStillHeld && !waitingDocs;
-                  const isComputer =
-                    item.device.device_type === "LAPTOP" ||
-                    item.device.device_type === "DESKTOP";
+                    item.device.status === "AVAILABLE" &&
+                    !isStillHeld &&
+                    !waitingDocs;
+                  // มีสเปคบันทึกไว้ = เป็นคอม (ไม่เทียบชื่อประเภท เปลี่ยนชื่อในหน้า Setting ได้)
+                  const isComputer = Boolean(
+                    item.device.cpu || item.device.ram || item.device.vga,
+                  );
 
                   // รวมข้อมูลติดต่อพนักงาน
                   const empContact = [
@@ -522,7 +531,7 @@ export function PairingView({
                     .filter(Boolean)
                     .join(" · ");
 
-                  // รวมสเปกคอมพิวเตอร์ (แสดงเฉพาะ LAPTOP และ DESKTOP)
+                  // รวมสเปกคอมพิวเตอร์ (แสดงเฉพาะเครื่องที่มีสเปค)
                   const computerSpecs = isComputer
                     ? [
                         item.device.cpu && `CPU: ${item.device.cpu}`,
@@ -554,7 +563,10 @@ export function PairingView({
                         )}
                         {item.request && (
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
-                            <RequestDocLinks request={item.request} signedOnly />
+                            <RequestDocLinks
+                              request={item.request}
+                              signedOnly
+                            />
                           </div>
                         )}
                         <div className="mt-0.5 text-xs text-muted-foreground">
@@ -587,7 +599,9 @@ export function PairingView({
                           className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
                             isAvailable
                               ? "bg-emerald-100 text-emerald-800"
-                              : waitingDocs && item.device.status === "AVAILABLE" && !isStillHeld
+                              : waitingDocs &&
+                                  item.device.status === "AVAILABLE" &&
+                                  !isStillHeld
                                 ? "bg-amber-100 text-amber-800"
                                 : "bg-rose-100 text-rose-800"
                           }`}
@@ -654,9 +668,8 @@ export function PairingView({
             รายการ
             {blockedItems.length > 0 && (
               <span className="ml-2 font-medium text-rose-600">
-                (มี {blockedItems.length} รายการที่ยังไม่พร้อมจับคู่
-                (อุปกรณ์ไม่ว่าง หรือเอกสารใบเบิก/ใบรับที่เซ็นยังไม่ครบ)
-                กรุณาลบออกก่อนบันทึก)
+                (มี {blockedItems.length} รายการที่ยังไม่พร้อมจับคู่ (อุปกรณ์ไม่ว่าง
+                หรือเอกสารใบเบิก/ใบรับที่เซ็นยังไม่ครบ) กรุณาลบออกก่อนบันทึก)
               </span>
             )}
           </div>
@@ -754,9 +767,7 @@ export function PairingView({
         <ConfirmDialog
           tone={result.errors.length === 0 ? "success" : "warning"}
           title={
-            result.errors.length === 0
-              ? "บันทึกการจับคู่สำเร็จ"
-              : "บันทึกได้บางรายการ"
+            result.errors.length === 0 ? "บันทึกการจับคู่สำเร็จ" : "บันทึกได้บางรายการ"
           }
           description={
             result.errors.length === 0
