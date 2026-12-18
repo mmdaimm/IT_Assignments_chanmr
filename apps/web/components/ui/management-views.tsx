@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
+  DownloadIcon,
   PencilIcon,
   PlusIcon,
   SearchIcon,
@@ -28,6 +29,7 @@ export function FilterToolbarCard({
   filter2Options,
   onSearchSubmit,
   onOpenAdd,
+  onExport,
 }: {
   query: string;
   onQueryChange: (val: string) => void;
@@ -42,6 +44,8 @@ export function FilterToolbarCard({
   filter2Options: SelectOption[];
   onSearchSubmit: (e: React.FormEvent) => void;
   onOpenAdd?: () => void;
+  /** ส่งออกรายการที่กรองอยู่เป็น Excel (ไม่ส่ง = ไม่มีปุ่ม) */
+  onExport?: () => void;
 }) {
   return (
     <section className="rounded-xl border border-border bg-card p-5 shadow-card">
@@ -108,10 +112,57 @@ export function FilterToolbarCard({
               <span>เพิ่มข้อมูล</span>
             </button>
           )}
+
+          {onExport && <ExportButton onClick={onExport} />}
         </div>
       </form>
     </section>
   );
+}
+
+/** ปุ่มส่งออก Excel (ใช้ใน FilterToolbarCard และหน้าที่มีแถบค้นหาของตัวเอง) */
+export function ExportButton({
+  onClick,
+  disabled,
+  label = "Export Excel",
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  label?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title="ส่งออกรายการที่กรองอยู่เป็นไฟล์ Excel"
+      className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-emerald-600/40 bg-background px-3.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-400"
+    >
+      <DownloadIcon size={14} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+/**
+ * เลขหน้าที่แสดงในปุ่มแบ่งหน้า: หน้าแรก หน้าสุดท้าย และรอบ ๆ หน้าปัจจุบัน (null = …)
+ * เช่น 1 … 4 5 6 … 20 (หน้าเยอะ ๆ เช่น บันทึกการใช้งาน จะไม่ล้นแถว)
+ */
+function pageWindow(current: number, total: number): (number | null)[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages = new Set([1, total, current - 1, current, current + 1]);
+  if (current <= 3) [2, 3, 4].forEach((n) => pages.add(n));
+  if (current >= total - 2)
+    [total - 3, total - 2, total - 1].forEach((n) => pages.add(n));
+  const sorted = [...pages]
+    .filter((n) => n >= 1 && n <= total)
+    .sort((a, b) => a - b);
+  const out: (number | null)[] = [];
+  sorted.forEach((n, i) => {
+    if (i > 0 && n - sorted[i - 1] > 1) out.push(null);
+    out.push(n);
+  });
+  return out;
 }
 
 export function TableCardShell({
@@ -129,8 +180,9 @@ export function TableCardShell({
 }: {
   pageSize: number;
   onPageSizeChange: (size: number) => void;
-  quickSearch: string;
-  onQuickSearchChange: (val: string) => void;
+  /** ไม่ส่ง onQuickSearchChange มา = ไม่มีช่องกรองในตาราง (เช่น หน้าที่ค้นหาที่ API) */
+  quickSearch?: string;
+  onQuickSearchChange?: (val: string) => void;
   currentPage: number;
   totalPages: number;
   totalCount: number;
@@ -170,29 +222,32 @@ export function TableCardShell({
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>ค้นหา :</span>
-          <div className="relative">
-            <input
-              type="text"
-              value={quickSearch}
-              onChange={(e) => onQuickSearchChange(e.target.value)}
-              placeholder="กรองในตาราง..."
-              className="h-8 w-52 rounded-md border border-border bg-background pl-2.5 pr-8 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
-            />
-            <SearchIcon
-              size={13}
-              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
+        {onQuickSearchChange && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span>ค้นหา :</span>
+            <div className="relative">
+              <input
+                type="text"
+                value={quickSearch ?? ""}
+                onChange={(e) => onQuickSearchChange(e.target.value)}
+                placeholder="กรองในตาราง..."
+                className="h-8 w-52 rounded-md border border-border bg-background pl-2.5 pr-8 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
+              />
+              <SearchIcon
+                size={13}
+                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       <div className="overflow-x-auto">{children}</div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 px-5 py-3.5 text-xs text-muted-foreground">
         <p>
-          แสดง {startEntry} ถึง {endEntry} จากทั้งหมด {totalCount} รายการ
+          แสดง {startEntry.toLocaleString()} ถึง {endEntry.toLocaleString()}{" "}
+          จากทั้งหมด {totalCount.toLocaleString()} รายการ
         </p>
         <div className="flex items-center gap-1">
           <button
@@ -205,20 +260,26 @@ export function TableCardShell({
             <span>ก่อนหน้า</span>
           </button>
 
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-            <button
-              key={page}
-              type="button"
-              onClick={() => onPageChange(page)}
-              className={`h-8 min-w-8 rounded-md px-2 text-xs font-medium transition-colors ${
-                page === currentPage
-                  ? "bg-primary text-primary-foreground"
-                  : "border border-border bg-background text-foreground hover:bg-muted"
-              }`}
-            >
-              {page}
-            </button>
-          ))}
+          {pageWindow(currentPage, totalPages).map((page, i) =>
+            page === null ? (
+              <span key={`gap-${i}`} className="px-1 text-muted-foreground">
+                …
+              </span>
+            ) : (
+              <button
+                key={page}
+                type="button"
+                onClick={() => onPageChange(page)}
+                className={`h-8 min-w-8 rounded-md px-2 text-xs font-medium transition-colors ${
+                  page === currentPage
+                    ? "bg-primary text-primary-foreground"
+                    : "border border-border bg-background text-foreground hover:bg-muted"
+                }`}
+              >
+                {page}
+              </button>
+            ),
+          )}
 
           <button
             type="button"

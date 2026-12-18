@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { AUTH_ENABLED } from "@/lib/auth-flag";
 import { redirect } from "next/navigation";
 import type {
+  ActivityPage,
   Device,
   DeviceAssignmentRow,
   Employee,
@@ -67,3 +68,7 @@ export async function getDeviceRequest(id: number): Promise<DeviceRequest | null
   if (!res.ok) throw new Error(`เรียก API ไม่สำเร็จ (${res.status}) /requests/${id}`);
   return res.json() as Promise<DeviceRequest>;
 }
+
+/** บันทึกการใช้งานหน้าแรก (เฉพาะ IT: แผนกอื่น API ตอบ 403) */
+export const getActivityFirstPage = (pageSize: number) =>
+  serverGet<ActivityPage>(`/activity?page=1&page_size=${pageSize}`);

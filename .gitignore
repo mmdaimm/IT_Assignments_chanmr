@@ -12,6 +12,8 @@ node_modules/
 
 # testing
 /coverage
+# ชุดทดสอบทั้งระบบ เก็บไว้ในเครื่องเท่านั้น ไม่ขึ้น git
+/apps/api/test/
 
 # next.js
 /.next/

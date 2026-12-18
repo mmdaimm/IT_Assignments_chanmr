@@ -26,6 +26,8 @@ import {
 import { DetailDialog } from "@/components/ui/detail-dialog";
 import { inputClass } from "@/components/ui/form-fields";
 import { useTableList } from "@/hooks";
+import { downloadXlsx } from "@/lib/xlsx";
+import { ASSIGNMENT_EXPORT_COLUMNS } from "@/lib/export-columns";
 import { optionValues } from "@/lib/constants";
 import { errorMessage, today } from "@/lib/utils";
 
@@ -114,6 +116,11 @@ export function MatchedView({
           { value: "ACTIVE", label: "กำลังใช้งาน" },
           { value: "RETURNED", label: "คืนแล้ว" },
         ]}
+        onExport={
+          canManage
+            ? () => downloadXlsx("ประวัติการเบิกอุปกรณ์", ASSIGNMENT_EXPORT_COLUMNS, list.allRows)
+            : undefined
+        }
       />
       <TableCardShell {...list.table}>
         <table className="w-full border-collapse text-left">

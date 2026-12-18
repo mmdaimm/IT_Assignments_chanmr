@@ -92,6 +92,8 @@ export function useTableList<T>(
   return {
     /** แถวของหน้าปัจจุบัน */
     rows: filtered.slice(offset, offset + pageSize),
+    /** ทุกแถวที่ผ่านตัวกรอง/การเรียง (ทุกหน้า) ใช้ export */
+    allRows: filtered,
     /** เลขลำดับของแถว (นับต่อจากหน้าก่อน) */
     rowNumber: (index: number) => offset + index + 1,
     /** กลับไปหน้าแรก เช่น หลังเพิ่มข้อมูลใหม่ */

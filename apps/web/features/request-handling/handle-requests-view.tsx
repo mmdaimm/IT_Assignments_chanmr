@@ -28,6 +28,8 @@ import { errorMessage } from "@/lib/utils";
 import { ConfirmDialog, DialogSubject } from "@/components/ui/confirm-dialog";
 import { Field, TextInput, inputClass } from "@/components/ui/form-fields";
 import { ALL, useRefreshOnReturn, useServerState, useTableList } from "@/hooks";
+import { downloadXlsx } from "@/lib/xlsx";
+import { REQUEST_EXPORT_COLUMNS } from "@/lib/export-columns";
 import {
   CheckCircleIcon,
   FileTextIcon,
@@ -340,6 +342,9 @@ export function HandleRequestsView({
           value: s,
           label: DOC_STATUS_LABEL[s],
         }))}
+        onExport={() =>
+          downloadXlsx("ใบเบิกอุปกรณ์", REQUEST_EXPORT_COLUMNS, list.allRows)
+        }
       />
 
       <TableCardShell {...list.table}>

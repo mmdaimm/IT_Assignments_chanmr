@@ -5,6 +5,7 @@ import { AUTH_ENABLED } from "@/lib/auth-flag";
 import { usePathname, useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import {
+  ActivityIcon,
   ChevronDownIcon,
   ClipboardCheckIcon,
   FilePlusIcon,
@@ -44,6 +45,7 @@ const ICON_MAP: Record<string, React.FC<IconProps>> = {
   user: UserIcon,
   "file-plus": FilePlusIcon,
   "clipboard-check": ClipboardCheckIcon,
+  activity: ActivityIcon,
 };
 
 const NAV_HREF: Record<string, string> = {
@@ -56,6 +58,7 @@ const NAV_HREF: Record<string, string> = {
   profile: "/profile",
   request: "/request",
   "handle-request": "/handle-request",
+  activity: "/activity",
 };
 
 function renderIcon(key: string, className = "", size = 16) {
@@ -95,6 +98,10 @@ const PAGE_HEADINGS: Record<string, { title: string; breadcrumb: string }> = {
   "handle-request": {
     title: "จัดการใบเบิกอุปกรณ์",
     breadcrumb: "จัดการใบเบิกอุปกรณ์",
+  },
+  activity: {
+    title: "บันทึกการใช้งาน",
+    breadcrumb: "บันทึกการใช้งาน",
   },
 };
 

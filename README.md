@@ -1,6 +1,6 @@
 # IT_Assignments_chanmr
 
-ระบบจัดการอุปกรณ์ IT: ทะเบียนพนักงาน/อุปกรณ์, ใบเบิก–ใบรับ, จับคู่อุปกรณ์กับพนักงาน, log in ด้วย LINE
+ระบบจัดการอุปกรณ์ IT: ทะเบียนพนักงาน/อุปกรณ์, ใบเบิก, จับคู่อุปกรณ์กับพนักงาน, บันทึกการใช้งาน, export Excel, log in ด้วย LINE
 
 ## โครงสร้าง
 
@@ -8,11 +8,12 @@
 mrm/
 ├── apps/
 │   ├── api/                    Backend — Fastify 5 + MySQL (TypeScript)
-│   │   └── src/
-│   │       ├── server.ts       จุดเริ่มต้น: plugin, hook, ลงทะเบียน route
-│   │       ├── db/             การเชื่อมต่อ (index.ts) และ migration อัตโนมัติ (migrate.ts)
-│   │       ├── routes/         endpoint แยกตามเรื่อง (auth, employees, devices, assignments, requests, profile, settings)
-│   │       └── lib/            ตัวช่วย: สิทธิ์/session, activity log, LINE, ไฟล์อัปโหลด, cleanup
+│   │   ├── src/
+│   │   │   ├── server.ts       จุดเริ่มต้น: plugin, hook, ลงทะเบียน route
+│   │   │   ├── db/             การเชื่อมต่อ (index.ts) และ migration อัตโนมัติ (migrate.ts)
+│   │   │   ├── routes/         endpoint แยกตามเรื่อง (auth, employees, devices, assignments, requests, profile, settings, activity)
+│   │   │   └── lib/            ตัวช่วย: สิทธิ์/session, activity log, LINE, ไฟล์อัปโหลด, cleanup
+│   │   └── test/               system test ยิง API จริง (เก็บในเครื่องเท่านั้น ไม่อยู่ใน git)
 │   │
 │   └── web/                    Frontend — Next.js 16 (App Router)
 │       ├── app/                เฉพาะ route (page.tsx, error.tsx, layout.tsx) ดึงข้อมูลแล้วส่งต่อให้ features
@@ -20,12 +21,13 @@ mrm/
 │       │   ├── auth/           log in, ผูกบัญชี LINE
 │       │   ├── devices/  employees/  pairing/  matched/  profile/  settings/
 │       │   ├── requests/       ยื่นใบเบิก, รายการของฉัน, เอกสารใบเบิก/ใบรับ (documents/)
-│       │   └── request-handling/  IT อนุมัติคำขอ, เลือกอุปกรณ์
+│       │   ├── request-handling/  IT ออกใบเบิก/อนุมัติ, เลือกอุปกรณ์
+│       │   └── activity/       บันทึกการใช้งาน (เฉพาะ IT)
 │       ├── components/
 │       │   ├── layout/         โครงหน้า (dashboard-shell, auth-shell, เมนู, โลโก้)
 │       │   └── ui/             คอมโพเนนต์ใช้ซ้ำ (dialog, form, icon, ตาราง, lightbox, editor)
 │       ├── hooks/              React hooks ใช้ร่วมกัน
-│       ├── lib/                API client, server-api, ค่าคงที่, utils
+│       ├── lib/                API client, server-api, ค่าคงที่, สร้างไฟล์ Excel (xlsx.ts, export-columns.ts)
 │       └── proxy.ts            บังคับ log in ก่อนเข้าหน้า
 │
 ├── database/
@@ -51,3 +53,16 @@ import ภายใน frontend ใช้ `@/` เสมอ (เช่น `@/com
 | Standalone (ไม่ใช้ Docker) | `bash scripts/build-standalone.sh [API_URL]` → ดู `release/mrm-standalone/DEPLOY.md` |
 
 แก้โครงสร้าง DB: แก้ทั้ง `database/init/01-schema.sql` และเพิ่มใน `MIGRATIONS` ของ `apps/api/src/db/migrate.ts`
+
+## ทดสอบทั้งระบบ
+
+```bash
+docker compose up -d db api      # ต้องเปิด API + DB ของ dev ไว้ก่อน (AUTH_ENABLED=true)
+cd apps/api && npm run test:system
+```
+
+- ยิง API จริงที่ http://127.0.0.1:4000 ครอบคลุม log in/สิทธิ์, พนักงาน, อุปกรณ์/รูป, ตั้งค่า, ใบเบิกทุกขั้นตอน, จับคู่, บันทึกการใช้งาน
+- สร้างข้อมูลทดสอบเอง (รหัสขึ้นต้น `ZZT-`) แล้วลบทิ้งทั้งหมดตอนจบ รวมไฟล์ที่อัปโหลด (ผ่าน `docker exec`) ไม่แตะข้อมูลอื่น
+- ไม่ยอมรันถ้า `NODE_ENV=production` หรือ API ไม่ได้อยู่ในเครื่องนี้
+- ควรรันทุกครั้งหลังแก้ API ก่อน commit
+- ไฟล์ทดสอบ (`apps/api/test/`) อยู่ใน `.gitignore` เก็บไว้ในเครื่องที่พัฒนาเท่านั้น clone ใหม่จะไม่มีไฟล์นี้

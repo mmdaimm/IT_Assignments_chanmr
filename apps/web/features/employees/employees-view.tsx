@@ -43,6 +43,8 @@ import {
   TextInput,
 } from "@/components/ui/form-fields";
 import { useLoader, useServerState, useTableList } from "@/hooks";
+import { downloadXlsx } from "@/lib/xlsx";
+import { EMPLOYEE_EXPORT_COLUMNS } from "@/lib/export-columns";
 import {
   EMPLOYEE_STATUS_DOT,
   EMPLOYEE_STATUS_LABEL,
@@ -272,6 +274,17 @@ export function EmployeesView({
           { value: "INACTIVE", label: "ลาออก" },
         ]}
         onOpenAdd={canManage ? () => openForm(null) : undefined}
+        // ส่งออกได้เฉพาะ IT (มีเบอร์โทร/อีเมลของทุกคน)
+        onExport={
+          canManage
+            ? () =>
+                downloadXlsx(
+                  "รายชื่อพนักงาน",
+                  EMPLOYEE_EXPORT_COLUMNS,
+                  table.allRows,
+                )
+            : undefined
+        }
       />
 
       <TableCardShell {...table.table}>

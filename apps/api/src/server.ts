@@ -13,6 +13,7 @@ import settingsRoutes from './routes/settings';
 import authRoutes from './routes/auth';
 import profileRoutes from './routes/profile';
 import requestsRoutes from './routes/requests';
+import activityRoutes from './routes/activity';
 import { AUTH_ENABLED, canManage, findSessionUser } from './lib/auth';
 import { activityOnSend } from './lib/activity';
 import { scheduleCleanup } from './lib/cleanup';
@@ -118,6 +119,7 @@ const start = async () => {
   await app.register(assignmentsRoutes, { prefix: '/assignments' });
   await app.register(settingsRoutes, { prefix: '/settings' });
   await app.register(requestsRoutes, { prefix: '/requests' });
+  await app.register(activityRoutes, { prefix: '/activity' });
   app.log.info(`ระบบ log in: ${AUTH_ENABLED ? 'เปิด' : 'ปิด (AUTH_ENABLED=false หรือไม่ได้ตั้งค่าในโหมด dev)'}`);
   await app.listen({ port: Number(process.env.PORT ?? 4000), host: '0.0.0.0' });
 };

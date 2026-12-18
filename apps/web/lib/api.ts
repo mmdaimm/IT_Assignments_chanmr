@@ -550,3 +550,63 @@ export const issueDeviceRequest = (
  */
 export const reviewDeviceRequest = (id: number, status: ReviewStatus, note: string | null) =>
   send<DeviceRequest>("PATCH", `/requests/${id}/review`, { status, note });
+
+/* ---------------------------- บันทึกการใช้งาน ---------------------------- */
+
+export type ActivityAction = "LOGIN" | "LOGOUT" | "CREATE" | "UPDATE" | "DELETE" | "VIEW";
+
+export type ActivityLog = {
+  id: number;
+  employee_id: number | null;
+  employee_code: string | null;
+  employee_name: string | null;
+  action: ActivityAction;
+  description: string;
+  method: string | null;
+  path: string | null;
+  /** 4xx/5xx = ทำไม่สำเร็จ (null = log in/out) */
+  status_code: number | null;
+  ip: string | null;
+  user_agent: string | null;
+  /** YYYY-MM-DD HH:mm:ss */
+  created_at: string;
+};
+
+export type ActivityFilter = {
+  q?: string;
+  action?: ActivityAction;
+  /** YYYY-MM-DD */
+  from?: string;
+  to?: string;
+  /** true = เฉพาะที่ไม่สำเร็จ */
+  failed?: boolean;
+};
+
+export type ActivityPage = {
+  rows: ActivityLog[];
+  total: number;
+  page: number;
+  page_size: number;
+  /** export: มีมากกว่าที่ส่งมา (ถูกตัดที่เพดาน) */
+  truncated: boolean;
+};
+
+const activityQuery = (f: ActivityFilter, extra: Record<string, string>) => {
+  const p = new URLSearchParams(extra);
+  if (f.q?.trim()) p.set("q", f.q.trim());
+  if (f.action) p.set("action", f.action);
+  if (f.from) p.set("from", f.from);
+  if (f.to) p.set("to", f.to);
+  if (f.failed) p.set("failed", "true");
+  return p.toString();
+};
+
+/** บันทึกการใช้งาน (เฉพาะ IT) แบ่งหน้าที่ API ใหม่สุดก่อน */
+export const getActivityLogs = (f: ActivityFilter, page: number, pageSize: number) =>
+  request<ActivityPage>(
+    `/activity?${activityQuery(f, { page: String(page), page_size: String(pageSize) })}`,
+  );
+
+/** ทุกแถวที่ตรงตัวกรอง (สำหรับ export มีเพดานที่ API) */
+export const getAllActivityLogs = (f: ActivityFilter) =>
+  request<ActivityPage>(`/activity?${activityQuery(f, { all: "true" })}`);

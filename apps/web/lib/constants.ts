@@ -1,5 +1,6 @@
 import type {
   Accessory,
+  ActivityAction,
   Device,
   DeviceRequest,
   Employee,
@@ -127,7 +128,7 @@ export const EMPLOYEE_STATUS_LABEL: Record<Employee["status"], string> = {
   INACTIVE: "ออกแล้ว",
 };
 
-/** ประเภทคำขอ (BORROW/RETURN/TRANSFER เป็นของใบรุ่นเก่า) */
+/** ประเภทคำขอ */
 export const REQUEST_TYPE_LABEL: Record<RequestType, string> = {
   WITHDRAW: "เบิก",
   UPGRADE: "อัพเกรด",
@@ -248,3 +249,29 @@ export const ACCESSORIES: { value: Accessory; label: string }[] = [
   { value: "KEYBOARD", label: "Keyboard" },
   { value: "BAG", label: "กระเป๋า" },
 ];
+
+/* ---------------------------- บันทึกการใช้งาน ---------------------------- */
+
+/**
+ * จำนวนแถวต่อหน้าเริ่มต้น (page.tsx โหลดหน้าแรกจาก server ด้วยค่านี้)
+ * ต้องอยู่ไฟล์นี้ ไม่ใช่ใน activity-view ("use client" ส่งค่าข้ามไป server component ไม่ได้)
+ */
+export const ACTIVITY_PAGE_SIZE = 25;
+
+export const ACTIVITY_ACTION_LABEL: Record<ActivityAction, string> = {
+  LOGIN: "เข้าสู่ระบบ",
+  LOGOUT: "ออกจากระบบ",
+  CREATE: "เพิ่ม",
+  UPDATE: "แก้ไข",
+  DELETE: "ลบ",
+  VIEW: "เปิดดูเอกสาร",
+};
+
+export const ACTIVITY_ACTION_STYLE: Record<ActivityAction, string> = {
+  LOGIN: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  LOGOUT: "bg-slate-500/10 text-slate-600 dark:text-slate-300",
+  CREATE: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  UPDATE: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  DELETE: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  VIEW: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
+};

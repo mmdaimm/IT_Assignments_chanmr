@@ -26,6 +26,7 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
       { id: "request", label: "ขอเบิกอุปกรณ์", iconKey: "file-plus" },
       { id: "handle-request", label: "จัดการใบเบิกอุปกรณ์", iconKey: "clipboard-check", manageOnly: true },
       { id: "settings", label: "ตั้งค่า", iconKey: "settings", manageOnly: true },
+      { id: "activity", label: "บันทึกการใช้งาน", iconKey: "activity", manageOnly: true },
     ],
   },
 ];

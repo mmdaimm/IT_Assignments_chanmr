@@ -61,6 +61,8 @@ import {
   TextInput,
 } from "@/components/ui/form-fields";
 import { useLoader, useServerState, useTableList } from "@/hooks";
+import { downloadXlsx } from "@/lib/xlsx";
+import { DEVICE_EXPORT_COLUMNS } from "@/lib/export-columns";
 import {
   DEVICE_STATUS_DOT,
   DEVICE_STATUS_LABEL,
@@ -607,6 +609,13 @@ export function DevicesView({
           label: DEVICE_STATUS_LABEL[s],
         }))}
         onOpenAdd={canManage ? openAddForm : undefined}
+        // ส่งออกได้เฉพาะ IT (ข้อมูลทั้งชุดออกไปนอกระบบ)
+        onExport={
+          canManage
+            ? () =>
+                downloadXlsx("รายชื่ออุปกรณ์", DEVICE_EXPORT_COLUMNS, table.allRows)
+            : undefined
+        }
       />
 
       <TableCardShell {...table.table}>
