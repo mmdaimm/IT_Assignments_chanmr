@@ -53,6 +53,8 @@ const MONITOR_DEVICE_TYPES = [
   "notebook",
   "notebook owner",
   "computer set",
+  "mobile",
+  "tablet",
 ];
 export const hasMonitor = (deviceType: string) =>
   MONITOR_DEVICE_TYPES.includes(deviceType.trim().toLowerCase());
