@@ -12,7 +12,6 @@ services:
       - /app/.next
     environment:
       - NODE_ENV=development
-      - NEXT_PUBLIC_API_URL=http://localhost:4000
       - API_URL=http://api:4000
       - NEXT_PUBLIC_AUTH_ENABLED=${AUTH_ENABLED:-false}
       - WATCHPACK_POLLING=true   # ช่วยให้ Hot Reload ทำงานได้เสถียรบน Windows
@@ -48,6 +47,7 @@ services:
       LINE_CALLBACK_URL: ${LINE_CALLBACK_URL:-http://localhost:3000/api/auth/line/callback}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       ACTIVITY_LOG_RETENTION_DAYS: ${ACTIVITY_LOG_RETENTION_DAYS:-365}
+      TZ: Asia/Bangkok
     depends_on:
       db:
         condition: service_healthy
@@ -67,7 +67,9 @@ services:
       - "127.0.0.1:3306:3306"
     volumes:
       - db_data:/var/lib/mysql
-      - ./database/init:/docker-entrypoint-initdb.d:ro
+      # dev: โครงสร้าง + ข้อมูลตัวอย่าง (production ใช้แค่โครงสร้าง ดู docker-compose.prod.yml)
+      - ./database/init/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/seed/02-seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
       interval: 10s

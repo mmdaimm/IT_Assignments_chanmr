@@ -7,8 +7,13 @@
 # - API และ DB ไม่เปิดพอร์ตออกนอก docker (หน้าเว็บเรียก API ผ่าน /api ภายในอยู่แล้ว)
 # - เปิดระบบ log in และ cookie แบบ Secure เป็นค่าเริ่มต้น
 #
+# - ชื่อโปรเจค mrm-prod: volume (DB, ไฟล์อัปโหลด) แยกจาก dev ไม่ใช้ข้อมูลร่วมกันแม้รันบนเครื่องเดียวกัน
+# - DB ใหม่สร้างแค่โครงสร้าง ไม่มีข้อมูลตัวอย่าง (database/seed ใช้เฉพาะ dev)
+#
 # ค่าที่ต้องตั้งใน .env ข้างไฟล์นี้ (ดู .env.example): MYSQL_*, CORS_ORIGIN, LINE_*
 # เปลี่ยน AUTH_ENABLED ต้อง build frontend ใหม่ (ค่าถูกฝังตอน build)
+
+name: mrm-prod
 
 services:
   frontend:
@@ -67,6 +72,7 @@ services:
     # ไม่เปิดพอร์ต: เข้า DB ด้วย docker compose -f docker-compose.prod.yml exec db mysql ...
     volumes:
       - db_data:/var/lib/mysql
+      # โครงสร้างอย่างเดียว ไม่มีข้อมูลตัวอย่าง (พนักงานตัวอย่างแผนก IT ผูก LINE แล้วได้สิทธิ์แก้ไขทั้งระบบ)
       - ./database/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]

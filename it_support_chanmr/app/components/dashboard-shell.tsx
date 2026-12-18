@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+// ปิดระบบ log in อยู่: ไม่ดึงข้อมูลผู้ใช้ และไม่แสดงเมนูผู้ใช้มุมขวาบน
+import { AUTH_ENABLED } from "@/lib/auth-flag";
 import { usePathname, useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import {
@@ -32,8 +34,6 @@ import {
 // หน้าที่ไม่ต้องมี sidebar/header (ยังไม่ log in)
 const BARE_PATHS = ["/login", "/register"];
 
-// ปิดระบบ log in อยู่: ไม่ดึงข้อมูลผู้ใช้ และไม่แสดงเมนูผู้ใช้มุมขวาบน
-const AUTH_ENABLED = process.env.NEXT_PUBLIC_AUTH_ENABLED === "true";
 
 const ICON_MAP: Record<string, React.FC<IconProps>> = {
   home: HomeIcon,

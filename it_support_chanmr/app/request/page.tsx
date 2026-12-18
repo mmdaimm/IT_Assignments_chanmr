@@ -3,10 +3,11 @@ import { getDeviceRequests, getProfile, getSettings } from "@/lib/server-api";
 import { NoPermission } from "../components/no-permission";
 import { RequestForm } from "./request-form";
 import { MyRequests } from "./my-requests";
+import { AUTH_ENABLED } from "@/lib/auth-flag";
 
 async function RequestData() {
   // ผู้ขอคือคนที่ log in อยู่ ปิดระบบ log in อยู่จึงไม่รู้ว่าใครเป็นผู้ขอ
-  if (process.env.NEXT_PUBLIC_AUTH_ENABLED !== "true") {
+  if (!AUTH_ENABLED) {
     return (
       <NoPermission title="ยังส่งใบขอเบิกไม่ได้">
         ต้องเปิดระบบ log in ก่อน ระบบจึงจะรู้ว่าใครเป็นผู้ขอ

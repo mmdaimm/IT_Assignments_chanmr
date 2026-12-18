@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { AUTH_ENABLED } from "./lib/auth-flag";
 
 // หน้าที่เปิดได้โดยไม่ต้อง log in
 const PUBLIC_PATHS = ["/login", "/register"];
@@ -10,7 +11,7 @@ const PUBLIC_PATHS = ["/login", "/register"];
  */
 export function proxy(request: NextRequest) {
   // ปิดระบบ log in อยู่: เปิดได้ทุกหน้า (ต้องตั้งให้ตรงกับ AUTH_ENABLED ของ API)
-  if (process.env.NEXT_PUBLIC_AUTH_ENABLED !== "true") return NextResponse.next();
+  if (!AUTH_ENABLED) return NextResponse.next();
   const { pathname } = request.nextUrl;
   if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return NextResponse.next();

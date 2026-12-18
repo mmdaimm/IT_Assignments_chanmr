@@ -45,8 +45,15 @@ declare module 'fastify' {
  */
 export const MANAGER_DEPARTMENT = 'IT';
 
-/** เปิดระบบ log in: AUTH_ENABLED=true (ค่าเริ่มต้นปิด ทุก API เข้าได้โดยไม่ต้อง log in) */
-export const AUTH_ENABLED = process.env.AUTH_ENABLED === 'true';
+/**
+ * ค่า true/false จาก env ที่ไม่ได้ตั้ง: production (NODE_ENV=production) = เปิด, dev = ปิด
+ * กันลืมตั้งค่าบน server จริงแล้วระบบเปิดโล่ง ปิดบน production ได้ด้วยการตั้งเป็น false ตรง ๆ เท่านั้น
+ */
+const flag = (value: string | undefined) =>
+  value === 'true' || (value !== 'false' && process.env.NODE_ENV === 'production');
+
+/** เปิดระบบ log in (ปิด = ทุก API เข้าได้โดยไม่ต้อง log in ใช้ตอนพัฒนาเท่านั้น) */
+export const AUTH_ENABLED = flag(process.env.AUTH_ENABLED);
 
 /** ปิดระบบ log in อยู่ = ทุกคนจัดการได้ (เหมือนก่อนมีระบบ log in) */
 export const canManage = (user: SessionUser | null) =>
@@ -57,8 +64,9 @@ export const hashToken = (token: string) => createHash('sha256').update(token).d
 
 /* -------------------------------- cookie -------------------------------- */
 
-// production ที่เป็น HTTPS ต้องตั้ง COOKIE_SECURE=true เพื่อให้ cookie ส่งผ่าน HTTPS เท่านั้น
-const secure = process.env.COOKIE_SECURE === 'true';
+// cookie ส่งผ่าน HTTPS เท่านั้น: production เปิดเป็นค่าเริ่มต้น
+// ทดสอบ production บน http://localhost ต้องตั้ง COOKIE_SECURE=false ไม่งั้น log in ไม่ติด
+const secure = flag(process.env.COOKIE_SECURE);
 
 export function readCookie(req: FastifyRequest, name: string): string | undefined {
   const header = req.headers.cookie;

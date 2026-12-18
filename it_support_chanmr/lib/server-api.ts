@@ -2,6 +2,7 @@
 // ต่างจาก lib/api.ts ตรงที่ต้องส่ง cookie log in ของผู้ใช้ต่อให้ API เอง
 // และเรียก API ตรง (API_URL) ไม่ผ่าน /api
 import { cookies } from "next/headers";
+import { AUTH_ENABLED } from "./auth-flag";
 import { redirect } from "next/navigation";
 import type {
   Device,
@@ -39,7 +40,7 @@ export const getProfile = () => serverGet<Profile>("/profile");
  * ปิดระบบ log in อยู่ = ทุกคนแก้ได้ (เหมือน API)
  */
 export async function getCanManage(): Promise<boolean> {
-  if (process.env.NEXT_PUBLIC_AUTH_ENABLED !== "true") return true;
+  if (!AUTH_ENABLED) return true;
   const sid = (await cookies()).get("sid")?.value;
   const res = await fetch(`${API_URL}/auth/me`, {
     cache: "no-store",
