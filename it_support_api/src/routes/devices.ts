@@ -36,7 +36,6 @@ const bodyProps = {
   ram: nullableText(100),
   hdd: nullableText(100),
   monitor: nullableText(100),
-  picture: nullableText(255),
   purchase_date: nullableDate,
   warranty_expiry: nullableDate,
   status: { type: 'string', enum: ['AVAILABLE', 'REPAIR', 'RETIRED'] },

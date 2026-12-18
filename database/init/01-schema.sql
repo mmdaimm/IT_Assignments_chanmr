@@ -43,7 +43,6 @@ CREATE TABLE IF NOT EXISTS devices (
   ram             VARCHAR(100) NULL,
   hdd             VARCHAR(100) NULL,
   monitor         VARCHAR(100) NULL,
-  picture         VARCHAR(255) NULL,
   purchase_date   DATE NULL,
   warranty_expiry DATE NULL,
   status          ENUM('AVAILABLE','REPAIR','RETIRED') NOT NULL DEFAULT 'AVAILABLE',

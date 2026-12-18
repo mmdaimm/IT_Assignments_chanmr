@@ -238,6 +238,15 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       );
     },
   },
+  {
+    // devices.picture เป็นคอลัมน์เก่า (รูปเดียว) ไม่ได้ใช้แล้ว รูปทั้งหมดเก็บใน device_pictures
+    name: 'devices_drop_picture',
+    run: async () => {
+      if (await columnInfo('devices', 'picture')) {
+        await pool.query('ALTER TABLE devices DROP COLUMN picture');
+      }
+    },
+  },
 ];
 
 /**

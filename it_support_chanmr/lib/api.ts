@@ -31,7 +31,6 @@ export type Device = {
   ram: string | null;
   hdd: string | null;
   monitor: string | null;
-  picture: string | null;
   purchase_date: string | null;
   warranty_expiry: string | null;
   status: "AVAILABLE" | "REPAIR" | "RETIRED";
@@ -359,7 +358,7 @@ export async function linkLineAccount(input: { employee_code: string; phone: str
 /* ---------------------------- ข้อมูลส่วนตัว ---------------------------- */
 
 /** อุปกรณ์ที่พนักงานถืออยู่ พร้อมรายละเอียดและรูป (แสดงอย่างเดียว แก้ไม่ได้) */
-export type ProfileDevice = Omit<Device, "picture"> & {
+export type ProfileDevice = Device & {
   assignment_id: number;
   assigned_at: string;
   assignment_note: string | null;
