@@ -22,7 +22,7 @@ export const SETTING_CATEGORIES: {
   { key: "HDD", label: "Harddisk", usedIn: "อุปกรณ์" },
   { key: "VGA", label: "VGA", usedIn: "อุปกรณ์" },
   { key: "MONITOR", label: "Monitor", usedIn: "อุปกรณ์" },
-  { key: "SOFTWARE", label: "Software", usedIn: "อุปกรณ์ประเภท SOFTWARE" },
+  { key: "SOFTWARE", label: "Software", usedIn: "อุปกรณ์ซอฟต์แวร์" },
 ];
 
 // รายชื่อตัวเลือกของหมวดหนึ่ง สำหรับใส่ใน dropdown
@@ -40,7 +40,8 @@ export const withCurrent = (values: string[], current: string | null) =>
 // ประเภทที่ติ๊ก "มีสเปคคอม" ไว้ในหน้า Setting จะแสดงช่อง CPU/RAM/VGA/HDD/TeamViewer
 export const hasSpecs = (settings: SettingOption[], deviceType: string) =>
   settings.some(
-    (o) => o.category === "DEVICE_TYPE" && o.value === deviceType && o.has_specs,
+    (o) =>
+      o.category === "DEVICE_TYPE" && o.value === deviceType && o.has_specs,
   );
 
 // ประเภทที่มีช่อง Monitor (ตัวจอเอง และเครื่องที่มีจอติดมา)
@@ -48,11 +49,13 @@ const MONITOR_DEVICE_TYPES = ["MONITOR", "LAPTOP", "DESKTOP SET"];
 export const hasMonitor = (deviceType: string) =>
   MONITOR_DEVICE_TYPES.includes(deviceType);
 
-// ซอฟต์แวร์ไม่ใช่ของจับต้องได้: ไม่มีสีและไม่ต้องถ่ายรูป 5 รูป
-// (เทียบชื่อประเภท ถ้าเปลี่ยนชื่อประเภทนี้ในหน้า Setting ต้องแก้ตรงนี้ด้วย)
-export const SOFTWARE_DEVICE_TYPE = "SOFTWARE";
-export const isSoftware = (deviceType: string) =>
-  deviceType.trim().toUpperCase() === SOFTWARE_DEVICE_TYPE;
+// ประเภทที่ติ๊ก "เป็นซอฟต์แวร์" ในหน้า Setting: ชื่อเลือกจากหมวด SOFTWARE
+// และไม่มีช่องยี่ห้อ รุ่น สี และรูป 5 รูป
+export const isSoftware = (settings: SettingOption[], deviceType: string) =>
+  settings.some(
+    (o) =>
+      o.category === "DEVICE_TYPE" && o.value === deviceType && o.is_software,
+  );
 
 /////////////////////////DEVICE/////////////////////////
 
@@ -155,7 +158,8 @@ export type DocStatus =
   | "CANCELLED";
 
 /** ใบรับพิมพ์/อัปโหลดได้เมื่อ IT อนุมัติแล้ว */
-export const hasReceipt = (r: Pick<DeviceRequest, "status">) => r.status === "APPROVED";
+export const hasReceipt = (r: Pick<DeviceRequest, "status">) =>
+  r.status === "APPROVED";
 
 /**
  * ยกเลิก = ยกเลิกการขอ, IT ไม่อนุมัติ = ไม่อนุมัติ
@@ -204,10 +208,12 @@ export const DOC_STATUS_STYLE: Record<DocStatus, string> = {
 /** ผลการอนุมัติของฝ่าย IT (ใบที่ยกเลิกแล้ว = null ไม่ต้องแสดง) */
 export function approvalDisplay(r: Pick<DeviceRequest, "status">) {
   if (r.status === "CANCELLED") return null;
-  return { label: REQUEST_STATUS_LABEL[r.status], style: REQUEST_STATUS_STYLE[r.status] };
+  return {
+    label: REQUEST_STATUS_LABEL[r.status],
+    style: REQUEST_STATUS_STYLE[r.status],
+  };
 }
 
 /** ผู้ขออัปโหลดใบเบิกที่เซ็นได้: รออนุมัติ หรืออนุมัติแล้ว (IT อนุมัติก่อนเอกสารครบได้) */
 export const canUploadSigned = (r: Pick<DeviceRequest, "status">) =>
   r.status === "PENDING" || r.status === "APPROVED";
-

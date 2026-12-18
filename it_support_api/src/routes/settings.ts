@@ -7,7 +7,7 @@ import { count, withTransaction } from '../lib/sql';
 
 // แต่ละหมวดตัวเลือกเก็บเป็นข้อความในคอลัมน์ไหน
 // ชื่อ table/column/scope ใน SQL มาจาก map นี้เท่านั้น ไม่รับจาก client
-// scope = เงื่อนไขเพิ่ม (เช่น SOFTWARE นับ/เปลี่ยนชื่อเฉพาะอุปกรณ์ประเภท SOFTWARE ไม่แตะชื่ออุปกรณ์อื่น)
+// scope = เงื่อนไขเพิ่ม (เช่น SOFTWARE นับ/เปลี่ยนชื่อเฉพาะอุปกรณ์ประเภทที่ติ๊ก "เป็นซอฟต์แวร์" ไม่แตะชื่ออุปกรณ์อื่น)
 export const CATEGORIES: Record<
   | 'DEVICE_TYPE'
   | 'DEPARTMENT'
@@ -28,8 +28,13 @@ export const CATEGORIES: Record<
   HDD: { table: 'devices', column: 'hdd' },
   VGA: { table: 'devices', column: 'vga' },
   MONITOR: { table: 'devices', column: 'monitor' },
-  // ชื่อโปรแกรม = ชื่ออุปกรณ์ของอุปกรณ์ประเภท SOFTWARE
-  SOFTWARE: { table: 'devices', column: 'device_name', scope: "device_type = 'SOFTWARE'" },
+  // ชื่อโปรแกรม = ชื่ออุปกรณ์ของอุปกรณ์ประเภทซอฟต์แวร์ (ประเภทที่ติ๊ก is_software)
+  SOFTWARE: {
+    table: 'devices',
+    column: 'device_name',
+    scope:
+      "device_type IN (SELECT value FROM setting_options WHERE category = 'DEVICE_TYPE' AND is_software)",
+  },
 };
 
 const andScope = (category: Category) => {
@@ -44,6 +49,7 @@ type OptionRow = RowDataPacket & {
   category: Category;
   value: string;
   has_specs: number;
+  is_software: number;
 };
 
 const valueSchema = { type: 'string', minLength: 1, maxLength: 100 } as const;
@@ -70,11 +76,13 @@ const toOption = async (o: {
   category: Category;
   value: string;
   has_specs: boolean | number;
+  is_software: boolean | number;
 }) => ({
   id: o.id,
   category: o.category,
   value: o.value,
   has_specs: Boolean(o.has_specs),
+  is_software: Boolean(o.is_software),
   usage_count: await countUsage(o.category, o.value),
 });
 
@@ -82,7 +90,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
   // ตัวเลือกทั้งหมด พร้อมจำนวนข้อมูลที่ใช้ค่านั้นอยู่ (usage_count)
   app.get('/', async () => {
     const [options] = await pool.query<OptionRow[]>(
-      'SELECT id, category, value, has_specs FROM setting_options ORDER BY category, value',
+      'SELECT id, category, value, has_specs, is_software FROM setting_options ORDER BY category, value',
     );
 
     // นับทีละหมวดด้วย GROUP BY แทนการนับทีละตัวเลือก
@@ -103,11 +111,12 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
       category: o.category,
       value: o.value,
       has_specs: Boolean(o.has_specs),
+      is_software: Boolean(o.is_software),
       usage_count: usage.get(usageKey(o.category, o.value)) ?? 0,
     }));
   });
 
-  app.post<{ Body: { category: Category; value: string; has_specs?: boolean } }>(
+  app.post<{ Body: { category: Category; value: string; has_specs?: boolean; is_software?: boolean } }>(
     '/',
     {
       schema: {
@@ -116,6 +125,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
             category: { type: 'string', enum: Object.keys(CATEGORIES) },
             value: valueSchema,
             has_specs: { type: 'boolean' },
+            is_software: { type: 'boolean' },
           },
           ['category', 'value'],
         ),
@@ -124,25 +134,36 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const value = cleanValue(req.body.value);
       const hasSpecs = req.body.has_specs ?? false;
+      const isSoftware = req.body.is_software ?? false;
       const [result] = await pool
         .execute<ResultSetHeader>(
-          'INSERT INTO setting_options (category, value, has_specs) VALUES (?, ?, ?)',
-          [req.body.category, value, hasSpecs],
+          'INSERT INTO setting_options (category, value, has_specs, is_software) VALUES (?, ?, ?, ?)',
+          [req.body.category, value, hasSpecs, isSoftware],
         )
         .catch((err) => rethrowDbError(err, DB_MESSAGES));
       return reply.code(201).send(
-        await toOption({ id: result.insertId, category: req.body.category, value, has_specs: hasSpecs }),
+        await toOption({
+          id: result.insertId,
+          category: req.body.category,
+          value,
+          has_specs: hasSpecs,
+          is_software: isSoftware,
+        }),
       );
     },
   );
 
   // เปลี่ยนชื่อ: เปลี่ยนค่าในข้อมูลอุปกรณ์/พนักงานที่ใช้ชื่อเดิมไปพร้อมกันใน transaction เดียว
-  app.patch<{ Params: { id: number }; Body: { value?: string; has_specs?: boolean } }>(
+  app.patch<{ Params: { id: number }; Body: { value?: string; has_specs?: boolean; is_software?: boolean } }>(
     '/:id',
     {
       schema: {
         params: idParams,
-        body: patchBody({ value: valueSchema, has_specs: { type: 'boolean' } }),
+        body: patchBody({
+          value: valueSchema,
+          has_specs: { type: 'boolean' },
+          is_software: { type: 'boolean' },
+        }),
       },
     },
     async (req) => {
@@ -150,7 +171,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
 
       const updated = await withTransaction(async (conn) => {
         const [rows] = await conn.query<OptionRow[]>(
-          'SELECT id, category, value, has_specs FROM setting_options WHERE id = ? FOR UPDATE',
+          'SELECT id, category, value, has_specs, is_software FROM setting_options WHERE id = ? FOR UPDATE',
           [req.params.id],
         );
         const current = rows[0];
@@ -158,11 +179,11 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
 
         const value = newValue ?? current.value;
         const hasSpecs = req.body.has_specs ?? Boolean(current.has_specs);
-        await conn.execute('UPDATE setting_options SET value = ?, has_specs = ? WHERE id = ?', [
-          value,
-          hasSpecs,
-          current.id,
-        ]);
+        const isSoftware = req.body.is_software ?? Boolean(current.is_software);
+        await conn.execute(
+          'UPDATE setting_options SET value = ?, has_specs = ?, is_software = ? WHERE id = ?',
+          [value, hasSpecs, isSoftware, current.id],
+        );
         // เปลี่ยนทุกค่าที่ตรงกับชื่อเดิม แม้ต่างกันแค่ตัวพิมพ์เล็ก-ใหญ่ (ตาม collation)
         if (value !== current.value) {
           const { table, column } = CATEGORIES[current.category];
@@ -171,7 +192,13 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
             [value, current.value],
           );
         }
-        return { id: current.id, category: current.category, value, has_specs: hasSpecs };
+        return {
+          id: current.id,
+          category: current.category,
+          value,
+          has_specs: hasSpecs,
+          is_software: isSoftware,
+        };
       }).catch((err) => rethrowDbError(err, DB_MESSAGES));
 
       return toOption(updated);

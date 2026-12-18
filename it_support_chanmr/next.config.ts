@@ -16,6 +16,30 @@ const nextConfig: NextConfig = {
     const api = process.env.API_URL ?? "http://localhost:4000";
     return [{ source: "/api/:path*", destination: `${api}/:path*` }];
   },
+  // ไม่บอกว่าใช้ Next.js (ลดข้อมูลที่ผู้โจมตีใช้เดาช่องโหว่)
+  poweredByHeader: false,
+  // header ความปลอดภัยของทุกหน้า (รวม /api ที่ส่งต่อไป API)
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          // ห้ามเว็บอื่นฝังหน้าระบบใน iframe (กัน clickjacking หลอกให้กดปุ่ม)
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          // ไม่ให้ browser เดาชนิดไฟล์เอง (เช่น ไฟล์อัปโหลดถูกตีความเป็น HTML)
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          // ส่ง URL เต็มเฉพาะในเว็บเดียวกัน เว็บอื่นได้แค่ชื่อโดเมน
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // ระบบไม่ใช้กล้อง/ไมค์/ตำแหน่ง ปิดไว้เลย
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=()",
+          },
+        ],
+      },
+    ];
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {

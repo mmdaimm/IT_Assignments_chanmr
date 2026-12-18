@@ -15,6 +15,7 @@ import profileRoutes from './routes/profile';
 import requestsRoutes from './routes/requests';
 import { AUTH_ENABLED, canManage, findSessionUser } from './lib/auth';
 import { activityOnSend } from './lib/activity';
+import { scheduleCleanup } from './lib/cleanup';
 
 // req.ip = IP ของผู้ใช้จริง (ใช้เก็บใน activity log)
 // API ไม่เปิดให้เข้าตรง ทุก request ผ่าน Next.js (rewrite /api) มาก่อน 1 ทอด
@@ -24,6 +25,8 @@ const app = Fastify({ logger: true, trustProxy: (_addr, hop) => hop === 0 });
 
 const start = async () => {
   await runMigrations(app.log);
+  // ลบ log เก่า / session หมดอายุ ตอนเริ่มและทุก 24 ชั่วโมง
+  const stopCleanup = scheduleCleanup(app.log);
 
   await app.register(cors, {
     origin: (process.env.CORS_ORIGIN ?? 'http://localhost:3000').split(','),
@@ -94,6 +97,7 @@ const start = async () => {
   });
 
   app.addHook('onClose', async () => {
+    stopCleanup();
     await pool.end();
   });
 

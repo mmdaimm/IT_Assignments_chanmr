@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS setting_options (
   value      VARCHAR(100) NOT NULL,
   -- ใช้เฉพาะ DEVICE_TYPE: TRUE = ฟอร์มอุปกรณ์แสดงช่องสเปคคอม (CPU/RAM/VGA/HDD/TeamViewer)
   has_specs  BOOLEAN NOT NULL DEFAULT FALSE,
+  -- ใช้เฉพาะ DEVICE_TYPE: TRUE = ซอฟต์แวร์ (ชื่อเลือกจากหมวด SOFTWARE, ไม่มียี่ห้อ/รุ่น/สี/รูป)
+  is_software BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_category_value (category, value)
 );
@@ -90,13 +92,15 @@ INSERT IGNORE INTO setting_options (category, value, has_specs) VALUES
   ('DEVICE_TYPE', 'PRINTER',     FALSE),
   ('DEVICE_TYPE', 'NETWORK',     FALSE),
   ('DEVICE_TYPE', 'PHONE',       FALSE),
-  ('DEVICE_TYPE', 'SOFTWARE',    FALSE),  -- ไม่มีสีและรูป (it_support_chanmr/lib/constants.ts isSoftware)
   ('DEPARTMENT',  'IT',          FALSE),
   ('DEPARTMENT',  'HR',          FALSE),
   ('DEPARTMENT',  'Accounting',  FALSE),
   ('DEPARTMENT',  'Marketing',   FALSE),
   ('DEPARTMENT',  'Sales',       FALSE),
   ('DEPARTMENT',  'Engineering', FALSE);
+
+INSERT IGNORE INTO setting_options (category, value, has_specs, is_software) VALUES
+  ('DEVICE_TYPE', 'SOFTWARE', FALSE, TRUE);
 
 -- ======================================================================
 -- รูปอุปกรณ์

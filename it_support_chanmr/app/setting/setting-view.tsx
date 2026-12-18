@@ -12,21 +12,18 @@ import {
 } from "@/lib/api";
 import { SETTING_CATEGORIES } from "@/lib/constants";
 import { ModalShell } from "../components/management-views";
-import { 
-    ConfirmDialog, 
-    DialogSubject 
-} from "../components/confirm-dialog";
-import {
-    PencilIcon,
-    PlusIcon,
-    Trash2Icon
-} from "../components/icons";
+import { ConfirmDialog, DialogSubject } from "../components/confirm-dialog";
+import { PencilIcon, PlusIcon, Trash2Icon } from "../components/icons";
 import { inputClass as fieldClass } from "../components/form-fields";
 import { errorMessage as errMsg } from "@/lib/utils";
 
 const inputClass = fieldClass();
 
-export function SettingView({ settings: initial }: { settings: SettingOption[] }) {
+export function SettingView({
+  settings: initial,
+}: {
+  settings: SettingOption[];
+}) {
   const [settings, setSettings] = useServerState(initial);
   const [active, setActive] = useState<SettingCategory>("DEVICE_TYPE");
 
@@ -38,6 +35,7 @@ export function SettingView({ settings: initial }: { settings: SettingOption[] }
   const [editing, setEditing] = useState<SettingOption | null>(null);
   const [editValue, setEditValue] = useState("");
   const [editHasSpecs, setEditHasSpecs] = useState(false);
+  const [editIsSoftware, setEditIsSoftware] = useState(false);
   const [deleting, setDeleting] = useState<SettingOption | null>(null);
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -84,6 +82,7 @@ export function SettingView({ settings: initial }: { settings: SettingOption[] }
     setEditing(o);
     setEditValue(o.value);
     setEditHasSpecs(o.has_specs);
+    setEditIsSoftware(o.is_software);
     setModalError(null);
   };
 
@@ -108,7 +107,10 @@ export function SettingView({ settings: initial }: { settings: SettingOption[] }
     try {
       await updateSetting(editing.id, {
         value,
-        ...(isDeviceType && { has_specs: editHasSpecs }),
+        ...(isDeviceType && {
+          has_specs: editHasSpecs,
+          is_software: editIsSoftware,
+        }),
       });
       await refresh();
       setEditing(null);
@@ -134,7 +136,8 @@ export function SettingView({ settings: initial }: { settings: SettingOption[] }
     }
   };
 
-  const renaming = editing && editValue.trim() && editValue.trim() !== editing.value;
+  const renaming =
+    editing && editValue.trim() && editValue.trim() !== editing.value;
 
   return (
     <div className="space-y-4">
@@ -220,8 +223,8 @@ export function SettingView({ settings: initial }: { settings: SettingOption[] }
               </div>
               {isDeviceType && (
                 <p className="text-[11px] text-muted-foreground">
-                  ติ๊ก &quot;มีสเปคคอม&quot; เพื่อให้ฟอร์มอุปกรณ์แสดงช่อง CPU, RAM,
-                  VGA, Harddisk และ TeamViewer
+                  ติ๊ก &quot;มีสเปคคอม&quot; เพื่อให้ฟอร์มอุปกรณ์แสดงช่อง CPU, RAM, VGA,
+                  Harddisk และ TeamViewer
                 </p>
               )}
               {addError && (
@@ -237,7 +240,7 @@ export function SettingView({ settings: initial }: { settings: SettingOption[] }
                   <tr>
                     <th className="px-4 py-2.5 font-semibold">ชื่อ</th>
                     {isDeviceType && (
-                      <th className="px-4 py-2.5 font-semibold">สเปคคอม</th>
+                      <th className="px-4 py-2.5 font-semibold">คุณสมบัติ</th>
                     )}
                     <th className="px-4 py-2.5 text-right font-semibold">
                       ใช้งานอยู่
@@ -265,10 +268,19 @@ export function SettingView({ settings: initial }: { settings: SettingOption[] }
                       </td>
                       {isDeviceType && (
                         <td className="px-4 py-2.5">
-                          {o.has_specs ? (
-                            <span className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-2xs font-medium text-cyan-600 dark:text-cyan-400">
-                              มีสเปคคอม
-                            </span>
+                          {o.has_specs || o.is_software ? (
+                            <div className="flex flex-wrap gap-1">
+                              {o.has_specs && (
+                                <span className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-2xs font-medium text-cyan-600 dark:text-cyan-400">
+                                  มีสเปคคอม
+                                </span>
+                              )}
+                              {o.is_software && (
+                                <span className="rounded-full bg-violet-500/10 px-2 py-0.5 text-2xs font-medium text-violet-600 dark:text-violet-400">
+                                  ซอฟต์แวร์
+                                </span>
+                              )}
+                            </div>
                           ) : (
                             <span className="text-muted-foreground">-</span>
                           )}
@@ -344,6 +356,17 @@ export function SettingView({ settings: initial }: { settings: SettingOption[] }
                   className="h-4 w-4 accent-cyan-500"
                 />
                 มีสเปคคอม (แสดงช่อง CPU, RAM, VGA, Harddisk, TeamViewer)
+              </label>
+            )}
+            {isDeviceType && (
+              <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-foreground">
+                <input
+                  type="checkbox"
+                  checked={editIsSoftware}
+                  onChange={(e) => setEditIsSoftware(e.target.checked)}
+                  className="h-4 w-4 accent-violet-500"
+                />
+                เป็นซอฟต์แวร์ (เลือกชื่อโปรแกรมจากหัวข้อ Software, ไม่มียี่ห้อ รุ่น สี และรูป)
               </label>
             )}
             {renaming && editing.usage_count > 0 && (

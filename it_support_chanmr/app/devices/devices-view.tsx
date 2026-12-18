@@ -73,9 +73,9 @@ import {
 } from "@/lib/constants";
 import { errorMessage, nullIfBlank as nz } from "@/lib/utils";
 
-const toForm = (d: Device): DeviceForm => ({
+const toForm = (d: Device, settings: SettingOption[]): DeviceForm => ({
   // ใช้เฉพาะ SOFTWARE (ชื่อโปรแกรมที่เลือก) ประเภทอื่นตั้งชื่ออัตโนมัติตอนบันทึก
-  device_name: isSoftware(d.device_type) ? (d.device_name ?? "") : "",
+  device_name: isSoftware(settings, d.device_type) ? (d.device_name ?? "") : "",
   device_type: d.device_type,
   brand: d.brand ?? "",
   model: d.model ?? "",
@@ -184,7 +184,7 @@ export function DevicesView({
   const isComputer = hasSpecs(settings, form.device_type);
   const showMonitor = hasMonitor(form.device_type);
   // ซอฟต์แวร์: ไม่มีช่องสี และไม่มีรูป 5 รูป
-  const software = isSoftware(form.device_type);
+  const software = isSoftware(settings, form.device_type);
   // ตัวเลือก dropdown จากหน้า Setting + ค่าเดิมของอุปกรณ์ที่กำลังแก้ (ถ้าไม่อยู่ในรายการ)
   const options = (category: SettingCategory, current: string) =>
     withCurrent(optionValues(settings, category), current);
@@ -200,7 +200,7 @@ export function DevicesView({
 
   const openEditForm = (d: Device) => {
     setEditingId(d.id);
-    setForm(toForm(d));
+    setForm(toForm(d, settings));
     setNewPictures({});
     setFormError(null);
     setFormMode("edit");
@@ -720,7 +720,7 @@ export function DevicesView({
                   value: viewing.device_type,
                   icon: LaptopIcon,
                 },
-                ...(isSoftware(viewing.device_type)
+                ...(isSoftware(settings, viewing.device_type)
                   ? []
                   : [
                       {
@@ -738,7 +738,7 @@ export function DevicesView({
                   ),
                   icon: HashIcon,
                 },
-                ...(isSoftware(viewing.device_type)
+                ...(isSoftware(settings, viewing.device_type)
                   ? []
                   : [{ label: "สี", value: viewing.color, icon: ShapesIcon }]),
                 ...(viewing.teamview_id
@@ -841,7 +841,7 @@ export function DevicesView({
                 ]
               : []),
             // ซอฟต์แวร์ไม่มีรูป ไม่แสดงหัวข้อรูปภาพ
-            ...(isSoftware(viewing.device_type)
+            ...(isSoftware(settings, viewing.device_type)
               ? []
               : [
                   {

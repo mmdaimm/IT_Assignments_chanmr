@@ -47,6 +47,7 @@ services:
       LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:-}
       LINE_CALLBACK_URL: ${LINE_CALLBACK_URL:-http://localhost:3000/api/auth/line/callback}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ACTIVITY_LOG_RETENTION_DAYS: ${ACTIVITY_LOG_RETENTION_DAYS:-365}
     depends_on:
       db:
         condition: service_healthy

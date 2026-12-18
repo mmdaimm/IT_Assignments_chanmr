@@ -84,6 +84,7 @@ export type SettingOption = {
   category: SettingCategory;
   value: string;
   has_specs: boolean; // ใช้กับ DEVICE_TYPE: แสดงช่องสเปคคอมในฟอร์มอุปกรณ์
+  is_software: boolean; // ใช้กับ DEVICE_TYPE: ชื่อเลือกจากหมวด SOFTWARE, ไม่มียี่ห้อ/รุ่น/สี/รูป
   usage_count: number; // จำนวนอุปกรณ์/พนักงานที่ใช้ค่านี้อยู่
 };
 export type DeviceStatus = "active" | "maintenance" | "inactive";
@@ -226,7 +227,9 @@ export async function uploadDevicePictures(
   }
 }
 
-export type EmployeeInput = Partial<Omit<Employee, "id" | "device_count" | "line_linked">>;
+export type EmployeeInput = Partial<
+  Omit<Employee, "id" | "device_count" | "line_linked">
+>;
 
 export type AssignmentInput = {
   device_id?: number;
@@ -278,10 +281,11 @@ export const createSetting = (input: {
   category: SettingCategory;
   value: string;
   has_specs?: boolean;
+  is_software?: boolean;
 }) => send<SettingOption>("POST", "/settings", input);
 export const updateSetting = (
   id: number,
-  input: { value?: string; has_specs?: boolean },
+  input: { value?: string; has_specs?: boolean; is_software?: boolean },
 ) => send<SettingOption>("PATCH", `/settings/${id}`, input);
 export const deleteSetting = (id: number) =>
   send<void>("DELETE", `/settings/${id}`);
@@ -335,7 +339,10 @@ export async function getPendingLink(): Promise<PendingLink | null> {
  * ผูก LINE กับพนักงานด้วยรหัสพนักงาน + เบอร์โทร สำเร็จแล้ว API ตั้ง cookie log in ให้เลย
  * ไม่ใช้ send() เพราะ 401 ที่นี่แปลว่าหมดเวลาผูก ต้องแสดงข้อความ ไม่ใช่ redirect
  */
-export async function linkLineAccount(input: { employee_code: string; phone: string }) {
+export async function linkLineAccount(input: {
+  employee_code: string;
+  phone: string;
+}) {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/auth/link`, {
@@ -397,7 +404,8 @@ export const CURRENT_USER_CHANGED = "current-user-changed";
 /* ------------------------------ ใบขอเบิก ------------------------------ */
 
 /** ขอเบิก / ขออัพเกรด (BORROW/RETURN/TRANSFER เป็นของใบรุ่นเก่า แสดงผลอย่างเดียว) */
-export type RequestType = "WITHDRAW" | "UPGRADE" | "BORROW" | "RETURN" | "TRANSFER";
+export type RequestType =
+  "WITHDRAW" | "UPGRADE" | "BORROW" | "RETURN" | "TRANSFER";
 /** ประเภทที่เลือกได้ในฟอร์มปัจจุบัน */
 export type NewRequestType = "WITHDRAW" | "UPGRADE";
 export type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
@@ -452,7 +460,10 @@ export type DeviceRequest = {
   created_at: string;
 };
 
-export type DeviceRequestInput = Pick<DeviceRequest, "device_type" | "details" | "programs"> & {
+export type DeviceRequestInput = Pick<
+  DeviceRequest,
+  "device_type" | "details" | "programs"
+> & {
   position: string | null;
   request_type: NewRequestType;
 };
@@ -522,4 +533,9 @@ export const reviewDeviceRequest = (
   status: ReviewStatus,
   note: string | null,
   receipt?: ReceiptInput & { receipt_device_id: number | null },
-) => send<DeviceRequest>("PATCH", `/requests/${id}/review`, { status, note, ...receipt });
+) =>
+  send<DeviceRequest>("PATCH", `/requests/${id}/review`, {
+    status,
+    note,
+    ...receipt,
+  });

@@ -247,6 +247,23 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       }
     },
   },
+  {
+    // ติ๊ก "เป็นซอฟต์แวร์" ได้ในหน้า Setting แทนการเทียบชื่อประเภท 'SOFTWARE' ในโค้ด
+    // เพิ่มคอลัมน์ครั้งแรก: ติ๊กให้ประเภทชื่อ SOFTWARE ที่มีอยู่แล้ว (ทำครั้งเดียว ผู้ใช้แก้ทีหลังได้)
+    name: 'setting_options_is_software',
+    run: async () => {
+      const added = await addColumnIfMissing(
+        'setting_options',
+        'is_software',
+        'BOOLEAN NOT NULL DEFAULT FALSE AFTER has_specs',
+      );
+      if (added) {
+        await pool.query(
+          "UPDATE setting_options SET is_software = TRUE WHERE category = 'DEVICE_TYPE' AND value = 'SOFTWARE'",
+        );
+      }
+    },
+  },
 ];
 
 /**

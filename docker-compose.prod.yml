@@ -48,6 +48,7 @@ services:
       # ต้องตรงกับ Callback URL ใน LINE Developers ทุกตัวอักษร
       LINE_CALLBACK_URL: ${LINE_CALLBACK_URL:?ตั้ง LINE_CALLBACK_URL ใน .env เช่น https://it.chanmr.com/api/auth/line/callback}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      ACTIVITY_LOG_RETENTION_DAYS: ${ACTIVITY_LOG_RETENTION_DAYS:-365}
       TZ: Asia/Bangkok
     depends_on:
       db:
