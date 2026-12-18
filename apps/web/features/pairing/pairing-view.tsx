@@ -22,10 +22,10 @@ import {
 } from "@/components/ui/icons";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { RequestDocLinks } from "@/features/requests/request-doc-links";
+import { docsComplete } from "@/lib/constants";
 
-/** รายการจากใบเบิกที่ผู้ขอยังอัปโหลดใบเบิก/ใบรับที่เซ็นแล้วไม่ครบ = ยังจับคู่ไม่ได้ */
-const docsIncomplete = (item: PairingDraftItem) =>
-  !!item.request && !(item.request.has_signed && item.request.has_receipt);
+/** รายการจากใบเบิกที่เอกสารที่เซ็นยังไม่ครบ = ยังจับคู่ไม่ได้ (ใบเบิกแบบใหม่: ใบเบิกที่เซ็น · ใบเก่า: + ใบรับที่เซ็น) */
+const docsIncomplete = (item: PairingDraftItem) => !!item.request && !docsComplete(item.request);
 
 type PairingDraftItem = {
   employee: Employee;
@@ -34,7 +34,7 @@ type PairingDraftItem = {
   /** มาจากใบเบิกที่อนุมัติแล้ว (IT เลือกอุปกรณ์ไว้ตอนอนุมัติ) */
   request?: Pick<
     DeviceRequest,
-    "id" | "request_no" | "status" | "has_signed" | "has_receipt"
+    "id" | "request_no" | "status" | "issued_at" | "has_signed" | "has_receipt"
   >;
 };
 
@@ -72,6 +72,7 @@ function requestItems(
         id: r.id,
         request_no: r.request_no,
         status: r.status,
+        issued_at: r.issued_at,
         has_signed: r.has_signed,
         has_receipt: r.has_receipt,
       },
@@ -669,7 +670,7 @@ export function PairingView({
             {blockedItems.length > 0 && (
               <span className="ml-2 font-medium text-rose-600">
                 (มี {blockedItems.length} รายการที่ยังไม่พร้อมจับคู่ (อุปกรณ์ไม่ว่าง
-                หรือเอกสารใบเบิก/ใบรับที่เซ็นยังไม่ครบ) กรุณาลบออกก่อนบันทึก)
+                หรือเอกสารที่เซ็นยังไม่ครบ) กรุณาลบออกก่อนบันทึก)
               </span>
             )}
           </div>

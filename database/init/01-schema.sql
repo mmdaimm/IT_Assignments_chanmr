@@ -149,7 +149,7 @@ CREATE TABLE IF NOT EXISTS line_link_requests (
 -- ใบเบิก / อัพเกรดอุปกรณ์
 -- ======================================================================
 -- ใบเบิก/อัพเกรดคอมพิวเตอร์และอุปกรณ์ IT ที่พนักงานส่งจากหน้า "ขอเบิกอุปกรณ์"
--- (BORROW/RETURN/TRANSFER, quantity, needed_date, return_due เป็นของใบรุ่นเก่า ฟอร์มปัจจุบันไม่ใช้แล้ว)
+-- ประเภท: เบิก อัพเกรด ยืม คืน โอนย้าย · quantity/needed_date ไม่บังคับ · return_due เฉพาะคำขอยืม
 -- ข้อมูลผู้ขอ (ชื่อ แผนก ฯลฯ) เก็บค่า ณ วันที่ขอไว้ในใบ เอกสารที่พิมพ์ซ้ำภายหลังจึงไม่เปลี่ยนตามโปรไฟล์
 
 CREATE TABLE IF NOT EXISTS device_requests (
@@ -180,7 +180,11 @@ CREATE TABLE IF NOT EXISTS device_requests (
   reviewed_by_name   VARCHAR(201) NULL,
   reviewed_at        DATETIME NULL,
   review_note        VARCHAR(255) NULL,                  -- เหตุผล (บังคับตอนไม่อนุมัติ)
-  -- ใบรับ: IT กรอกตอนอนุมัติ (เบิก = รายละเอียดอุปกรณ์, อัพเกรด = รายการอัพเกรด)
+  -- IT ออกใบเบิก (ใส่รายละเอียดอุปกรณ์ลงส่วนรับมอบของใบ) ก่อนผู้ขอพิมพ์ไปเซ็น
+  issued_by          INT UNSIGNED NULL,
+  issued_by_name     VARCHAR(201) NULL,
+  issued_at          DATETIME NULL,                      -- NULL = ยังไม่ออกใบ (ใบที่อนุมัติก่อนมีขั้นตอนนี้ใช้ใบรับแบบเดิม)
+  -- รายละเอียดอุปกรณ์: IT กรอกตอนออกใบเบิก (เบิก = รายละเอียดอุปกรณ์, อัพเกรด = รายการอัพเกรด)
   receipt_device_id     INT UNSIGNED NULL,             -- อุปกรณ์ในคลังที่เลือก (อ้างอิงเท่านั้น ไม่ทำ FK)
   receipt_device_name   VARCHAR(150) NULL,
   receipt_brand         VARCHAR(100) NULL,
@@ -188,6 +192,7 @@ CREATE TABLE IF NOT EXISTS device_requests (
   receipt_serial        VARCHAR(100) NULL,
   receipt_code          VARCHAR(100) NULL,
   receipt_spec          VARCHAR(255) NULL,
+  receipt_accessories   SET('ADAPTER','MOUSE','KEYBOARD','BAG') NULL,  -- อุปกรณ์เสริมที่ส่งมอบพร้อมเครื่อง
   receipt_upgrade_items TEXT NULL,
   receipt_file          VARCHAR(255) NULL,             -- ใบรับที่เซ็นแล้ว (uploads/requests)
   receipt_mime          VARCHAR(50)  NULL,

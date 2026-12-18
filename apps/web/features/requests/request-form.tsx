@@ -21,6 +21,9 @@ type Form = {
   position: string;
   request_type: NewRequestType;
   device_type: string;
+  quantity: string;
+  needed_date: string;
+  return_due: string;
   details: string;
   programs: string;
 };
@@ -29,15 +32,24 @@ const EMPTY: Form = {
   position: "",
   request_type: "WITHDRAW",
   device_type: "",
+  quantity: "1",
+  needed_date: "",
+  return_due: "",
   details: "",
   programs: "",
 };
 
-/** ช่อง "มีความประสงค์ที่จะดำเนินการ" ในแบบฟอร์ม */
+/** ช่อง "ประเภทคำขอ" ในแบบฟอร์ม */
 const REQUEST_TYPES: { value: NewRequestType; label: string }[] = [
   { value: "WITHDRAW", label: "ขอเบิก" },
   { value: "UPGRADE", label: "ขออัพเกรด" },
+  { value: "BORROW", label: "ขอยืม" },
+  { value: "RETURN", label: "ขอคืน" },
+  { value: "TRANSFER", label: "ขอโอนย้าย" },
 ];
+
+/** วันนี้ตามเวลาเครื่อง (YYYY-MM-DD) ใช้เป็นวันแรกที่เลือกได้ */
+const today = () => new Date().toLocaleDateString("en-CA");
 
 const textareaClass = `${inputClass()} h-auto min-h-24 py-2.5 leading-relaxed`;
 
@@ -79,6 +91,10 @@ export function RequestForm({
     position: nullIfBlank(form.position),
     request_type: form.request_type,
     device_type: form.device_type,
+    quantity: form.quantity ? Number(form.quantity) : null,
+    needed_date: form.needed_date || null,
+    // กำหนดคืนใช้กับคำขอยืมเท่านั้น
+    return_due: form.request_type === "BORROW" ? form.return_due || null : null,
     details: nullIfBlank(form.details),
     programs: nullIfBlank(form.programs),
     blank_fields: blanks,
@@ -100,6 +116,11 @@ export function RequestForm({
     setError(null);
     if (overLimit.length > 0) {
       setTooLong(overLimit);
+      return;
+    }
+    const input = toInput();
+    if (input.return_due && input.needed_date && input.return_due < input.needed_date) {
+      setError("กำหนดคืนต้องไม่ก่อนวันที่ต้องการใช้งาน");
       return;
     }
     setPreviewing(true);
@@ -159,9 +180,6 @@ export function RequestForm({
       location: filled("location"),
       phone: filled("phone"),
       email: profile.email,
-      quantity: null,
-      needed_date: null,
-      return_due: null,
       status: "PENDING",
       cancelled_at: null,
       has_signed: false,
@@ -169,6 +187,8 @@ export function RequestForm({
       reviewed_by_name: null,
       reviewed_at: null,
       review_note: null,
+      issued_at: null,
+      issued_by_name: null,
       receipt_device_id: null,
       receipt_device_name: null,
       receipt_brand: null,
@@ -176,6 +196,7 @@ export function RequestForm({
       receipt_serial: null,
       receipt_code: null,
       receipt_spec: null,
+      receipt_accessories: [],
       receipt_upgrade_items: null,
       has_receipt: false,
       receipt_uploaded_at: null,
@@ -270,7 +291,7 @@ export function RequestForm({
         <div className="space-y-5 px-6 py-5">
           <fieldset>
             <legend className="mb-2 text-xs font-semibold text-foreground">
-              มีความประสงค์ที่จะดำเนินการ<span className="ml-0.5 text-rose-500">*</span>
+              ประเภทคำขอ<span className="ml-0.5 text-rose-500">*</span>
             </legend>
             <div className="flex flex-wrap gap-2">
               {REQUEST_TYPES.map(({ value: t, label }) => {
@@ -299,14 +320,27 @@ export function RequestForm({
             </div>
           </fieldset>
 
-          <Field label="ประเภทการเบิก/อัพเกรด" required className="max-w-md">
-            <SelectInput
-              required
-              {...field("device_type")}
-              placeholder="- เลือกประเภทอุปกรณ์ -"
-              options={deviceTypes}
-            />
-          </Field>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Field label="ประเภทอุปกรณ์" required>
+              <SelectInput
+                required
+                {...field("device_type")}
+                placeholder="- เลือกประเภทอุปกรณ์ -"
+                options={deviceTypes}
+              />
+            </Field>
+            <Field label="จำนวน">
+              <TextInput type="number" min={1} max={999} step={1} {...field("quantity")} />
+            </Field>
+            <Field label="วันที่ต้องการใช้งาน">
+              <TextInput type="date" min={today()} {...field("needed_date")} />
+            </Field>
+            {form.request_type === "BORROW" && (
+              <Field label="กำหนดคืน">
+                <TextInput type="date" min={form.needed_date || today()} {...field("return_due")} />
+              </Field>
+            )}
+          </div>
 
           <div className="grid gap-4 md:grid-cols-2">
             <Field label={<>รายละเอียด <Counter value={form.details} /></>}>

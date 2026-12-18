@@ -21,6 +21,18 @@ async function ReceiptData({ params }: { params: Promise<{ id: string }> }) {
     </Link>
   );
 
+  // ใบเบิกแบบใหม่ (IT ออกใบแล้ว) รวมส่วนรับมอบไว้ในใบเบิก ไม่มีใบรับแยก
+  if (request.issued_at) {
+    return (
+      <div className="space-y-4">
+        {back}
+        <NoPermission title="ไม่มีใบรับแยก">
+          ใบนี้ใช้ใบเบิกแบบใหม่ที่รวมส่วนรับมอบอุปกรณ์ไว้แล้ว ดูและพิมพ์ได้ที่หน้าใบเบิก
+        </NoPermission>
+      </div>
+    );
+  }
+
   // ใบรับมีได้เฉพาะใบที่ IT อนุมัติแล้ว
   if (request.status !== "APPROVED") {
     return (

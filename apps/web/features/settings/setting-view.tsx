@@ -41,6 +41,9 @@ export function SettingView({
   const [modalError, setModalError] = useState<string | null>(null);
 
   const category = SETTING_CATEGORIES.find((c) => c.key === active)!;
+  // แผนก IT = แผนกที่มีสิทธิ์จัดการระบบ (API กันไว้เช่นกัน) เปลี่ยนชื่อ/ลบแล้วทุกคนจะเสียสิทธิ์
+  const isLocked = (o: SettingOption) =>
+    o.category === "DEPARTMENT" && o.value.trim().toUpperCase() === "IT";
   const isDeviceType = active === "DEVICE_TYPE";
   const items = settings.filter((o) => o.category === active);
   const countOf = (key: SettingCategory) =>
@@ -296,18 +299,21 @@ export function SettingView({
                           <button
                             type="button"
                             onClick={() => openEdit(o)}
-                            title="แก้ไข"
+                            disabled={isLocked(o)}
+                            title={isLocked(o) ? "แผนกที่มีสิทธิ์จัดการระบบ แก้ไขชื่อไม่ได้" : "แก้ไข"}
                             aria-label={`แก้ไข ${o.value}`}
-                            className="flex h-7 w-7 items-center justify-center rounded-md text-amber-500 transition-colors hover:bg-amber-500/10"
+                            className="flex h-7 w-7 items-center justify-center rounded-md text-amber-500 transition-colors hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
                           >
                             <PencilIcon size={14} />
                           </button>
                           <button
                             type="button"
                             onClick={() => openDelete(o)}
-                            disabled={o.usage_count > 0}
+                            disabled={o.usage_count > 0 || isLocked(o)}
                             title={
-                              o.usage_count > 0
+                              isLocked(o)
+                                ? "แผนกที่มีสิทธิ์จัดการระบบ ลบไม่ได้"
+                                : o.usage_count > 0
                                 ? `ลบไม่ได้ ยังมี${category.usedIn}ใช้อยู่ ${o.usage_count} รายการ`
                                 : "ลบ"
                             }

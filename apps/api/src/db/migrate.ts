@@ -264,6 +264,26 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       }
     },
   },
+  {
+    // ขั้นตอนใหม่: IT ออกใบเบิก (ใส่รายละเอียดอุปกรณ์) ก่อนผู้ขอพิมพ์ไปเซ็น ใบเบิกแบบใหม่รวมส่วนรับมอบแล้ว ไม่มีใบรับแยก
+    name: 'device_requests_issue',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'issued_by', 'INT UNSIGNED NULL AFTER review_note');
+      await addColumnIfMissing('device_requests', 'issued_by_name', 'VARCHAR(201) NULL AFTER issued_by');
+      await addColumnIfMissing('device_requests', 'issued_at', 'DATETIME NULL AFTER issued_by_name');
+    },
+  },
+  {
+    // อุปกรณ์เสริมที่ส่งมอบพร้อมเครื่อง (ติ๊กตอนออกใบเบิก แสดงในส่วนรับมอบของใบ)
+    name: 'device_requests_accessories',
+    run: async () => {
+      await addColumnIfMissing(
+        'device_requests',
+        'receipt_accessories',
+        "SET('ADAPTER','MOUSE','KEYBOARD','BAG') NULL AFTER receipt_spec",
+      );
+    },
+  },
 ];
 
 /**

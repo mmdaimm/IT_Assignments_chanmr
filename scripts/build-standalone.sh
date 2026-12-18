@@ -12,7 +12,7 @@
 #   database/  01-schema.sql สำหรับสร้าง DB ใหม่ (ไม่มีข้อมูลตัวอย่าง)
 #   DEPLOY.md  ขั้นตอนติดตั้งและตัวแปร env ที่ต้องตั้ง
 #
-# ไม่มีไฟล์ .env หรือรหัสผ่านใด ๆ ใน release (ตั้งค่าบน server เอง)
+# ไม่มีไฟล์ .env หรือรหัสผ่านใน release (ตั้งค่าบน server เอง) ยกเว้น .env ที่สร้างไว้เองในโฟลเดอร์ OUT_DIR
 set -euo pipefail
 
 API_URL="${1:-http://127.0.0.1:4000}"
@@ -23,8 +23,12 @@ OUT="${OUT_DIR:-$ROOT/release/mrm-standalone}"
 STAMP="$(date +%Y%m%d-%H%M)"
 
 echo "==> API_URL = $API_URL"
+# .env ที่ตั้งไว้ในโฟลเดอร์ผลลัพธ์ (ใช้กับ docker-compose.yml ข้างใน) เก็บไว้ ไม่ลบตอน build ใหม่
+KEEP_ENV=""
+if [ -f "$OUT/.env" ]; then KEEP_ENV="$(mktemp)"; cp "$OUT/.env" "$KEEP_ENV"; fi
 rm -rf "$OUT"
 mkdir -p "$OUT/frontend" "$OUT/api" "$OUT/database"
+if [ -n "$KEEP_ENV" ]; then mv "$KEEP_ENV" "$OUT/.env"; fi
 
 # ---------------------------------------------------------------- frontend
 echo "==> build frontend (Next.js standalone)"
@@ -67,6 +71,109 @@ mkdir -p "$OUT/api/uploads"
 
 # ----------------------------------------------------------------- database
 cp "$ROOT/database/init/01-schema.sql" "$OUT/database/01-schema.sql"
+
+# ------------------------------------------------------------------ docker
+# รันโฟลเดอร์นี้ด้วย Docker ได้เลย (ไม่ต้อง build image): docker compose up -d
+cat > "$OUT/docker-compose.yml" <<'EOF'
+# รันไฟล์ที่ build แล้วในโฟลเดอร์นี้ด้วย Docker (ไม่ build image ใช้ node image ตรง ๆ)
+#   ตั้งค่า: cp .env.example .env แล้วแก้ค่า
+#   เปิด:   docker compose up -d        ปิด: docker compose down   (ห้าม -v = ลบข้อมูล)
+#
+# - web ใช้ network เดียวกับ api: หน้าเว็บถูก build ให้เรียก API ที่ 127.0.0.1:4000
+# - node:22-bookworm-slim (glibc) เพราะ sharp ที่แนบมาเป็นของ Linux glibc (ใช้ alpine ไม่ได้)
+# - ข้อมูล DB และไฟล์อัปโหลดอยู่ใน volume ของโปรเจค mrm-standalone (build ใหม่แล้วไม่หาย)
+name: mrm-standalone
+
+services:
+  web:
+    image: node:22-bookworm-slim
+    working_dir: /app
+    command: ["node", "server.js"]
+    network_mode: "service:api"
+    volumes:
+      - ./frontend:/app
+    environment:
+      API_URL: http://127.0.0.1:4000
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: 1
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  api:
+    image: node:22-bookworm-slim
+    working_dir: /app
+    command: ["node", "dist/server.js"]
+    # port ของหน้าเว็บ (web ใช้ network ของ api จึงเปิด port ที่นี่) API ไม่เปิดออกนอก
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    volumes:
+      - ./api:/app
+      - uploads_data:/app/uploads
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      TZ: Asia/Bangkok
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: ${MYSQL_USER:?ตั้ง MYSQL_USER ใน .env}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?ตั้ง MYSQL_PASSWORD ใน .env}
+      DB_NAME: ${MYSQL_DATABASE:?ตั้ง MYSQL_DATABASE ใน .env}
+      DB_ALLOW_PUBLIC_KEY: "true"
+      CORS_ORIGIN: ${CORS_ORIGIN:?ตั้ง CORS_ORIGIN ใน .env}
+      LINE_CHANNEL_ID: ${LINE_CHANNEL_ID:?ตั้ง LINE_CHANNEL_ID ใน .env}
+      LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:?ตั้ง LINE_CHANNEL_SECRET ใน .env}
+      LINE_CALLBACK_URL: ${LINE_CALLBACK_URL:?ตั้ง LINE_CALLBACK_URL ใน .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      ACTIVITY_LOG_RETENTION_DAYS: ${ACTIVITY_LOG_RETENTION_DAYS:-365}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?ตั้ง MYSQL_ROOT_PASSWORD ใน .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: Asia/Bangkok
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./database:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  db_data:
+  uploads_data:
+EOF
+
+cat > "$OUT/.env.example" <<'EOF'
+# ค่าสำหรับ docker-compose.yml ในโฟลเดอร์นี้ (คัดลอกเป็น .env แล้วแก้)
+MYSQL_ROOT_PASSWORD=
+MYSQL_DATABASE=it_support
+MYSQL_USER=it_support
+MYSQL_PASSWORD=
+
+LINE_CHANNEL_ID=
+LINE_CHANNEL_SECRET=
+# ต้องตรงกับ Callback URL ใน LINE Developers ทุกตัวอักษร
+LINE_CALLBACK_URL=http://localhost:3000/api/auth/line/callback
+CORS_ORIGIN=http://localhost:3000
+# เปิดผ่าน https จริงให้เป็น true
+COOKIE_SECURE=false
+# port ของหน้าเว็บบนเครื่องนี้
+WEB_PORT=3000
+EOF
 
 # ------------------------------------------------------------------- docs
 cat > "$OUT/DEPLOY.md" <<EOF

@@ -37,6 +37,7 @@ const ROUTES: Record<string, Described> = {
   'PATCH /profile': { action: 'UPDATE', text: 'แก้ไขข้อมูลส่วนตัว' },
   'POST /requests': { action: 'CREATE', text: 'ส่งใบขอเบิกอุปกรณ์' },
   'POST /requests/:id/cancel': { action: 'UPDATE', text: 'ยกเลิกใบขอเบิก' },
+  'PATCH /requests/:id/issue': { action: 'UPDATE', text: 'ออกใบเบิก' },
   'PATCH /requests/:id/review': { action: 'UPDATE', text: 'ตรวจใบขอเบิก' },
   'POST /requests/:id/signed': { action: 'UPDATE', text: 'อัปโหลดใบเบิกที่เซ็นแล้ว' },
   'POST /requests/:id/receipt': { action: 'UPDATE', text: 'อัปโหลดใบรับที่เซ็นแล้ว' },

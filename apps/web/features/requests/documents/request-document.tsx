@@ -1,18 +1,29 @@
 import type { ReactNode } from "react";
 import type { DeviceRequest, RequestType } from "@/lib/api";
-import { REQUEST_TYPE_LABEL } from "@/lib/constants";
+import { ACCESSORIES, REQUEST_TYPE_LABEL } from "@/lib/constants";
 import { formatDate } from "@/features/requests/format";
-import { A4Page, CheckBox, COMPANY_TH } from "@/features/requests/documents/document-parts";
+import {
+  A4Page,
+  CheckBox,
+  COMPANY_TH,
+} from "@/features/requests/documents/document-parts";
 
 /* ========================================================================== */
 /* ใบคำขอคอมพิวเตอร์และอุปกรณ์ IT (แบบฟอร์ม v9) ขนาด A4 หน้าเดียว                      */
 /* ผู้ขอพิมพ์ไปเซ็น ให้ผู้อนุมัติ/ผู้จัดการแผนกลงนาม แล้วอัปโหลดกลับเข้าระบบ               */
-/* ส่วน "การรับมอบอุปกรณ์จากแผนก IT" เว้นว่างไว้กรอกด้วยมือตอนส่งมอบ                    */
+/* ส่วน "การรับมอบอุปกรณ์จากแผนก IT": รายละเอียดอุปกรณ์มาจากตอน IT ออกใบเบิก            */
+/*   วันที่ส่งมอบ/วันที่ใต้ลายเซ็นส่งมอบ-รับมอบ ใส่ให้ตอน IT กดพิมพ์ (handoverDate)          */
 /* ข้อความยาวเกินช่องถูกตัด (ฟอร์มจำกัดความยาวไว้แล้ว ดู REQUEST_TEXT_MAX)              */
 /* ========================================================================== */
 
 /** ช่องประเภทคำขอบนใบ (อัพเกรดเป็นประเภทของระบบนี้ เพิ่มจากแบบฟอร์มต้นฉบับ) */
-const TYPE_BOXES: RequestType[] = ["WITHDRAW", "UPGRADE", "BORROW", "RETURN", "TRANSFER"];
+const TYPE_BOXES: RequestType[] = [
+  "WITHDRAW",
+  "UPGRADE",
+  "BORROW",
+  "RETURN",
+  "TRANSFER",
+];
 
 const TERMS = [
   "ใช้อุปกรณ์เพื่อการทำงานอย่างเหมาะสม และรับผิดชอบความเสียหายหรือสูญหายจากการใช้งานผิดวิธีหรือความประมาท ตามระเบียบบริษัท",
@@ -24,6 +35,42 @@ const TERMS = [
 ];
 
 const BLANK_DATE = "วันที่ ____ / ____ / ______";
+
+/**
+ * รายละเอียดการรับมอบ (ข้อความเดียวเรียงต่อกัน)
+ * - อัพเกรด: รายการอัพเกรด
+ * - คอมประกอบ (ไม่มียี่ห้อ/รุ่น): สเปคอย่างเดียว (CPU, VGA, RAM, HDD)
+ * - อุปกรณ์ทั่วไป: ชื่อ + สเปค (ไม่ใส่ยี่ห้อ/รุ่นซ้ำ ชื่ออุปกรณ์มียี่ห้อ/รุ่นอยู่แล้ว)
+ */
+const handoverDetail = (r: DeviceRequest) => {
+  if (r.request_type === "UPGRADE")
+    return (r.receipt_upgrade_items ?? "").replace(/\s*\r?\n\s*/g, ", ");
+  const assembled = !r.receipt_brand?.trim() && !r.receipt_model?.trim();
+  const parts = assembled
+    ? [r.receipt_spec]
+    : [r.receipt_device_name, r.receipt_spec];
+  return parts.filter((v) => v?.trim()).join(", ");
+};
+
+/** ข้อความต่อเนื่องบนเส้นประ 2 บรรทัด (ยาวเกินถูกตัด) */
+function FlowLines({ text }: { text?: string | null }) {
+  return (
+    <div className="relative h-[30px]">
+      <div className="absolute inset-x-0 top-[14px] border-b border-dashed border-slate-500" />
+      <div className="absolute inset-x-0 top-[29px] border-b border-dashed border-slate-500" />
+      <p className="relative h-[30px] overflow-hidden break-words px-0.5 text-[10px] leading-[15px]">
+        {text || ""}
+      </p>
+    </div>
+  );
+}
+
+/** "2026-12-18" → "วันที่ 18 / 12 / 2026" (ไม่มีวันที่ = เว้นช่องให้เขียนเอง) */
+const dateText = (ymd?: string | null) => {
+  if (!ymd) return BLANK_DATE;
+  const [y, m, d] = ymd.split("-");
+  return `วันที่ ${d} / ${m} / ${y}`;
+};
 
 /** หัวข้อของแต่ละส่วน */
 function SectionTitle({ children }: { children: ReactNode }) {
@@ -53,7 +100,9 @@ function Box({
   className?: string;
 }) {
   return (
-    <div className={`min-w-0 rounded-md border border-slate-400 px-2 py-1 ${className}`}>
+    <div
+      className={`min-w-0 rounded-md border border-slate-400 px-2 py-1 ${className}`}
+    >
       <p className="text-[9.5px] font-bold">{label}</p>
       <div className="min-w-0 text-[11px] leading-[15px]">{children}</div>
     </div>
@@ -61,27 +110,47 @@ function Box({
 }
 
 /** ค่าในกล่อง: ข้อความยาวเกินจำนวนบรรทัดถูกตัด */
-function BoxText({ text, lines = 1 }: { text?: string | number | null; lines?: number }) {
+function BoxText({
+  text,
+  lines = 1,
+}: {
+  text?: string | number | null;
+  lines?: number;
+}) {
   return (
     <p
       className="overflow-hidden break-words whitespace-pre-line"
       style={{ height: lines * 15 }}
     >
-      {text ?? "-"}
+      {text ?? ""}
     </p>
   );
 }
 
-/** เส้นประให้กรอกด้วยมือ */
-function BlankLine({ className = "" }: { className?: string }) {
-  return <div className={`h-[15px] border-b border-dashed border-slate-500 ${className}`} />;
+/** เส้นประให้กรอกด้วยมือ (มีค่า = พิมพ์ค่าบนเส้น เกินช่องตัดท้าย) */
+function BlankLine({ value }: { value?: string | null }) {
+  return (
+    <div className="h-[15px] truncate border-b border-dashed border-slate-500 px-0.5 text-[10px] leading-[14px]">
+      {value || ""}
+    </div>
+  );
 }
 
 /** ช่องลงนาม: หัวข้อ, ตัวเลือก, เส้นเซ็น, ป้ายใต้เส้น, วันที่ */
-function SignBox({ title, top, caption }: { title: string; top: ReactNode; caption: string }) {
+function SignBox({
+  title,
+  top,
+  caption,
+}: {
+  title: string;
+  top: ReactNode;
+  caption: string;
+}) {
   return (
     <div className="flex flex-col rounded-md border border-slate-500 text-[10px]">
-      <p className="border-b border-slate-300 py-1 text-center text-[10.5px] font-bold">{title}</p>
+      <p className="border-b border-slate-300 py-1 text-center text-[10.5px] font-bold">
+        {title}
+      </p>
       <div className="flex flex-1 flex-col px-2.5 pt-1 pb-1">
         <div className="min-h-[18px]">{top}</div>
         <div className="mt-5 border-b border-slate-700" />
@@ -101,7 +170,16 @@ function ApproveChoices() {
   );
 }
 
-export function RequestDocument({ request: r }: { request: DeviceRequest }) {
+export function RequestDocument({
+  request: r,
+  handoverDate,
+}: {
+  request: DeviceRequest;
+  /** วันที่ส่งมอบ YYYY-MM-DD (ใส่ให้ตอน IT พิมพ์) ไม่มี = เว้นว่าง */
+  handoverDate?: string | null;
+}) {
+  // รายละเอียดอุปกรณ์จากตอน IT ออกใบเบิก (ยังไม่ออก = เว้นว่าง)
+  const issued = !!r.issued_at;
   return (
     <A4Page cancelled={r.status === "CANCELLED"}>
       <div className="flex h-full flex-col text-[11px] leading-snug">
@@ -113,7 +191,9 @@ export function RequestDocument({ request: r }: { request: DeviceRequest }) {
           <div className="flex-1 pt-1">
             <p className="text-[15px] font-bold">{COMPANY_TH}</p>
             <p className="text-[10px]">CHAN MR GROUP CO.,LTD.</p>
-            <p className="text-[10px]">ต.คลองพระอุดม อ.ลาดหลุมแก้ว จ.ปทุมธานี 12140</p>
+            <p className="text-[10px]">
+              ต.คลองพระอุดม อ.ลาดหลุมแก้ว จ.ปทุมธานี 12140
+            </p>
           </div>
           <div className="w-[190px] shrink-0 rounded-md bg-slate-100 px-3 py-1.5 text-[10px] leading-[14px]">
             <p className="font-bold">เลขที่เอกสาร</p>
@@ -130,9 +210,13 @@ export function RequestDocument({ request: r }: { request: DeviceRequest }) {
           </p>
         </div>
 
-        <p className="mt-1.5 font-bold">เรียน ผู้บังคับบัญชาและแผนกเทคโนโลยีสารสนเทศ</p>
+        <p className="mt-1.5 font-bold">
+          เรียน ผู้บังคับบัญชาและแผนกเทคโนโลยีสารสนเทศ
+        </p>
         <div className="mt-1 border-l-4 border-blue-700 bg-slate-50 px-3 py-1 text-[10px]">
-          <p className="font-bold text-blue-700">เรื่อง ขออนุมัติคอมพิวเตอร์และอุปกรณ์ IT</p>
+          <p className="font-bold text-blue-700">
+            เรื่อง ขออนุมัติคอมพิวเตอร์และอุปกรณ์ IT
+          </p>
           <p>
             ข้าพเจ้ามีความประสงค์ขอรับการพิจารณาอุปกรณ์ตามรายละเอียดด้านล่าง
             เพื่อใช้ในการปฏิบัติงานของบริษัท
@@ -152,7 +236,11 @@ export function RequestDocument({ request: r }: { request: DeviceRequest }) {
         <div className="mt-1.5 flex items-center gap-5">
           <span className="w-[86px] shrink-0 font-bold">ประเภทคำขอ</span>
           {TYPE_BOXES.map((t) => (
-            <CheckBox key={t} checked={r.request_type === t} label={<b>{REQUEST_TYPE_LABEL[t]}</b>} />
+            <CheckBox
+              key={t}
+              checked={r.request_type === t}
+              label={<b>{REQUEST_TYPE_LABEL[t]}</b>}
+            />
           ))}
         </div>
 
@@ -166,10 +254,10 @@ export function RequestDocument({ request: r }: { request: DeviceRequest }) {
             <BoxText text={r.quantity} />
           </Box>
           <Box label="วันที่ต้องการใช้งาน">
-            <BoxText text={formatDate(r.needed_date)} />
+            <BoxText text={r.needed_date && formatDate(r.needed_date)} />
           </Box>
           <Box label="กำหนดคืน">
-            <BoxText text={formatDate(r.return_due)} />
+            <BoxText text={r.return_due && formatDate(r.return_due)} />
           </Box>
         </div>
         <Box label="ประเภทอุปกรณ์ / รายละเอียด" className="mt-1.5">
@@ -191,15 +279,29 @@ export function RequestDocument({ request: r }: { request: DeviceRequest }) {
         {/* การลงนาม */}
         <SectionTitle>การลงนามและผลดำเนินการ</SectionTitle>
         <div className="grid grid-cols-3 gap-3">
-          <SignBox title="ผู้ยื่นคำขอ" top="รับรองข้อมูลในคำขอนี้" caption="ลายเซ็น / ชื่อผู้ขอ" />
-          <SignBox title="ผู้อนุมัติ" top={<ApproveChoices />} caption="ลายเซ็น / ชื่อผู้อนุมัติ" />
-          <SignBox title="ผู้จัดการแผนก" top={<ApproveChoices />} caption="ลายเซ็น / ชื่อผู้จัดการ" />
+          <SignBox
+            title="ผู้ยื่นคำขอ"
+            top="รับรองข้อมูลในคำขอนี้"
+            caption="ลายเซ็น / ชื่อผู้ขอ"
+          />
+          <SignBox
+            title="ผู้อนุมัติ"
+            top={<ApproveChoices />}
+            caption="ลายเซ็น / ชื่อผู้อนุมัติ"
+          />
+          <SignBox
+            title="ผู้จัดการแผนก"
+            top={<ApproveChoices />}
+            caption="ลายเซ็น / ชื่อผู้จัดการ"
+          />
         </div>
 
         {/* ข้อตกลง */}
         <SectionTitle>ข้อตกลงและเงื่อนไขการใช้งานอุปกรณ์ IT</SectionTitle>
         <div className="rounded-md border border-dashed border-slate-400 px-2.5 py-1.5 text-[8.5px] leading-[12px]">
-          <p className="mb-1 font-bold">ผู้รับมอบตกลงใช้งานและดูแลอุปกรณ์ของบริษัทตามเงื่อนไขต่อไปนี้</p>
+          <p className="mb-1 font-bold">
+            ผู้รับมอบตกลงใช้งานและดูแลอุปกรณ์ของบริษัทตามเงื่อนไขต่อไปนี้
+          </p>
           <ol className="grid grid-cols-2 gap-x-6 gap-y-1">
             {TERMS.map((t, i) => (
               <li key={i} className="flex gap-1.5">
@@ -209,7 +311,9 @@ export function RequestDocument({ request: r }: { request: DeviceRequest }) {
             ))}
           </ol>
           <div className="mt-1.5 border-t border-dashed border-slate-400 pt-1.5">
-            <CheckBox label={<b>ผู้รับมอบได้ตรวจสอบอุปกรณ์ อ่าน และยอมรับข้อตกลงข้างต้นแล้ว</b>} />
+            <CheckBox
+              label={<b>ผู้รับมอบได้ตรวจสอบอุปกรณ์ อ่าน และยอมรับข้อตกลงข้างต้นแล้ว</b>}
+            />
           </div>
         </div>
 
@@ -217,36 +321,56 @@ export function RequestDocument({ request: r }: { request: DeviceRequest }) {
         <SectionTitle>การรับมอบอุปกรณ์จากแผนก IT</SectionTitle>
         <div className="space-y-1 rounded-md border border-slate-500 p-1.5 text-[9.5px]">
           <div className="grid grid-cols-4 gap-1.5">
-            {["วันที่ส่งมอบ", "เจ้าหน้าที่ IT ผู้ส่งมอบ", "ผู้รับมอบ"].map((label) => (
-              <Box key={label} label={label}>
-                <BlankLine />
-              </Box>
-            ))}
+            <Box label="วันที่ส่งมอบ">
+              <BlankLine value={handoverDate && formatDate(handoverDate)} />
+            </Box>
+            <Box label="เจ้าหน้าที่ IT ผู้ส่งมอบ">
+              <BlankLine value={issued ? r.issued_by_name : null} />
+            </Box>
+            <Box label="ผู้รับมอบ">
+              <BlankLine value={issued ? r.requester_name : null} />
+            </Box>
             <Box label="ผลการรับมอบ">
-              <p className="pt-0.5 text-[8.5px]">[ ] ครบถ้วน [ ] ไม่ครบ [ ] พบปัญหา</p>
+              <p className="pt-0.5 text-[8.5px]">
+                [ ] ครบถ้วน [ ] ไม่ครบ [ ] พบปัญหา
+              </p>
             </Box>
           </div>
           <div className="grid grid-cols-4 gap-1.5">
             <Box label="Asset Code">
-              <BlankLine />
+              <BlankLine value={issued ? r.receipt_code : null} />
             </Box>
             <Box label="Serial Number">
-              <BlankLine />
+              <BlankLine value={issued ? r.receipt_serial : null} />
             </Box>
             <Box label="อุปกรณ์เสริม" className="col-span-2">
-              <p className="pt-0.5 text-[8.5px]">[ ] Adapter [ ] Mouse [ ] Keyboard [ ] กระเป๋า</p>
+              <div className="flex gap-4 pt-0.5 text-[9px]">
+                {ACCESSORIES.map(({ value, label }) => (
+                  <CheckBox
+                    key={value}
+                    checked={issued && r.receipt_accessories?.includes(value)}
+                    label={label}
+                  />
+                ))}
+              </div>
             </Box>
           </div>
           <Box label="รายละเอียดการรับมอบอุปกรณ์">
-            <BlankLine />
-            <BlankLine />
+            <FlowLines text={issued ? handoverDetail(r) : null} />
           </Box>
           <div className="grid grid-cols-2 gap-2">
-            {["ผู้ส่งมอบจากแผนก IT", "ผู้รับมอบอุปกรณ์"].map((title) => (
-              <div key={title} className="rounded-md border border-slate-400 px-3 py-1 text-center">
+            {/* วันที่ตอนพิมพ์ใส่ให้เฉพาะฝั่งผู้ส่งมอบ ผู้รับมอบเขียนวันที่เอง */}
+            {[
+              { title: "ผู้ส่งมอบจากแผนก IT", date: handoverDate },
+              { title: "ผู้รับมอบอุปกรณ์", date: null },
+            ].map(({ title, date }) => (
+              <div
+                key={title}
+                className="rounded-md border border-slate-400 px-3 py-1 text-center"
+              >
                 <p className="font-bold">{title}</p>
                 <div className="mt-5 border-b border-slate-700" />
-                <p className="mt-0.5">ลายเซ็น / {BLANK_DATE}</p>
+                <p className="mt-0.5">ลายเซ็น / {dateText(date)}</p>
               </div>
             ))}
           </div>

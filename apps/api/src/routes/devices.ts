@@ -3,7 +3,7 @@ import type { RowDataPacket } from 'mysql2';
 import fs from 'fs/promises';
 import path from 'path';
 import { pool } from '../db';
-import { DB_ERR, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
+import { DB_ERR, HttpError, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
 import {
   createBody,
   idParams,
@@ -142,7 +142,17 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
         }
 
         // ไฟล์ถูกจำกัดขนาดไว้ที่ multipart (5 MB) จึงอ่านเข้าหน่วยความจำได้
-        const data = await part.toBuffer();
+        let data: Buffer;
+        try {
+          data = await part.toBuffer();
+        } catch (err) {
+          if ((err as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') {
+            throw new HttpError(413, 'รูปใหญ่เกิน 5 MB');
+          }
+          throw err;
+        }
+        // toBuffer() ไม่ throw เมื่อชนเพดานพอดีที่ chunk สุดท้าย (รูปถูกตัดแล้วบันทึกเงียบ ๆ)
+        if (part.file.truncated) throw new HttpError(413, 'รูปใหญ่เกิน 5 MB');
         if (!looksLikeImage(part.mimetype, data)) {
           throw badRequest('ไฟล์ไม่ใช่รูปภาพที่ถูกต้อง');
         }

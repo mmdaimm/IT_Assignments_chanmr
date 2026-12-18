@@ -184,7 +184,7 @@ export function DevicesView({
 
   const isComputer = hasSpecs(settings, form.device_type);
   const showMonitor = hasMonitor(form.device_type);
-  // ซอฟต์แวร์: ไม่มีช่องสี และไม่มีรูป 5 รูป
+  // ซอฟต์แวร์: ไม่มีช่องสี และไม่มีช่องรูป
   const software = isSoftware(settings, form.device_type);
   // ตัวเลือก dropdown จากหน้า Setting + ค่าเดิมของอุปกรณ์ที่กำลังแก้ (ถ้าไม่อยู่ในรายการ)
   const options = (category: SettingCategory, current: string) =>
@@ -523,7 +523,7 @@ export function DevicesView({
               />
             </div>
 
-            {/* รูปภาพประกอบ 5 ช่อง: หน้าแก้ไขแสดงแค่ชื่อไฟล์เดิม เลือกไฟล์ใหม่เพื่อแทนที่ (ซอฟต์แวร์ไม่มีรูป) */}
+            {/* รูปภาพประกอบ (ช่องตาม PICTURE_SLOTS): หน้าแก้ไขแสดงแค่ชื่อไฟล์เดิม เลือกไฟล์ใหม่เพื่อแทนที่ (ซอฟต์แวร์ไม่มีรูป) */}
             {!software && (
               <>
                 {savedPictures === null && (

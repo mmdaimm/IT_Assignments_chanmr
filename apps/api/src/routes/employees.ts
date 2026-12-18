@@ -174,6 +174,10 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
         `พนักงานคนนี้มีประวัติการเบิกอุปกรณ์ ${n} รายการ ไม่สามารถลบได้ (เก็บไว้เป็นประวัติ)`;
       const n = await count('SELECT COUNT(*) AS n FROM device_assignments WHERE employee_id = ?', [id]);
       if (n > 0) throw conflict(historyMsg(n));
+      const r = await count('SELECT COUNT(*) AS n FROM device_requests WHERE employee_id = ?', [id]);
+      if (r > 0) {
+        throw conflict(`พนักงานคนนี้มีใบขอเบิกอุปกรณ์ ${r} รายการ ไม่สามารถลบได้ (เก็บไว้เป็นประวัติ)`);
+      }
 
       // มีการเบิกให้พนักงานคนนี้ระหว่างที่ตรวจกับลบ: foreign key กันไว้ให้
       await pool

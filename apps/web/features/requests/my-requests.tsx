@@ -24,9 +24,10 @@ import {
 } from "@/lib/constants";
 import { errorMessage } from "@/lib/utils";
 import { ConfirmDialog, DialogSubject } from "@/components/ui/confirm-dialog";
-import { EyeIcon, PrinterIcon, UploadIcon, XIcon } from "@/components/ui/icons";
+import { EyeIcon, FileTextIcon, PrinterIcon, UploadIcon, XIcon } from "@/components/ui/icons";
 import { formatDate } from "@/features/requests/format";
 import { ReviewInfo } from "@/features/requests/review-info";
+import { RequestDocModal } from "@/features/requests/request-doc-modal";
 
 const KIND_LABEL: Record<SignedKind, string> = {
   signed: "ใบเบิก",
@@ -40,8 +41,9 @@ const btnOutline =
 
 /**
  * ใบขอเบิกที่เคยส่ง กดเลขที่เอกสารเพื่อเปิดเอกสารพิมพ์ซ้ำได้
- * ขั้นตอน: พิมพ์ใบเบิกไปเซ็น → อัปโหลดใบเบิกที่เซ็น → รอ IT อนุมัติ
- *        → (อนุมัติแล้ว) พิมพ์ใบรับไปเซ็น → อัปโหลดใบรับที่เซ็น
+ * ขั้นตอน: ส่งคำขอ → รอ IT ออกใบเบิก (ใส่รายละเอียดอุปกรณ์) → พิมพ์ใบเบิกไปเซ็น
+ *        → อัปโหลดใบที่เซ็น → รอ IT อนุมัติ
+ * ใบเก่าที่อนุมัติก่อนมีขั้นตอนออกใบ ยังพิมพ์/อัปโหลดใบรับแยกได้
  * ใบที่ยังรออนุมัติ ผู้ขออัปโหลดใหม่หรือยกเลิกเองได้ (ใบที่ยกเลิกยังอยู่ในรายการ)
  */
 export function MyRequests({
@@ -57,6 +59,8 @@ export function MyRequests({
   const [list, setList] = useServerState(requests);
   useRefreshOnReturn();
   const [cancelling, setCancelling] = useState<DeviceRequest | null>(null);
+  // ใบที่เปิดดูในหน้าต่างกลางจอ
+  const [viewing, setViewing] = useState<DeviceRequest | null>(null);
   const [uploading, setUploading] = useState<{
     request: DeviceRequest;
     kind: SignedKind;
@@ -150,8 +154,8 @@ export function MyRequests({
       <div className="border-b border-border px-6 py-4">
         <h2 className="text-sm font-semibold text-foreground">ใบขอเบิกของฉัน</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          พิมพ์ใบเบิกไปเซ็นแล้วอัปโหลด รอฝ่าย IT อนุมัติ
-          เมื่ออนุมัติแล้วพิมพ์ใบรับไปเซ็นแล้วอัปโหลดใบรับ
+          รอฝ่าย IT ออกใบเบิก แล้วพิมพ์ใบเบิกไปเซ็น อัปโหลดใบที่เซ็นแล้ว
+          จากนั้นรอฝ่าย IT อนุมัติ
         </p>
       </div>
       {list.length === 0 ? (
@@ -190,8 +194,10 @@ export function MyRequests({
                     className={`hover:bg-muted/40 ${cancelled ? "text-muted-foreground" : ""}`}
                   >
                     <td className="px-4 py-2.5">
-                      <Link
-                        href={`/request/${r.id}`}
+                      <button
+                        type="button"
+                        onClick={() => setViewing(r)}
+                        title="กดเพื่อดูใบเบิก"
                         className={`font-medium hover:underline ${
                           cancelled
                             ? "text-muted-foreground line-through"
@@ -199,7 +205,7 @@ export function MyRequests({
                         }`}
                       >
                         {r.request_no}
-                      </Link>
+                      </button>
                     </td>
                     <td className="px-4 py-2.5 text-muted-foreground">
                       {formatDate(r.created_at)}
@@ -246,6 +252,14 @@ export function MyRequests({
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setViewing(r)}
+                          className={btnOutline}
+                        >
+                          <FileTextIcon size={12} />
+                          ดูใบเบิก
+                        </button>
                         {/* ใบเบิก */}
                         {(uploadable || r.has_signed) && (
                           <div className="flex items-center gap-1.5">
@@ -303,8 +317,8 @@ export function MyRequests({
                             ยกเลิกใบขอเบิก
                           </button>
                         )}
-                        {!uploadable && !r.has_signed && (
-                          <span className="text-muted-foreground">-</span>
+                        {!uploadable && !r.has_signed && doc === "WAIT_ISSUE" && (
+                          <span className="block text-2xs text-muted-foreground">รอ IT ออกใบเบิก</span>
                         )}
                       </div>
                     </td>
@@ -331,7 +345,7 @@ export function MyRequests({
           }`}
           description={
             uploading.kind === "signed"
-              ? "อัปโหลดใบเบิกที่ลงลายมือชื่อแล้ว ส่งให้ฝ่าย IT ตรวจสอบและอนุมัติ"
+              ? "อัปโหลดใบเบิกที่ลงลายมือชื่อแล้ว ส่งให้ฝ่าย IT ตรวจสอบ เซ็นส่งมอบ และอนุมัติ"
               : "อัปโหลดใบรับที่ลงลายมือชื่อแล้ว เมื่อได้รับอุปกรณ์เรียบร้อย"
           }
           subject={subjectOf(uploading.request)}
@@ -360,6 +374,8 @@ export function MyRequests({
           </label>
         </ConfirmDialog>
       )}
+
+      {viewing && <RequestDocModal request={viewing} onClose={() => setViewing(null)} />}
 
       {cancelling && (
         <ConfirmDialog

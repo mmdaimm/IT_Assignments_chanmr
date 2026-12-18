@@ -169,9 +169,9 @@ export const deleteDevice = (id: number) =>
 /* ---------------------------- รูปภาพอุปกรณ์ ---------------------------- */
 
 // ช่องรูปของอุปกรณ์ทุกชิ้น (key ต้องตรงกับ slot_key ที่เก็บใน DB)
+// ไม่มีช่องรูปใบรับแล้ว: ใบเบิกแบบใหม่รวมส่วนรับมอบไว้ในใบเดียว
 export const PICTURE_SLOTS = [
   { key: "requisitionForm", label: "รูปใบเบิกอุปกรณ์" },
-  { key: "receiptForm", label: "รูปใบรับอุปกรณ์" },
   { key: "devicePhoto1", label: "รูปอุปกรณ์ 1" },
   { key: "devicePhoto2", label: "รูปอุปกรณ์ 2" },
   { key: "devicePhoto3", label: "รูปอุปกรณ์ 3" },
@@ -407,7 +407,8 @@ export const CURRENT_USER_CHANGED = "current-user-changed";
 export type RequestType =
   "WITHDRAW" | "UPGRADE" | "BORROW" | "RETURN" | "TRANSFER";
 /** ประเภทที่เลือกได้ในฟอร์มปัจจุบัน */
-export type NewRequestType = "WITHDRAW" | "UPGRADE";
+/** ประเภทที่เลือกได้ตอนส่งใบใหม่ (ทุกประเภท) */
+export type NewRequestType = RequestType;
 export type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
 
 /** ใบเบิก/อัพเกรดคอมพิวเตอร์และอุปกรณ์ ข้อมูลผู้ขอเป็นค่า ณ วันที่ขอ */
@@ -425,7 +426,7 @@ export type DeviceRequest = {
   email: string | null;
   request_type: RequestType;
   device_type: string;
-  /** จำนวน/วันที่ต้องการใช้/กำหนดคืน: ใบรุ่นเก่าเท่านั้น ใบใหม่เป็น null */
+  /** จำนวน/วันที่ต้องการใช้งาน (ไม่บังคับ) กำหนดคืนเฉพาะคำขอยืม · null = ช่องในใบเว้นว่าง */
   quantity: number | null;
   needed_date: string | null;
   return_due: string | null;
@@ -443,15 +444,20 @@ export type DeviceRequest = {
   reviewed_at: string | null;
   /** เหตุผล/หมายเหตุจาก IT */
   review_note: string | null;
-  /** อุปกรณ์ในคลังที่ IT เลือกมาใส่ใบรับ (อ้างอิงเท่านั้น ไม่ได้จับคู่ให้) */
+  /** IT ออกใบเบิกเมื่อ YYYY-MM-DD HH:mm (null = ยังไม่ออก ผู้ขอยังพิมพ์ไปเซ็นไม่ได้ / ใบเก่าที่ใช้ใบรับแยก) */
+  issued_at: string | null;
+  issued_by_name: string | null;
+  /** อุปกรณ์ในคลังที่ IT เลือกใส่ใบเบิก (อ้างอิงเท่านั้น ไม่ได้จับคู่ให้) */
   receipt_device_id: number | null;
-  /** รายละเอียดใบรับที่ IT กรอกตอนอนุมัติ (เบิก = อุปกรณ์, อัพเกรด = รายการอัพเกรด) */
+  /** รายละเอียดอุปกรณ์ที่ IT กรอกตอนออกใบเบิก (เบิก = อุปกรณ์, อัพเกรด = รายการอัพเกรด) */
   receipt_device_name: string | null;
   receipt_brand: string | null;
   receipt_model: string | null;
   receipt_serial: string | null;
   receipt_code: string | null;
   receipt_spec: string | null;
+  /** อุปกรณ์เสริมที่ส่งมอบพร้อมเครื่อง (ติ๊กตอนออกใบเบิก) */
+  receipt_accessories: Accessory[];
   receipt_upgrade_items: string | null;
   /** อัปโหลดใบรับที่เซ็นแล้วหรือยัง (เปิดไฟล์ด้วย signedDocumentUrl(id, "receipt")) */
   has_receipt: boolean;
@@ -462,7 +468,7 @@ export type DeviceRequest = {
 
 export type DeviceRequestInput = Pick<
   DeviceRequest,
-  "device_type" | "details" | "programs"
+  "device_type" | "details" | "programs" | "quantity" | "needed_date" | "return_due"
 > & {
   position: string | null;
   request_type: NewRequestType;
@@ -517,7 +523,7 @@ export async function uploadSignedDocument(
 
 export type ReviewStatus = "APPROVED" | "REJECTED";
 
-/** รายละเอียดใบรับที่ IT กรอกตอนอนุมัติ */
+/** รายละเอียดอุปกรณ์ที่ IT กรอกตอนออกใบเบิก */
 export type ReceiptInput = Pick<
   DeviceRequest,
   | "receipt_device_name"
@@ -529,18 +535,18 @@ export type ReceiptInput = Pick<
   | "receipt_upgrade_items"
 >;
 
+/** อุปกรณ์เสริมในส่วนรับมอบของใบเบิก */
+export type Accessory = "ADAPTER" | "MOUSE" | "KEYBOARD" | "BAG";
+
+/** แผนก IT ออกใบเบิก: ใส่รายละเอียดอุปกรณ์ (แก้ซ้ำได้จนกว่าผู้ขอจะอัปโหลดใบที่เซ็น) */
+export const issueDeviceRequest = (
+  id: number,
+  detail: ReceiptInput & { receipt_device_id: number | null; receipt_accessories: Accessory[] },
+) => send<DeviceRequest>("PATCH", `/requests/${id}/issue`, detail);
+
 /**
- * แผนก IT: อนุมัติ (ไม่ต้องรอเอกสารครบ ต้องกรอกรายละเอียดใบรับ) / ไม่อนุมัติ (ต้องมีเหตุผล)
+ * แผนก IT: อนุมัติ (ต้องออกใบแล้วและผู้ขออัปโหลดใบที่เซ็นแล้ว) / ไม่อนุมัติ (ต้องมีเหตุผล)
  * ยกเลิกได้เฉพาะผู้ขอ
  */
-export const reviewDeviceRequest = (
-  id: number,
-  status: ReviewStatus,
-  note: string | null,
-  receipt?: ReceiptInput & { receipt_device_id: number | null },
-) =>
-  send<DeviceRequest>("PATCH", `/requests/${id}/review`, {
-    status,
-    note,
-    ...receipt,
-  });
+export const reviewDeviceRequest = (id: number, status: ReviewStatus, note: string | null) =>
+  send<DeviceRequest>("PATCH", `/requests/${id}/review`, { status, note });

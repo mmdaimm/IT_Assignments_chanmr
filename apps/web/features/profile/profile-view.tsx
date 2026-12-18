@@ -407,7 +407,7 @@ function DeviceCard({ device: d }: { device: ProfileDevice }) {
         )}
         {d.notes && <RichContent html={d.notes} />}
 
-        {/* รูปทั้ง 5 ช่อง กดเพื่อดูรูปเต็ม */}
+        {/* รูปทุกช่อง กดเพื่อดูรูปเต็ม */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {PICTURE_SLOTS.map((slot) => {
             const pic = picBySlot.get(slot.key);

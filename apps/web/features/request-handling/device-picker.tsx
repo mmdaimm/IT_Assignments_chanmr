@@ -5,8 +5,8 @@ import type { Device } from "@/lib/api";
 import { inputClass } from "@/components/ui/form-fields";
 
 /**
- * ช่อง "ชื่ออุปกรณ์" ของใบรับ: กดแล้วมีรายการอุปกรณ์ที่ว่างให้เลือก (พิมพ์เพื่อค้นหา)
- * เลือกแล้วหน้าจัดการเอาข้อมูลไปเติมช่องอื่นของใบรับ ยังพิมพ์ชื่อเองได้ (ไม่ต้องเลือกจากรายการ)
+ * ช่อง "ชื่ออุปกรณ์" ตอนออกใบเบิก: กดแล้วมีรายการอุปกรณ์ที่ว่างให้เลือก (พิมพ์เพื่อค้นหา)
+ * เลือกแล้วหน้าจัดการเอาข้อมูลไปเติมช่องอื่นของใบเบิก ยังพิมพ์ชื่อเองได้ (ไม่ต้องเลือกจากรายการ)
  * เลือกอุปกรณ์ = อ้างอิงเท่านั้น ไม่ได้จับคู่อุปกรณ์กับผู้ขอให้
  */
 export function DevicePicker({
@@ -23,7 +23,7 @@ export function DevicePicker({
   devices: Device[];
   /** ประเภทที่ผู้ขอขอ: แสดงก่อน */
   preferType: string;
-  /** อุปกรณ์ที่ถูกเลือกใส่ใบรับของใบอื่นแล้ว: id -> เลขที่ใบ (เตือน ไม่บล็อก) */
+  /** อุปกรณ์ที่ถูกเลือกใส่ใบเบิกอื่นแล้ว: id -> เลขที่ใบ (เตือน ไม่บล็อก) */
   takenBy: Map<number, string>;
   value: string;
   maxLength: number;
@@ -151,7 +151,7 @@ export function DevicePicker({
                   </div>
                   {taken && (
                     <div className="mt-0.5 text-2xs font-medium text-amber-700 dark:text-amber-300">
-                      เลือกใส่ใบรับ {taken} แล้ว (ยังไม่ได้จับคู่)
+                      เลือกใส่ใบเบิก {taken} แล้ว (ยังไม่ได้จับคู่)
                     </div>
                   )}
                 </li>
@@ -168,6 +168,6 @@ export function DevicePicker({
 export const deviceSpec = (d: Device) =>
   [d.cpu, d.vga, d.ram, d.hdd].filter((v) => v && v.trim()).join(", ");
 
-/** ชื่อที่ใช้ในใบรับ: ชื่ออุปกรณ์ หรือ ยี่ห้อ + รุ่น */
+/** ชื่อที่ใช้ในใบเบิก: ชื่ออุปกรณ์ หรือ ยี่ห้อ + รุ่น */
 export const deviceLabel = (d: Device) =>
   d.device_name?.trim() || [d.brand, d.model].filter(Boolean).join(" ") || d.device_type;

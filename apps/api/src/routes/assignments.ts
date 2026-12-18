@@ -95,10 +95,12 @@ const assertAssignable = async (deviceId?: number, employeeId?: number) => {
 // (ผู้ขออัปโหลดทั้งใบเบิกและใบรับที่เซ็นแล้ว)
 const assertRequestDocsComplete = async (deviceId: number, employeeId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT request_no, signed_file IS NOT NULL AS has_signed, receipt_file IS NOT NULL AS has_receipt
+    // ใบเบิกแบบใหม่ (issued_at) ต้องมีแค่ใบเบิกที่เซ็น ใบเก่าต้องมีใบรับที่เซ็นด้วย
+    `SELECT request_no, signed_file IS NOT NULL AS has_signed,
+            (issued_at IS NOT NULL OR receipt_file IS NOT NULL) AS has_receipt
        FROM device_requests
       WHERE status = 'APPROVED' AND receipt_device_id = ? AND employee_id = ?
-        AND (signed_file IS NULL OR receipt_file IS NULL)
+        AND (signed_file IS NULL OR (issued_at IS NULL AND receipt_file IS NULL))
       LIMIT 1`,
     [deviceId, employeeId],
   );

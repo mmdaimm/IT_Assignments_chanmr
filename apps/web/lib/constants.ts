@@ -1,4 +1,5 @@
 import type {
+  Accessory,
   Device,
   DeviceRequest,
   Employee,
@@ -56,7 +57,7 @@ export const hasMonitor = (deviceType: string) =>
   MONITOR_DEVICE_TYPES.includes(deviceType.trim().toLowerCase());
 
 // ประเภทที่ติ๊ก "เป็นซอฟต์แวร์" ในหน้า Setting: ชื่อเลือกจากหมวด SOFTWARE
-// และไม่มีช่องยี่ห้อ รุ่น สี และรูป 5 รูป
+// และไม่มีช่องยี่ห้อ รุ่น สี และรูป
 export const isSoftware = (settings: SettingOption[], deviceType: string) =>
   settings.some(
     (o) =>
@@ -156,6 +157,7 @@ export const REQUEST_TEXT_MAX = 200;
 
 /** สถานะเอกสารของใบขอเบิก (แสดงเป็นสถานะหลัก) เรียงตามลำดับขั้นตอน */
 export type DocStatus =
+  | "WAIT_ISSUE"
   | "WAIT_REQUEST"
   | "WAIT_APPROVAL"
   | "WAIT_RECEIPT"
@@ -163,28 +165,37 @@ export type DocStatus =
   | "REJECTED"
   | "CANCELLED";
 
-/** ใบรับพิมพ์/อัปโหลดได้เมื่อ IT อนุมัติแล้ว */
-export const hasReceipt = (r: Pick<DeviceRequest, "status">) =>
-  r.status === "APPROVED";
+/**
+ * ใบรับแยก (แบบเดิม) มีเฉพาะใบที่อนุมัติก่อนมีขั้นตอนออกใบเบิก
+ * ใบเบิกแบบใหม่ (issued_at) รวมส่วนรับมอบไว้ในใบแล้ว
+ */
+export const hasReceipt = (r: Pick<DeviceRequest, "status" | "issued_at">) =>
+  r.status === "APPROVED" && !r.issued_at;
 
 /**
  * ยกเลิก = ยกเลิกการขอ, IT ไม่อนุมัติ = ไม่อนุมัติ
- * ยังไม่มีใบเบิกที่เซ็น = รอใบเบิก (IT อนุมัติก่อนได้ ก็ยังรอใบเบิกอยู่)
- * มีใบเบิกแล้วแต่ IT ยังไม่อนุมัติ = รออนุมัติใบเบิก
- * อนุมัติแล้วแต่ยังไม่มีใบรับที่เซ็น = รอใบรับ
- * มีทั้งใบเบิกและใบรับที่เซ็นแล้ว = เอกสารครบถ้วน
+ * รออนุมัติ: ยังไม่ออกใบ = รอ IT ออกใบเบิก → ยังไม่มีใบที่เซ็น = รอผู้ขอเซ็น → มีแล้ว = รออนุมัติ
+ * อนุมัติแล้ว: ใบเก่าที่ยังไม่มีใบเบิก/ใบรับที่เซ็น = รอเอกสารนั้น ที่เหลือ = เอกสารครบถ้วน
  */
 export const docStatusOf = (
-  r: Pick<DeviceRequest, "status" | "has_signed" | "has_receipt">,
+  r: Pick<DeviceRequest, "status" | "issued_at" | "has_signed" | "has_receipt">,
 ): DocStatus => {
   if (r.status === "CANCELLED") return "CANCELLED";
   if (r.status === "REJECTED") return "REJECTED";
+  if (r.status === "PENDING") {
+    if (!r.issued_at) return "WAIT_ISSUE";
+    return r.has_signed ? "WAIT_APPROVAL" : "WAIT_REQUEST";
+  }
   if (!r.has_signed) return "WAIT_REQUEST";
-  if (r.status === "PENDING") return "WAIT_APPROVAL";
-  return r.has_receipt ? "COMPLETE" : "WAIT_RECEIPT";
+  return hasReceipt(r) && !r.has_receipt ? "WAIT_RECEIPT" : "COMPLETE";
 };
 
+/** เอกสารครบพอจับคู่ได้: มีใบเบิกที่เซ็น และ (ใบเก่า) มีใบรับที่เซ็น */
+export const docsComplete = (r: Pick<DeviceRequest, "issued_at" | "has_signed" | "has_receipt">) =>
+  r.has_signed && (!!r.issued_at || r.has_receipt);
+
 export const DOC_STATUSES: DocStatus[] = [
+  "WAIT_ISSUE",
   "WAIT_REQUEST",
   "WAIT_APPROVAL",
   "WAIT_RECEIPT",
@@ -194,15 +205,17 @@ export const DOC_STATUSES: DocStatus[] = [
 ];
 
 export const DOC_STATUS_LABEL: Record<DocStatus, string> = {
-  WAIT_REQUEST: "รอใบเบิก",
-  WAIT_APPROVAL: "รออนุมัติใบเบิก",
-  WAIT_RECEIPT: "รอใบรับ",
+  WAIT_ISSUE: "รอ IT ออกใบเบิก",
+  WAIT_REQUEST: "รอผู้ขอเซ็นใบเบิก",
+  WAIT_APPROVAL: "รออนุมัติ",
+  WAIT_RECEIPT: "รอใบรับ (แบบเดิม)",
   COMPLETE: "เอกสารครบถ้วน",
   REJECTED: "ไม่อนุมัติ",
   CANCELLED: "ยกเลิกการขอ",
 };
 
 export const DOC_STATUS_STYLE: Record<DocStatus, string> = {
+  WAIT_ISSUE: "bg-orange-500/10 text-orange-700 dark:text-orange-300",
   WAIT_REQUEST: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
   WAIT_APPROVAL: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   WAIT_RECEIPT: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
@@ -220,6 +233,18 @@ export function approvalDisplay(r: Pick<DeviceRequest, "status">) {
   };
 }
 
-/** ผู้ขออัปโหลดใบเบิกที่เซ็นได้: รออนุมัติ หรืออนุมัติแล้ว (IT อนุมัติก่อนเอกสารครบได้) */
-export const canUploadSigned = (r: Pick<DeviceRequest, "status">) =>
-  r.status === "PENDING" || r.status === "APPROVED";
+/** ผู้ขออัปโหลดใบเบิกที่เซ็นได้: หลัง IT ออกใบเบิก (ใบเก่าที่อนุมัติไปก่อนอัปโหลดตามได้) */
+export const canUploadSigned = (r: Pick<DeviceRequest, "status" | "issued_at">) =>
+  (r.status === "PENDING" && !!r.issued_at) || r.status === "APPROVED";
+
+/** ผู้ขอพิมพ์ใบเบิกไปเซ็นได้หลัง IT ออกใบแล้ว (ใบที่ยกเลิกพิมพ์ไม่ได้) */
+export const canPrintRequest = (r: Pick<DeviceRequest, "status" | "issued_at">) =>
+  r.status !== "CANCELLED" && (r.status !== "PENDING" || !!r.issued_at);
+
+/** อุปกรณ์เสริมในส่วนรับมอบของใบเบิก (ลำดับตามแบบฟอร์ม) */
+export const ACCESSORIES: { value: Accessory; label: string }[] = [
+  { value: "ADAPTER", label: "Adapter" },
+  { value: "MOUSE", label: "Mouse" },
+  { value: "KEYBOARD", label: "Keyboard" },
+  { value: "BAG", label: "กระเป๋า" },
+];

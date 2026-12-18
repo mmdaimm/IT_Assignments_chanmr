@@ -14,7 +14,7 @@ async function HandleRequestsData() {
     getDevices(),
     getAssignments(),
   ]);
-  // อุปกรณ์ว่างให้เลือกใส่ใบรับ: สถานะใช้งานได้ และไม่ได้ถูกจับคู่อยู่ (คืนแล้ว = ว่าง)
+  // อุปกรณ์ว่างให้เลือกใส่ใบเบิก: สถานะใช้งานได้ และไม่ได้ถูกจับคู่อยู่ (คืนแล้ว = ว่าง)
   const inUse = new Set(assignments.filter((a) => a.returned_at === null).map((a) => a.device_id));
   const freeDevices = devices.filter((d) => d.status === "AVAILABLE" && !inUse.has(d.id));
   return <HandleRequestsView requests={requests} freeDevices={freeDevices} />;

@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db';
+import { MANAGER_DEPARTMENT } from '../lib/auth';
 import { DB_ERR, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
 import { createBody, idParams, patchBody } from '../lib/schema';
 import { count, withTransaction } from '../lib/sql';
@@ -57,6 +58,11 @@ const valueSchema = { type: 'string', minLength: 1, maxLength: 100 } as const;
 const DB_MESSAGES = { [DB_ERR.DUPLICATE]: 'มีตัวเลือกนี้อยู่แล้ว' };
 
 // collation ของ DB ไม่สนตัวพิมพ์เล็ก-ใหญ่ จึงเทียบ key แบบตัวพิมพ์เล็ก
+// แผนก IT คือแผนกที่มีสิทธิ์จัดการระบบ (lib/auth) ถ้าเปลี่ยนชื่อ/ลบ ทุกคนจะเสียสิทธิ์ทันทีและแก้กลับจากหน้าเว็บไม่ได้
+const isManagerDepartment = (o: { category: string; value: string }) =>
+  o.category === 'DEPARTMENT' && o.value.trim().toUpperCase() === MANAGER_DEPARTMENT;
+const MANAGER_LOCK_MSG = `แผนก "${MANAGER_DEPARTMENT}" เป็นแผนกที่มีสิทธิ์จัดการระบบ เปลี่ยนชื่อหรือลบไม่ได้`;
+
 const usageKey = (category: string, value: string) => `${category}\u0000${value.toLowerCase()}`;
 
 const countUsage = (category: Category, value: string) => {
@@ -178,6 +184,9 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
         if (!current) throw notFound('ไม่พบตัวเลือก');
 
         const value = newValue ?? current.value;
+        if (isManagerDepartment(current) && value.toUpperCase() !== MANAGER_DEPARTMENT) {
+          throw conflict(MANAGER_LOCK_MSG);
+        }
         const hasSpecs = req.body.has_specs ?? Boolean(current.has_specs);
         const isSoftware = req.body.is_software ?? Boolean(current.is_software);
         await conn.execute(
@@ -216,6 +225,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
       );
       const option = rows[0];
       if (!option) throw notFound('ไม่พบตัวเลือก');
+      if (isManagerDepartment(option)) throw conflict(MANAGER_LOCK_MSG);
 
       const used = await countUsage(option.category, option.value);
       if (used > 0) {

@@ -4,7 +4,8 @@ import { hasReceipt } from "@/lib/constants";
 import { EyeIcon, FileTextIcon, PrinterIcon } from "@/components/ui/icons";
 
 /**
- * ปุ่มดูเอกสารของใบเบิก 4 ปุ่ม: ใบเบิก / ใบเบิกที่เซ็น / ใบรับ / ใบรับที่เซ็น
+ * ปุ่มดูเอกสารของใบเบิก: ใบเบิก / ใบเบิกที่เซ็น
+ * ใบรับ / ใบรับที่เซ็น แสดงเฉพาะใบเก่าที่ใช้ใบรับแยก (ใบเบิกแบบใหม่รวมส่วนรับมอบแล้ว)
  * เอกสารที่ยังไม่มีจะแสดงเป็นปุ่มจางกดไม่ได้
  * newTab = เปิดทุกปุ่มในแท็บใหม่ (ใช้ในหน้าที่ไม่อยากให้ผู้ใช้หลุดออกจากหน้า)
  * signedOnly = แสดงเฉพาะเอกสารที่ผู้ขอเซ็นแล้วอัปโหลด (ใบเบิกที่เซ็น / ใบรับที่เซ็น)
@@ -14,10 +15,11 @@ export function RequestDocLinks({
   newTab,
   signedOnly,
 }: {
-  request: Pick<DeviceRequest, "id" | "status" | "has_signed" | "has_receipt">;
+  request: Pick<DeviceRequest, "id" | "status" | "issued_at" | "has_signed" | "has_receipt">;
   newTab?: boolean;
   signedOnly?: boolean;
 }) {
+  const legacyReceipt = hasReceipt(r) || r.has_receipt;
   return (
     <>
       {!signedOnly && (
@@ -33,24 +35,21 @@ export function RequestDocLinks({
       >
         ใบเบิกที่เซ็น
       </ActionLink>
-      {!signedOnly && (
-        <ActionLink
-          href={hasReceipt(r) ? `/request/${r.id}/receipt` : undefined}
-          icon={PrinterIcon}
-          external={newTab}
-          disabledTitle="ใบรับพิมพ์ได้หลังอนุมัติ"
-        >
+      {legacyReceipt && !signedOnly && (
+        <ActionLink href={`/request/${r.id}/receipt`} icon={PrinterIcon} external={newTab}>
           ใบรับ
         </ActionLink>
       )}
-      <ActionLink
-        href={r.has_receipt ? signedDocumentUrl(r.id, "receipt") : undefined}
-        icon={EyeIcon}
-        external
-        disabledTitle="ผู้ขอยังไม่ได้อัปโหลดใบรับที่เซ็นแล้ว"
-      >
-        ใบรับที่เซ็น
-      </ActionLink>
+      {legacyReceipt && (
+        <ActionLink
+          href={r.has_receipt ? signedDocumentUrl(r.id, "receipt") : undefined}
+          icon={EyeIcon}
+          external
+          disabledTitle="ผู้ขอยังไม่ได้อัปโหลดใบรับที่เซ็นแล้ว"
+        >
+          ใบรับที่เซ็น
+        </ActionLink>
+      )}
     </>
   );
 }
