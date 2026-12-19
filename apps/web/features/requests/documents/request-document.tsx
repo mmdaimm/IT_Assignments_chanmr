@@ -1,6 +1,14 @@
 import type { ReactNode } from "react";
-import type { DeviceRequest, RequestType } from "@/lib/api";
-import { ACCESSORIES, REQUEST_TYPE_LABEL } from "@/lib/constants";
+import {
+  upgradeDeviceText,
+  type DeviceRequest,
+  type RequestType,
+} from "@/lib/api";
+import {
+  ACCESSORIES,
+  RECEIPT_RESULTS,
+  REQUEST_TYPE_LABEL,
+} from "@/lib/constants";
 import { formatDate } from "@/features/requests/format";
 import {
   A4Page,
@@ -14,6 +22,7 @@ import {
 /* ส่วน "การรับมอบอุปกรณ์จากแผนก IT": รายละเอียดอุปกรณ์มาจากตอน IT ออกใบเบิก            */
 /*   วันที่ส่งมอบ/วันที่ใต้ลายเซ็นส่งมอบ-รับมอบ ใส่ให้ตอน IT กดพิมพ์ (handoverDate)          */
 /* ข้อความยาวเกินช่องถูกตัด (ฟอร์มจำกัดความยาวไว้แล้ว ดู REQUEST_TEXT_MAX)              */
+/* ใบยืม/ใบคืนใช้แบบฟอร์มเดียวกัน: ใบคืน = เครื่องที่นำมาคืน + ผลการรับมอบที่ IT ตรวจ          */
 /* ========================================================================== */
 
 /** ช่องประเภทคำขอบนใบ (อัพเกรดเป็นประเภทของระบบนี้ เพิ่มจากแบบฟอร์มต้นฉบับ) */
@@ -38,13 +47,18 @@ const BLANK_DATE = "วันที่ ____ / ____ / ______";
 
 /**
  * รายละเอียดการรับมอบ (ข้อความเดียวเรียงต่อกัน)
- * - อัพเกรด: รายการอัพเกรด
+ * - อัพเกรด: รายละเอียดการรับมอบที่ IT กรอกเอง
+ * - คืน: ชื่อเครื่องที่คืน + รายละเอียด/สภาพเครื่องที่ IT กรอก
  * - คอมประกอบ (ไม่มียี่ห้อ/รุ่น): สเปคอย่างเดียว (CPU, VGA, RAM, HDD)
  * - อุปกรณ์ทั่วไป: ชื่อ + สเปค (ไม่ใส่ยี่ห้อ/รุ่นซ้ำ ชื่ออุปกรณ์มียี่ห้อ/รุ่นอยู่แล้ว)
  */
 const handoverDetail = (r: DeviceRequest) => {
-  if (r.request_type === "UPGRADE")
-    return (r.receipt_upgrade_items ?? "").replace(/\s*\r?\n\s*/g, ", ");
+  const flat = (v: string | null) => (v ?? "").replace(/\s*\r?\n\s*/g, ", ");
+  if (r.request_type === "UPGRADE") return flat(r.receipt_upgrade_items);
+  if (r.request_type === "RETURN")
+    return [r.receipt_device_name, flat(r.receipt_upgrade_items)]
+      .filter((v) => v?.trim())
+      .join(", ");
   const assembled = !r.receipt_brand?.trim() && !r.receipt_model?.trim();
   const parts = assembled
     ? [r.receipt_spec]
@@ -261,7 +275,16 @@ export function RequestDocument({
           </Box>
         </div>
         <Box label="ประเภทอุปกรณ์ / รายละเอียด" className="mt-1.5">
-          <BoxText text={r.device_type} />
+          {/* ขออัพเกรด: ประเภท + เครื่องที่ขออัพเกรด */}
+          <BoxText
+            text={
+              r.upgrade_device
+                ? [r.device_type, upgradeDeviceText(r.upgrade_device)]
+                    .filter(Boolean)
+                    .join(" · ")
+                : r.device_type
+            }
+          />
         </Box>
         <div className="mt-1.5 grid grid-cols-2 gap-2">
           <Box label="รายละเอียด / เหตุผล">
@@ -331,8 +354,12 @@ export function RequestDocument({
               <BlankLine value={issued ? r.requester_name : null} />
             </Box>
             <Box label="ผลการรับมอบ">
+              {/* ใบคืน: IT เลือกตอนออกใบ · ใบอื่นเว้นให้ติ๊กเอง */}
               <p className="pt-0.5 text-[8.5px]">
-                [ ] ครบถ้วน [ ] ไม่ครบ [ ] พบปัญหา
+                {RECEIPT_RESULTS.map(
+                  ({ value, label }) =>
+                    `[${issued && r.receipt_result === value ? "✓" : " "}] ${label}`,
+                ).join(" ")}
               </p>
             </Box>
           </div>

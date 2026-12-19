@@ -5,12 +5,15 @@ import {
   type Device,
   type DeviceAssignmentRow,
   type DevicePicture,
+  type DeviceUpgradeHistory,
   type PictureSlot,
+  type SpecField,
   PICTURE_SLOTS,
   fileNameOf,
   fileUrl,
   getAssignments,
   getDevicePictures,
+  getDeviceUpgrades,
   uploadDevicePictures,
   type SettingCategory,
   type SettingOption,
@@ -35,6 +38,7 @@ import {
   ShapesIcon,
   ShieldCheckIcon,
   UserIcon,
+  TrendingUpIcon,
 } from "@/components/ui/icons";
 import { ZoomableImage } from "@/components/ui/image-lightbox";
 import {
@@ -68,12 +72,16 @@ import {
   DEVICE_STATUS_LABEL,
   DeviceForm,
   DEVICE_EMPTY_FORM,
+  ACCESSORIES,
+  REQUEST_STATUS_LABEL,
+  REQUEST_STATUS_STYLE,
   hasMonitor,
   hasSpecs,
   isSoftware,
   optionValues,
   withCurrent,
 } from "@/lib/constants";
+import { BorrowBadge } from "@/components/ui/borrow-badge";
 import { errorMessage, nullIfBlank as nz } from "@/lib/utils";
 
 const toForm = (d: Device, settings: SettingOption[]): DeviceForm => ({
@@ -105,6 +113,14 @@ const autoName = (f: DeviceForm) =>
     serial_number: nz(f.serial_number),
     teamview_id: nz(f.teamview_id),
   });
+
+const SPEC_LABEL: Record<SpecField, string> = {
+  cpu: "CPU",
+  ram: "RAM",
+  hdd: "Harddisk",
+  vga: "VGA",
+  monitor: "Monitor",
+};
 
 // ประวัติการจับคู่ของอุปกรณ์ชิ้นเดียว เรียงจากล่าสุดไปเก่าสุด
 const historyOf = (all: DeviceAssignmentRow[], deviceId: number) =>
@@ -154,9 +170,12 @@ export function DevicesView({
   const [viewing, setViewing] = useState<Device | null>(null);
   const [history, loadHistory] = useLoader<DeviceAssignmentRow[]>();
   const [viewPictures, loadViewPictures] = useLoader<DevicePicture[]>();
+  // ประวัติการขออัพเกรด + สเปคที่เปลี่ยนตอนอนุมัติ
+  const [upgrades, loadUpgrades] = useLoader<DeviceUpgradeHistory[]>();
   const openView = (dev: Device) => {
     setViewing(dev);
     loadViewPictures(() => getDevicePictures(dev.id));
+    loadUpgrades(() => getDeviceUpgrades(dev.id));
     loadHistory(async () => historyOf(await getAssignments(), dev.id));
   };
 
@@ -914,9 +933,15 @@ export function DevicesView({
                           <div className="shrink-0 text-right text-xs text-muted-foreground">
                             <p>เบิก {a.assigned_at}</p>
                             {inUse ? (
-                              <p className="font-medium text-emerald-600 dark:text-emerald-400">
-                                กำลังใช้งาน
-                              </p>
+                              <>
+                                <p className="font-medium text-emerald-600 dark:text-emerald-400">
+                                  กำลังใช้งาน
+                                </p>
+                                <BorrowBadge
+                                  dueDate={a.due_date}
+                                  className="mt-0.5"
+                                />
+                              </>
                             ) : (
                               <p>คืน {a.returned_at}</p>
                             )}
@@ -924,6 +949,23 @@ export function DevicesView({
                         </li>
                       );
                     })}
+                  </ul>
+                ),
+            },
+            {
+              title: `ประวัติการอัพเกรด${Array.isArray(upgrades) ? ` (${upgrades.length})` : ""}`,
+              content:
+                upgrades === null ? (
+                  <DetailEmpty>กำลังโหลด...</DetailEmpty>
+                ) : upgrades === "error" ? (
+                  <DetailEmpty>โหลดประวัติการอัพเกรดไม่สำเร็จ</DetailEmpty>
+                ) : upgrades.length === 0 ? (
+                  <DetailEmpty>ยังไม่เคยขออัพเกรด</DetailEmpty>
+                ) : (
+                  <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+                    {upgrades.map((u) => (
+                      <UpgradeHistoryItem key={u.id} upgrade={u} />
+                    ))}
                   </ul>
                 ),
             },
@@ -992,5 +1034,65 @@ export function DevicesView({
         />
       )}
     </>
+  );
+}
+
+/** ใบขออัพเกรด 1 ใบในประวัติของอุปกรณ์ (อ่านอย่างเดียว) */
+function UpgradeHistoryItem({ upgrade: u }: { upgrade: DeviceUpgradeHistory }) {
+  const accessories = ACCESSORIES.filter((a) =>
+    u.receipt_accessories.includes(a.value),
+  ).map((a) => a.label);
+  return (
+    <li className="flex gap-3 bg-muted/40 px-4 py-3">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground ring-1 ring-border">
+        <TrendingUpIcon size={16} />
+      </div>
+      <div className="min-w-0 flex-1 space-y-1 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-[13px] font-medium text-foreground">
+            {u.request_no}
+          </span>
+          <span
+            className={`rounded-full px-2 py-0.5 text-2xs font-medium ${REQUEST_STATUS_STYLE[u.status]}`}
+          >
+            {REQUEST_STATUS_LABEL[u.status]}
+          </span>
+        </div>
+        <p className="text-muted-foreground">
+          {u.requester_name} ({u.employee_code}) · ขอเมื่อ {u.created_at}
+          {u.reviewed_at &&
+            ` · ${u.status === "APPROVED" ? "อนุมัติ" : "พิจารณา"} ${u.reviewed_at}`}
+          {u.reviewed_by_name && ` โดย ${u.reviewed_by_name}`}
+        </p>
+        {u.changes.length > 0 && (
+          <ul className="space-y-0.5">
+            {u.changes.map((c) => (
+              <li key={c.field} className="font-medium text-foreground">
+                {SPEC_LABEL[c.field]}:{" "}
+                <span className="text-muted-foreground">
+                  {c.old_value || "(ว่าง)"}
+                </span>
+                {" → "}
+                <span className="text-emerald-700 dark:text-emerald-400">
+                  {c.new_value || "(ว่าง)"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {u.details && <p className="text-foreground">ขอ: {u.details}</p>}
+        {(u.receipt_upgrade_items || accessories.length > 0) && (
+          <p className="text-foreground">
+            รับมอบ:{" "}
+            {[u.receipt_upgrade_items, ...accessories]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        )}
+        {u.review_note && (
+          <p className="text-muted-foreground">หมายเหตุ: {u.review_note}</p>
+        )}
+      </div>
+    </li>
   );
 }

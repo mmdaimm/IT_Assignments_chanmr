@@ -4,6 +4,7 @@ import type {
   Device,
   DeviceRequest,
   Employee,
+  ReceiptResult,
   RequestStatus,
   RequestType,
   SettingCategory,
@@ -245,6 +246,37 @@ export const canPrintRequest = (r: Pick<DeviceRequest, "status" | "issued_at">) 
   r.status !== "CANCELLED" && (r.status !== "PENDING" || !!r.issued_at);
 
 /** อุปกรณ์เสริมในส่วนรับมอบของใบเบิก (ลำดับตามแบบฟอร์ม) */
+/** ผลการรับมอบ (ตรงกับช่องในแบบฟอร์ม v9) */
+export const RECEIPT_RESULTS: { value: ReceiptResult; label: string }[] = [
+  { value: "COMPLETE", label: "ครบถ้วน" },
+  { value: "INCOMPLETE", label: "ไม่ครบ" },
+  { value: "PROBLEM", label: "พบปัญหา" },
+];
+
+/**
+ * สถานะกำหนดคืนของการยืม (ยังไม่คืน) เช่น "คืน 2027-01-15" / "เกินกำหนด 3 วัน"
+ * null = ไม่ใช่การยืม หรือคืนแล้ว
+ */
+export const borrowDue = (
+  dueDate: string | null | undefined,
+  returnedAt: string | null = null,
+) => {
+  if (!dueDate || returnedAt) return null;
+  const todayYmd = new Date().toLocaleDateString("en-CA");
+  const days = Math.round(
+    (Date.parse(todayYmd) - Date.parse(dueDate)) / 86_400_000,
+  );
+  return days > 0
+    ? { overdue: true, label: `เกินกำหนดคืน ${days} วัน` }
+    : { overdue: false, label: days === 0 ? "คืนวันนี้" : `คืน ${dueDate}` };
+};
+
+/** สีป้ายกำหนดคืน */
+export const BORROW_BADGE = {
+  ok: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  overdue: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
+};
+
 export const ACCESSORIES: { value: Accessory; label: string }[] = [
   { value: "ADAPTER", label: "Adapter" },
   { value: "MOUSE", label: "Mouse" },

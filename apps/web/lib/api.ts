@@ -63,6 +63,12 @@ export type DeviceAssignmentRow = {
   first_name: string;
   last_name: string;
   department: string | null;
+  /** จับคู่จากใบขอใบไหน (null = จับคู่เองที่หน้าจับคู่) */
+  request_id: number | null;
+  request_no: string | null;
+  request_type: RequestType | null;
+  /** กำหนดคืน (เฉพาะการยืม) YYYY-MM-DD */
+  due_date: string | null;
 };
 
 // ประเภทอุปกรณ์เพิ่ม/แก้ได้จากหน้า Setting จึงเป็น string ไม่ใช่รายการตายตัว
@@ -201,6 +207,30 @@ export const fileNameOf = (filePath: string) =>
 export const getDevicePictures = (deviceId: number) =>
   request<DevicePicture[]>(`/devices/${deviceId}/pictures`);
 
+/** ช่องสเปคที่แก้ได้ตอนอนุมัติใบอัพเกรด (ตรงกับ SPEC_FIELDS ใน API) */
+export type SpecField = "cpu" | "vga" | "ram" | "hdd" | "monitor";
+
+/** ประวัติการขออัพเกรดของอุปกรณ์ 1 ใบ + สเปคที่เปลี่ยนตอนอนุมัติ */
+export type DeviceUpgradeHistory = {
+  id: number;
+  request_no: string;
+  requester_name: string;
+  employee_code: string;
+  status: RequestStatus;
+  details: string | null;
+  receipt_upgrade_items: string | null;
+  receipt_accessories: Accessory[];
+  review_note: string | null;
+  reviewed_by_name: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+  changes: { field: SpecField; old_value: string | null; new_value: string | null }[];
+};
+
+/** IT เห็นทุกใบที่ไม่ได้ยกเลิก แผนกอื่นเห็นเฉพาะที่อนุมัติแล้ว */
+export const getDeviceUpgrades = (deviceId: number) =>
+  request<DeviceUpgradeHistory[]>(`/devices/${deviceId}/upgrades`);
+
 /** อัปโหลดหลายรูปในครั้งเดียว ช่องเดิมที่มีรูปอยู่แล้วจะถูกแทนที่ */
 export async function uploadDevicePictures(
   deviceId: number,
@@ -237,6 +267,8 @@ export type AssignmentInput = {
   assigned_at?: string;
   returned_at?: string | null;
   note?: string | null;
+  /** ตอนสร้าง: จับคู่จากใบเบิก/ยืมที่อนุมัติแล้ว (ใบยืม = API ตั้งกำหนดคืนให้) */
+  request_id?: number | null;
 };
 
 // API คืนข้อมูลพนักงานโดยไม่มี device_count
@@ -248,6 +280,8 @@ export const updateEmployee = (id: number, input: EmployeeInput) =>
 export type HeldDevice = {
   assignment_id: number;
   assigned_at: string;
+  /** กำหนดคืน (เฉพาะการยืม) */
+  due_date: string | null;
   device_id: number;
   device_name: string;
   device_type: DeviceType;
@@ -369,6 +403,8 @@ export type ProfileDevice = Device & {
   assignment_id: number;
   assigned_at: string;
   assignment_note: string | null;
+  /** กำหนดคืน (เฉพาะการยืม) */
+  due_date: string | null;
   pictures: DevicePicture[];
 };
 
@@ -403,7 +439,7 @@ export const CURRENT_USER_CHANGED = "current-user-changed";
 
 /* ------------------------------ ใบขอเบิก ------------------------------ */
 
-/** ขอเบิก / ขออัพเกรด (BORROW/RETURN/TRANSFER เป็นของใบรุ่นเก่า แสดงผลอย่างเดียว) */
+/** ประเภทคำขอ (โอนย้าย ยังไม่เปิดให้ส่งใหม่ ดู REQUEST_TYPES ใน request-form) */
 export type RequestType =
   "WITHDRAW" | "UPGRADE" | "BORROW" | "RETURN" | "TRANSFER";
 /** ประเภทที่เลือกได้ในฟอร์มปัจจุบัน */
@@ -425,7 +461,18 @@ export type DeviceRequest = {
   phone: string | null;
   email: string | null;
   request_type: RequestType;
+  /** ประเภทอุปกรณ์ (ขออัพเกรด = ประเภทของอุปกรณ์ที่เลือก) */
   device_type: string;
+  /** ขออัพเกรด: อุปกรณ์ที่ผู้ขอถืออยู่ (null = ใบประเภทอื่น / ใบอัพเกรดรุ่นก่อนเลือกอุปกรณ์) */
+  upgrade_device_id: number | null;
+  /** ขออัพเกรดอุปกรณ์ที่ไม่มีในรายชื่ออุปกรณ์: ชื่อ/S/N ที่ผู้ขอกรอกเอง */
+  upgrade_device_name: string | null;
+  upgrade_device_serial: string | null;
+  /**
+   * อุปกรณ์ที่ขออัพเกรด: จากรายชื่ออุปกรณ์ (ข้อมูลปัจจุบัน) หรือที่ผู้ขอกรอกเอง (id = null)
+   * null = ใบประเภทอื่น / อุปกรณ์ถูกลบไปแล้ว
+   */
+  upgrade_device: UpgradeDevice | null;
   /** จำนวน/วันที่ต้องการใช้งาน (ไม่บังคับ) กำหนดคืนเฉพาะคำขอยืม · null = ช่องในใบเว้นว่าง */
   quantity: number | null;
   needed_date: string | null;
@@ -458,6 +505,8 @@ export type DeviceRequest = {
   receipt_spec: string | null;
   /** อุปกรณ์เสริมที่ส่งมอบพร้อมเครื่อง (ติ๊กตอนออกใบเบิก) */
   receipt_accessories: Accessory[];
+  /** ผลการรับมอบ (ใบคืน: IT ตรวจเครื่องที่ได้รับคืน) null = เว้นให้ติ๊กเองในใบ */
+  receipt_result: ReceiptResult | null;
   receipt_upgrade_items: string | null;
   /** อัปโหลดใบรับที่เซ็นแล้วหรือยัง (เปิดไฟล์ด้วย signedDocumentUrl(id, "receipt")) */
   has_receipt: boolean;
@@ -466,9 +515,38 @@ export type DeviceRequest = {
   created_at: string;
 };
 
+/**
+ * อุปกรณ์ที่ขออัพเกรด (ข้อมูลปัจจุบันจากรายชื่ออุปกรณ์ รวมสเปคให้ IT แก้ตอนอนุมัติ)
+ * id = null คือผู้ขอกรอกเอง ไม่มีในรายชื่อ (สเปคเป็น null)
+ */
+export type UpgradeDevice = Pick<
+  Device,
+  "device_type" | "device_name" | "brand" | "model" | "serial_number" | "teamview_id"
+> & { id: number | null } & Partial<Record<SpecField, string | null>>;
+
+/** ผู้ขอกรอกอุปกรณ์เอง (อุปกรณ์นอก/ตกหล่นจากการลงทะเบียน) */
+export const isManualUpgradeDevice = (d: UpgradeDevice | null | undefined) =>
+  !!d && d.id === null;
+
+/** ชื่ออุปกรณ์ที่ขออัพเกรดพร้อม S/N เช่น "Dell Latitude 5440 (S/N ABC123)" */
+export const upgradeDeviceText = (d: UpgradeDevice | null | undefined) => {
+  if (!d) return "";
+  const name = d.device_name?.trim() || getDeviceDisplayName(d);
+  const serial = d.serial_number?.trim();
+  return serial && serial !== name ? `${name} (S/N ${serial})` : name;
+};
+
 export type DeviceRequestInput = Pick<
   DeviceRequest,
-  "device_type" | "details" | "programs" | "quantity" | "needed_date" | "return_due"
+  | "device_type"
+  | "upgrade_device_id"
+  | "upgrade_device_name"
+  | "upgrade_device_serial"
+  | "details"
+  | "programs"
+  | "quantity"
+  | "needed_date"
+  | "return_due"
 > & {
   position: string | null;
   request_type: NewRequestType;
@@ -538,18 +616,35 @@ export type ReceiptInput = Pick<
 /** อุปกรณ์เสริมในส่วนรับมอบของใบเบิก */
 export type Accessory = "ADAPTER" | "MOUSE" | "KEYBOARD" | "BAG";
 
+/** ช่อง "ผลการรับมอบ" ในใบ: ครบถ้วน / ไม่ครบ / พบปัญหา */
+export type ReceiptResult = "COMPLETE" | "INCOMPLETE" | "PROBLEM";
+
 /** แผนก IT ออกใบเบิก: ใส่รายละเอียดอุปกรณ์ (แก้ซ้ำได้จนกว่าผู้ขอจะอัปโหลดใบที่เซ็น) */
 export const issueDeviceRequest = (
   id: number,
-  detail: ReceiptInput & { receipt_device_id: number | null; receipt_accessories: Accessory[] },
+  detail: ReceiptInput & {
+    receipt_device_id: number | null;
+    receipt_accessories: Accessory[];
+    receipt_result?: ReceiptResult | null;
+  },
 ) => send<DeviceRequest>("PATCH", `/requests/${id}/issue`, detail);
 
 /**
  * แผนก IT: อนุมัติ (ต้องออกใบแล้วและผู้ขออัปโหลดใบที่เซ็นแล้ว) / ไม่อนุมัติ (ต้องมีเหตุผล)
  * ยกเลิกได้เฉพาะผู้ขอ
  */
-export const reviewDeviceRequest = (id: number, status: ReviewStatus, note: string | null) =>
-  send<DeviceRequest>("PATCH", `/requests/${id}/review`, { status, note });
+/** deviceSpecs: อนุมัติใบอัพเกรด = สเปคใหม่ของเครื่อง (ไม่ส่ง = ไม่แตะ, ค่าว่าง = ล้างค่า) */
+export const reviewDeviceRequest = (
+  id: number,
+  status: ReviewStatus,
+  note: string | null,
+  deviceSpecs?: Partial<Record<SpecField, string | null>>,
+) =>
+  send<DeviceRequest>("PATCH", `/requests/${id}/review`, {
+    status,
+    note,
+    ...(deviceSpecs ? { device_specs: deviceSpecs } : {}),
+  });
 
 /* ---------------------------- บันทึกการใช้งาน ---------------------------- */
 

@@ -1,5 +1,11 @@
 import { Suspense } from "react";
-import { getAssignments, getCanManage, getDeviceRequests, getDevices } from "@/lib/server-api";
+import {
+  getAssignments,
+  getCanManage,
+  getDeviceRequests,
+  getDevices,
+  getSettings,
+} from "@/lib/server-api";
 import { NoPermission } from "@/components/ui/no-permission";
 import { HandleRequestsView } from "@/features/request-handling/handle-requests-view";
 
@@ -9,15 +15,18 @@ async function HandleRequestsData() {
     return <NoPermission title="ไม่มีสิทธิ์เข้าหน้าจัดการใบเบิกอุปกรณ์" />;
   }
   // แผนก IT ได้ใบขอเบิกของทุกคน
-  const [requests, devices, assignments] = await Promise.all([
+  const [requests, devices, assignments, settings] = await Promise.all([
     getDeviceRequests(),
     getDevices(),
     getAssignments(),
+    getSettings(),
   ]);
   // อุปกรณ์ว่างให้เลือกใส่ใบเบิก: สถานะใช้งานได้ และไม่ได้ถูกจับคู่อยู่ (คืนแล้ว = ว่าง)
   const inUse = new Set(assignments.filter((a) => a.returned_at === null).map((a) => a.device_id));
   const freeDevices = devices.filter((d) => d.status === "AVAILABLE" && !inUse.has(d.id));
-  return <HandleRequestsView requests={requests} freeDevices={freeDevices} />;
+  return (
+    <HandleRequestsView requests={requests} freeDevices={freeDevices} settings={settings} />
+  );
 }
 
 export default function HandleRequestsPage() {

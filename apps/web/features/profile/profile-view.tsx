@@ -30,10 +30,16 @@ import {
   SelectInput,
   TextInput,
 } from "@/components/ui/form-fields";
-import { DetailEmpty, RichContent } from "@/components/ui/detail-dialog";
+import {
+  DetailDialog,
+  DetailEmpty,
+  RichContent,
+} from "@/components/ui/detail-dialog";
+import { BorrowBadge } from "@/components/ui/borrow-badge";
 import {
   BriefcaseIcon,
   CalendarIcon,
+  ChevronRightIcon,
   HashIcon,
   LaptopIcon,
   Link2Icon,
@@ -79,6 +85,8 @@ export function ProfileView({
   const [form, setForm] = useState<ProfileForm>(() => toForm(initial));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // อุปกรณ์ที่เปิดดูรายละเอียดเต็ม (หน้าต่าง)
+  const [viewing, setViewing] = useState<ProfileDevice | null>(null);
 
   const locations = optionValues(settings, "LOCATION");
 
@@ -293,19 +301,28 @@ export function ProfileView({
             อุปกรณ์ที่ถืออยู่ ({profile.devices.length})
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            ข้อมูลอุปกรณ์แก้ไขไม่ได้ หากข้อมูลไม่ถูกต้องกรุณาติดต่อทีม IT
+            กดที่อุปกรณ์เพื่อดูรายละเอียดและรูป · ข้อมูลอุปกรณ์แก้ไขไม่ได้
+            หากข้อมูลไม่ถูกต้องกรุณาติดต่อทีม IT
           </p>
         </div>
-        <div className="space-y-4 px-6 py-5">
+        <div className="space-y-2 px-6 py-5">
           {profile.devices.length === 0 ? (
             <DetailEmpty>ยังไม่มีอุปกรณ์ที่ถืออยู่</DetailEmpty>
           ) : (
             profile.devices.map((d) => (
-              <DeviceCard key={d.assignment_id} device={d} />
+              <DeviceRow
+                key={d.assignment_id}
+                device={d}
+                onOpen={() => setViewing(d)}
+              />
             ))
           )}
         </div>
       </section>
+
+      {viewing && (
+        <DeviceDetailDialog device={viewing} onClose={() => setViewing(null)} />
+      )}
     </div>
   );
 }
@@ -356,84 +373,142 @@ const DEVICE_FIELDS: { key: keyof ProfileDevice; label: string }[] = [
   { key: "warranty_expiry", label: "หมดประกัน" },
 ];
 
-function DeviceCard({ device: d }: { device: ProfileDevice }) {
-  const specs = DEVICE_FIELDS.filter((f) => d[f.key]);
+const deviceSubtitle = (d: ProfileDevice) =>
+  [d.device_type, [d.brand, d.model].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .join(" · ");
+
+/** แถวย่อ: ชื่อ ประเภท S/N วันที่เบิก กดเพื่อเปิดรายละเอียดเต็ม */
+function DeviceRow({
+  device: d,
+  onOpen,
+}: {
+  device: ProfileDevice;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex w-full items-center gap-3 rounded-xl border border-border px-4 py-3 text-left transition-colors hover:bg-muted/50"
+    >
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground ring-1 ring-border">
+        <LaptopIcon size={18} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <span className="truncate">{d.device_name}</span>
+          <BorrowBadge dueDate={d.due_date} className="shrink-0" />
+        </p>
+        <p className="truncate text-xs text-muted-foreground">
+          {[deviceSubtitle(d), d.serial_number && `S/N ${d.serial_number}`]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      </div>
+      <span className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
+        <CalendarIcon size={13} />
+        เบิกเมื่อ {d.assigned_at}
+      </span>
+      <ChevronRightIcon size={16} className="shrink-0 text-muted-foreground" />
+    </button>
+  );
+}
+
+/** หน้าต่างรายละเอียดเต็ม: สเปค หมายเหตุ และรูปทุกช่อง */
+function DeviceDetailDialog({
+  device: d,
+  onClose,
+}: {
+  device: ProfileDevice;
+  onClose: () => void;
+}) {
   const picBySlot = new Map(d.pictures.map((p) => [p.slot_key, p]));
+  const hasNotes = !!d.assignment_note || !!d.notes;
 
   return (
-    <article className="overflow-hidden rounded-xl border border-border">
-      <header className="flex flex-wrap items-center gap-3 bg-muted/40 px-4 py-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground ring-1 ring-border">
-          <LaptopIcon size={18} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-foreground">
-            {d.device_name}
-          </p>
-          <p className="truncate text-xs text-muted-foreground">
-            {[d.device_type, [d.brand, d.model].filter(Boolean).join(" ")]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
-        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <CalendarIcon size={13} />
-          เบิกเมื่อ {d.assigned_at}
-        </span>
-      </header>
-
-      <div className="space-y-4 px-4 py-4">
-        {specs.length > 0 && (
-          <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
-            {specs.map((f) => (
-              <div
-                key={f.key}
-                className="flex justify-between gap-3 border-b border-dashed border-border pb-1.5"
-              >
-                <dt className="text-muted-foreground">{f.label}</dt>
-                <dd className="text-right font-medium text-foreground">
-                  {String(d[f.key])}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )}
-
-        {d.assignment_note && (
-          <p className="text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">หมายเหตุการเบิก:</span>{" "}
-            {d.assignment_note}
-          </p>
-        )}
-        {d.notes && <RichContent html={d.notes} />}
-
-        {/* รูปทุกช่อง กดเพื่อดูรูปเต็ม */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {PICTURE_SLOTS.map((slot) => {
-            const pic = picBySlot.get(slot.key);
-            return (
-              <figure key={slot.key} className="space-y-1.5">
-                {pic ? (
-                  // กดเพื่อดูรูปขยายกลางจอ
-                  <ZoomableImage
-                    src={fileUrl(pic.file_path)}
-                    alt={slot.label}
-                    className="rounded-lg border border-border bg-muted/40"
-                    imgClassName="aspect-[4/3] w-full object-cover"
-                  />
-                ) : (
-                  <div className="flex aspect-[4/3] items-center justify-center rounded-lg border border-dashed border-border text-xs text-muted-foreground">
-                    ไม่มีรูป
+    <DetailDialog
+      accent="cyan"
+      avatar={<LaptopIcon size={26} />}
+      title={d.device_name}
+      subtitle={deviceSubtitle(d)}
+      onClose={onClose}
+      sections={[
+        {
+          title: "รายละเอียดอุปกรณ์",
+          fields: [
+            { label: "เบิกเมื่อ", value: d.assigned_at, icon: CalendarIcon },
+            ...(d.due_date
+              ? [
+                  {
+                    label: "กำหนดคืน (ยืม)",
+                    value: (
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        {d.due_date}
+                        <BorrowBadge dueDate={d.due_date} />
+                      </span>
+                    ),
+                    icon: CalendarIcon,
+                  },
+                ]
+              : []),
+            ...DEVICE_FIELDS.filter((f) => d[f.key]).map((f) => ({
+              label: f.label,
+              value: String(d[f.key]),
+            })),
+          ],
+        },
+        ...(hasNotes
+          ? [
+              {
+                title: "หมายเหตุ",
+                content: (
+                  <div className="space-y-2">
+                    {d.assignment_note && (
+                      <p className="text-sm text-muted-foreground">
+                        <span className="font-medium text-foreground">
+                          หมายเหตุการเบิก:
+                        </span>{" "}
+                        {d.assignment_note}
+                      </p>
+                    )}
+                    {d.notes && <RichContent html={d.notes} />}
                   </div>
-                )}
-                <figcaption className="truncate text-center text-[11px] text-muted-foreground">
-                  {slot.label}
-                </figcaption>
-              </figure>
-            );
-          })}
-        </div>
-      </div>
-    </article>
+                ),
+              },
+            ]
+          : []),
+        {
+          title: "รูปภาพ",
+          content: (
+            // รูปทุกช่อง กดเพื่อดูรูปขยายกลางจอ
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {PICTURE_SLOTS.map((slot) => {
+                const pic = picBySlot.get(slot.key);
+                return (
+                  <figure key={slot.key} className="space-y-1.5">
+                    {pic ? (
+                      <ZoomableImage
+                        src={fileUrl(pic.file_path)}
+                        alt={slot.label}
+                        className="rounded-lg border border-border bg-muted/40"
+                        imgClassName="aspect-[4/3] w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex aspect-[4/3] items-center justify-center rounded-lg border border-dashed border-border text-xs text-muted-foreground">
+                        ไม่มีรูป
+                      </div>
+                    )}
+                    <figcaption className="truncate text-center text-[11px] text-muted-foreground">
+                      {slot.label}
+                    </figcaption>
+                  </figure>
+                );
+              })}
+            </div>
+          ),
+        },
+      ]}
+    />
   );
 }

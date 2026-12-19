@@ -284,6 +284,59 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       );
     },
   },
+  {
+    // ขออัพเกรด: ผู้ขอเลือกอุปกรณ์ที่ตัวเองถืออยู่ (อ้างอิงเท่านั้น ไม่ทำ FK เหมือน receipt_device_id)
+    name: 'device_requests_upgrade_device',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'upgrade_device_id', 'INT UNSIGNED NULL AFTER device_type');
+    },
+  },
+  {
+    // ขออัพเกรดอุปกรณ์ที่ไม่มีในรายชื่ออุปกรณ์: ผู้ขอกรอกชื่อ/S/N เอง
+    name: 'device_requests_upgrade_device_manual',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'upgrade_device_name', 'VARCHAR(150) NULL AFTER upgrade_device_id');
+      await addColumnIfMissing('device_requests', 'upgrade_device_serial', 'VARCHAR(100) NULL AFTER upgrade_device_name');
+    },
+  },
+  {
+    // ประวัติการเปลี่ยนสเปคอุปกรณ์จากการอนุมัติใบขออัพเกรด (ตรงกับ database/init/01-schema.sql)
+    name: 'device_upgrades',
+    sql: `
+      CREATE TABLE IF NOT EXISTS device_upgrades (
+        id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        device_id        INT UNSIGNED NOT NULL,
+        request_id       INT UNSIGNED NULL,                    -- ใบขออัพเกรดที่ทำให้เปลี่ยน
+        field            ENUM('cpu','vga','ram','hdd','monitor') NOT NULL,
+        old_value        VARCHAR(100) NULL,
+        new_value        VARCHAR(100) NULL,
+        upgraded_by      INT UNSIGNED NULL,
+        upgraded_by_name VARCHAR(201) NULL,
+        upgraded_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_upgrades_device (device_id, upgraded_at),
+        CONSTRAINT fk_upgrade_device FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+        CONSTRAINT fk_upgrade_request FOREIGN KEY (request_id) REFERENCES device_requests(id) ON DELETE SET NULL
+      )`,
+  },
+  {
+    // ช่อง "ผลการรับมอบ" ในใบ (ครบถ้วน/ไม่ครบ/พบปัญหา) IT เลือกตอนออกใบคืน
+    name: 'device_requests_receipt_result',
+    run: async () => {
+      await addColumnIfMissing(
+        'device_requests',
+        'receipt_result',
+        "ENUM('COMPLETE','INCOMPLETE','PROBLEM') NULL AFTER receipt_accessories",
+      );
+    },
+  },
+  {
+    // การจับคู่จากใบขอ (อ้างอิงเท่านั้น ไม่ทำ FK) + กำหนดคืนของการยืม
+    name: 'device_assignments_borrow',
+    run: async () => {
+      await addColumnIfMissing('device_assignments', 'request_id', 'INT UNSIGNED NULL AFTER note');
+      await addColumnIfMissing('device_assignments', 'due_date', 'DATE NULL AFTER request_id');
+    },
+  },
 ];
 
 /**

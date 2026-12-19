@@ -10,17 +10,35 @@ import {
   type Profile,
   type NewRequestType,
   type SettingOption,
+  type UpgradeDevice,
+  upgradeDeviceText,
 } from "@/lib/api";
 import { REQUEST_TEXT_MAX, optionValues } from "@/lib/constants";
 import { errorMessage, nullIfBlank } from "@/lib/utils";
 import { Field, FormError, SelectInput, TextInput, inputClass } from "@/components/ui/form-fields";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  BriefcaseIcon,
+  HashIcon,
+  MapPinIcon,
+  PencilIcon,
+  PhoneIcon,
+  UserIcon,
+  UsersIcon,
+  type IconProps,
+} from "@/components/ui/icons";
 import { RequestDocument } from "@/features/requests/documents/request-document";
 
 type Form = {
   position: string;
   request_type: NewRequestType;
   device_type: string;
+  /** ขออัพเกรด: id ของอุปกรณ์ที่เลือก (มีเครื่องเดียวไม่ต้องเลือก) */
+  upgrade_device_id: string;
+  /** ขออัพเกรด: อุปกรณ์ไม่มีในรายชื่ออุปกรณ์ กรอกเอง (ใช้ device_type เป็นประเภท) */
+  upgrade_manual: boolean;
+  upgrade_device_name: string;
+  upgrade_device_serial: string;
   quantity: string;
   needed_date: string;
   return_due: string;
@@ -32,6 +50,10 @@ const EMPTY: Form = {
   position: "",
   request_type: "WITHDRAW",
   device_type: "",
+  upgrade_device_id: "",
+  upgrade_manual: false,
+  upgrade_device_name: "",
+  upgrade_device_serial: "",
   quantity: "1",
   needed_date: "",
   return_due: "",
@@ -39,13 +61,17 @@ const EMPTY: Form = {
   programs: "",
 };
 
-/** ช่อง "ประเภทคำขอ" ในแบบฟอร์ม */
-const REQUEST_TYPES: { value: NewRequestType; label: string }[] = [
+/**
+ * ช่อง "ประเภทคำขอ" ในแบบฟอร์ม
+ * disabled = ยังไม่เปิดให้เลือก (แสดงไว้แต่กดไม่ได้) เปิดใช้: ลบ disabled ที่นี่
+ * และเอาออกจาก DISABLED_REQUEST_TYPES ใน apps/api/src/routes/requests.ts ด้วย
+ */
+const REQUEST_TYPES: { value: NewRequestType; label: string; disabled?: boolean }[] = [
   { value: "WITHDRAW", label: "ขอเบิก" },
   { value: "UPGRADE", label: "ขออัพเกรด" },
   { value: "BORROW", label: "ขอยืม" },
   { value: "RETURN", label: "ขอคืน" },
-  { value: "TRANSFER", label: "ขอโอนย้าย" },
+  { value: "TRANSFER", label: "ขอโอนย้าย", disabled: true },
 ];
 
 /** วันนี้ตามเวลาเครื่อง (YYYY-MM-DD) ใช้เป็นวันแรกที่เลือกได้ */
@@ -79,9 +105,37 @@ export function RequestForm({
     setBlanks((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   const filled = (key: BlankableRequestField) => (blanks.includes(key) ? null : profile[key]);
 
+  // ขออัพเกรด: เลือกจากอุปกรณ์ที่ผู้ขอถืออยู่ (มีเครื่องเดียว = ใช้เครื่องนั้นเลย)
+  // หรือกรอกเอง กรณีอุปกรณ์นอก/ตกหล่นจากการลงทะเบียน (ไม่มีอุปกรณ์ที่จับคู่อยู่ = กรอกเองอย่างเดียว)
+  // ช่องกรอกเองไม่บังคับ ว่าง = เว้นไว้เขียนเองในใบ
+  const isUpgrade = form.request_type === "UPGRADE";
+  // ขอคืน: เลือกอุปกรณ์ที่ถืออยู่เหมือนอัพเกรด แต่ไม่มีแบบกรอกเอง
+  const isReturn = form.request_type === "RETURN";
+  const isBorrow = form.request_type === "BORROW";
+  const pickHeld = isUpgrade || isReturn;
+  const myDevices = profile.devices;
+  const upgradeManual = isUpgrade && (myDevices.length === 0 || form.upgrade_manual);
+  const manualName = nullIfBlank(form.upgrade_device_name);
+  const manualSerial = nullIfBlank(form.upgrade_device_serial);
+  const upgradeDevice: UpgradeDevice | null = upgradeManual
+    ? manualName || manualSerial
+      ? {
+          id: null,
+          device_type: form.device_type,
+          device_name: manualName ?? "",
+          brand: null,
+          model: null,
+          serial_number: manualSerial,
+          teamview_id: null,
+        }
+      : null
+    : myDevices.length === 1
+      ? myDevices[0]
+      : (myDevices.find((d) => String(d.id) === form.upgrade_device_id) ?? null);
+
   const set = <K extends keyof Form>(key: K, value: Form[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
-  const field = (key: Exclude<keyof Form, "request_type">) => ({
+  const field = (key: Exclude<keyof Form, "request_type" | "upgrade_manual">) => ({
     value: form[key],
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
       set(key, e.target.value),
@@ -90,13 +144,18 @@ export function RequestForm({
   const toInput = (): DeviceRequestInput => ({
     position: nullIfBlank(form.position),
     request_type: form.request_type,
-    device_type: form.device_type,
-    quantity: form.quantity ? Number(form.quantity) : null,
-    needed_date: form.needed_date || null,
+    // ขออัพเกรด: ประเภทของอุปกรณ์ที่เลือก (API ใช้ของจริงจาก DB อยู่แล้ว)
+    device_type: pickHeld && !upgradeManual ? (upgradeDevice?.device_type ?? "") : form.device_type,
+    upgrade_device_id: pickHeld && !upgradeManual ? (upgradeDevice?.id ?? null) : null,
+    upgrade_device_name: upgradeManual ? manualName : null,
+    upgrade_device_serial: upgradeManual ? manualSerial : null,
+    // ขอคืน: ไม่มีจำนวน/วันที่ต้องการใช้งาน/โปรแกรม (ช่องในใบเว้นว่าง)
+    quantity: !isReturn && form.quantity ? Number(form.quantity) : null,
+    needed_date: isReturn ? null : form.needed_date || null,
     // กำหนดคืนใช้กับคำขอยืมเท่านั้น
-    return_due: form.request_type === "BORROW" ? form.return_due || null : null,
+    return_due: isBorrow ? form.return_due || null : null,
     details: nullIfBlank(form.details),
-    programs: nullIfBlank(form.programs),
+    programs: isReturn ? null : nullIfBlank(form.programs),
     blank_fields: blanks,
   });
 
@@ -104,7 +163,7 @@ export function RequestForm({
   const overLimit = (
     [
       ["รายละเอียด", form.details],
-      ["โปรแกรมที่ต้องใช้งาน", form.programs],
+      ["โปรแกรมที่ต้องใช้งาน", isReturn ? "" : form.programs],
     ] as const
   )
     .filter(([, v]) => v.trim().length > REQUEST_TEXT_MAX)
@@ -116,6 +175,22 @@ export function RequestForm({
     setError(null);
     if (overLimit.length > 0) {
       setTooLong(overLimit);
+      return;
+    }
+    if (isUpgrade && !upgradeManual && !upgradeDevice) {
+      setError("กรุณาเลือกอุปกรณ์ที่ต้องการอัพเกรด");
+      return;
+    }
+    if (isReturn && !upgradeDevice) {
+      setError(
+        myDevices.length === 0
+          ? "คุณไม่มีอุปกรณ์ที่ถืออยู่ในระบบ จึงส่งใบขอคืนไม่ได้"
+          : "กรุณาเลือกอุปกรณ์ที่ต้องการคืน",
+      );
+      return;
+    }
+    if (isBorrow && !form.return_due) {
+      setError("กรุณาระบุกำหนดคืน");
       return;
     }
     const input = toInput();
@@ -158,12 +233,17 @@ export function RequestForm({
   };
 
   // blankable = เลือกเว้นว่างไว้เขียนเองได้ (ชื่อและรหัสพนักงานต้องมีเสมอ)
-  const requester: { label: string; value: string | null; blankable?: BlankableRequestField }[] = [
-    { label: "ชื่อ-นามสกุล", value: `${profile.first_name} ${profile.last_name}` },
-    { label: "รหัสพนักงาน", value: profile.employee_code },
-    { label: "แผนก", value: profile.department, blankable: "department" },
-    { label: "ไซต์/สาขา", value: profile.location, blankable: "location" },
-    { label: "เบอร์ติดต่อ", value: profile.phone, blankable: "phone" },
+  const requester: {
+    label: string;
+    value: string | null;
+    icon: React.FC<IconProps>;
+    blankable?: BlankableRequestField;
+  }[] = [
+    { label: "รหัสพนักงาน", value: profile.employee_code, icon: HashIcon },
+    { label: "ชื่อ-นามสกุล", value: `${profile.first_name} ${profile.last_name}`, icon: UserIcon },
+    { label: "แผนก", value: profile.department, icon: UsersIcon, blankable: "department" },
+    { label: "ไซต์/สาขา", value: profile.location, icon: MapPinIcon, blankable: "location" },
+    { label: "เบอร์ติดต่อ", value: profile.phone, icon: PhoneIcon, blankable: "phone" },
   ];
 
   if (previewing) {
@@ -172,6 +252,7 @@ export function RequestForm({
     const draft: DeviceRequest = {
       ...toInput(),
       id: 0,
+      upgrade_device: pickHeld ? upgradeDevice : null,
       request_no: "(ออกเลขเมื่อยืนยัน)",
       employee_id: profile.id,
       requester_name: `${profile.first_name} ${profile.last_name}`,
@@ -197,6 +278,7 @@ export function RequestForm({
       receipt_code: null,
       receipt_spec: null,
       receipt_accessories: [],
+      receipt_result: null,
       receipt_upgrade_items: null,
       has_receipt: false,
       receipt_uploaded_at: null,
@@ -246,41 +328,44 @@ export function RequestForm({
             · ติ๊ก &quot;เว้นว่างไว้เขียนเอง&quot; ถ้าไม่ต้องการให้ระบบใส่ช่องนั้นในใบ
           </p>
         </div>
-        <div className="border-b border-border px-6 pt-5 pb-4">
-          <Field label="ตำแหน่ง" className="max-w-md">
-            <TextInput
-              maxLength={100}
-              placeholder="เช่น เจ้าหน้าที่บัญชี"
-              {...field("position")}
+        {/* การ์ดขนาดเท่ากัน 3 คอลัมน์: แถวแรก รหัส ชื่อ แผนก / แถวสอง ตำแหน่ง(กรอก) ไซต์ เบอร์ */}
+        <div className="grid gap-3 px-6 py-5 sm:grid-cols-2 lg:grid-cols-3">
+          {requester.slice(0, 3).map((r) => (
+            <RequesterTile
+              key={r.label}
+              {...r}
+              isBlank={r.blankable !== undefined && blanks.includes(r.blankable)}
+              onToggleBlank={r.blankable ? () => toggleBlank(r.blankable!) : undefined}
             />
-          </Field>
-        </div>
-        <dl className="grid gap-x-6 gap-y-3 px-6 py-5 sm:grid-cols-2 lg:grid-cols-3">
-          {requester.map(({ label, value, blankable }) => {
-            const isBlank = blankable !== undefined && blanks.includes(blankable);
-            return (
-              <div key={label}>
-                <dt className="text-[11px] font-medium text-muted-foreground">{label}</dt>
-                <dd
-                  className={`mt-0.5 text-[13px] font-medium ${isBlank ? "text-muted-foreground line-through" : "text-foreground"}`}
-                >
-                  {value || "-"}
-                </dd>
-                {blankable && (
-                  <label className="mt-1 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={isBlank}
-                      onChange={() => toggleBlank(blankable)}
-                      className="h-3.5 w-3.5"
-                    />
-                    เว้นว่างไว้เขียนเอง
-                  </label>
-                )}
+          ))}
+          {/* ตำแหน่ง: ช่องเดียวที่กรอกในใบนี้ */}
+          <label className="flex cursor-text gap-3 rounded-xl border-2 border-primary/60 bg-primary/5 px-4 py-2.5 shadow-sm ring-primary/20 transition focus-within:border-primary focus-within:ring-4">
+            <BriefcaseIcon size={16} className="mt-0.5 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-primary">ตำแหน่ง</span>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-primary-foreground">
+                  <PencilIcon size={10} />
+                  กรอกในใบนี้
+                </span>
               </div>
-            );
-          })}
-        </dl>
+              <input
+                maxLength={100}
+                placeholder="เช่น เจ้าหน้าที่บัญชี"
+                {...field("position")}
+                className="mt-0.5 block w-full bg-transparent text-sm font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
+              />
+            </div>
+          </label>
+          {requester.slice(3).map((r) => (
+            <RequesterTile
+              key={r.label}
+              {...r}
+              isBlank={r.blankable !== undefined && blanks.includes(r.blankable)}
+              onToggleBlank={r.blankable ? () => toggleBlank(r.blankable!) : undefined}
+            />
+          ))}
+        </div>
       </section>
 
       {/* รายละเอียดคำขอ */}
@@ -294,15 +379,18 @@ export function RequestForm({
               ประเภทคำขอ<span className="ml-0.5 text-rose-500">*</span>
             </legend>
             <div className="flex flex-wrap gap-2">
-              {REQUEST_TYPES.map(({ value: t, label }) => {
+              {REQUEST_TYPES.map(({ value: t, label, disabled }) => {
                 const checked = form.request_type === t;
                 return (
                   <label
                     key={t}
-                    className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-[13px] font-medium transition-colors ${
-                      checked
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border text-foreground hover:bg-muted"
+                    title={disabled ? "ยังไม่เปิดใช้งาน" : undefined}
+                    className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-[13px] font-medium transition-colors ${
+                      disabled
+                        ? "cursor-not-allowed border-border text-muted-foreground opacity-50"
+                        : checked
+                          ? "cursor-pointer border-primary bg-primary/10 text-primary"
+                          : "cursor-pointer border-border text-foreground hover:bg-muted"
                     }`}
                   >
                     <input
@@ -310,6 +398,7 @@ export function RequestForm({
                       name="request_type"
                       value={t}
                       checked={checked}
+                      disabled={disabled}
                       onChange={() => set("request_type", t)}
                       className="accent-primary"
                     />
@@ -321,23 +410,121 @@ export function RequestForm({
           </fieldset>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Field label="ประเภทอุปกรณ์" required>
-              <SelectInput
+            {upgradeManual ? (
+              // อุปกรณ์ไม่มีในรายชื่ออุปกรณ์: เลือกประเภท + กรอกชื่อ/S/N เอง (ไม่บังคับ ว่าง = เขียนเองในใบ)
+              <>
+                <Field label="ประเภทอุปกรณ์">
+                  <SelectInput
+                    {...field("device_type")}
+                    placeholder="- เลือกประเภทอุปกรณ์ -"
+                    options={deviceTypes}
+                  />
+                </Field>
+                <Field label="ชื่ออุปกรณ์ / ยี่ห้อ รุ่น">
+                  <TextInput
+                    maxLength={150}
+                    placeholder="เช่น Dell Latitude 5440"
+                    {...field("upgrade_device_name")}
+                  />
+                </Field>
+                <Field label="S/N">
+                  <TextInput
+                    maxLength={100}
+                    placeholder="เช่น 5CG1234XYZ"
+                    {...field("upgrade_device_serial")}
+                  />
+                </Field>
+              </>
+            ) : pickHeld && !(isReturn && myDevices.length === 0) ? (
+              <Field
+                label={isReturn ? "อุปกรณ์ที่ต้องการคืน" : "อุปกรณ์ที่ต้องการอัพเกรด"}
                 required
-                {...field("device_type")}
-                placeholder="- เลือกประเภทอุปกรณ์ -"
-                options={deviceTypes}
-              />
-            </Field>
-            <Field label="จำนวน">
-              <TextInput type="number" min={1} max={999} step={1} {...field("quantity")} />
-            </Field>
-            <Field label="วันที่ต้องการใช้งาน">
-              <TextInput type="date" min={today()} {...field("needed_date")} />
-            </Field>
-            {form.request_type === "BORROW" && (
-              <Field label="กำหนดคืน">
-                <TextInput type="date" min={form.needed_date || today()} {...field("return_due")} />
+                className="sm:col-span-2"
+              >
+                {myDevices.length === 1 ? (
+                  // มีเครื่องเดียว แสดงเลย ไม่ต้องเลือก
+                  <p className="flex min-h-10 items-center rounded-lg border border-border bg-muted/40 px-3 text-[13px] font-medium text-foreground">
+                    {myDevices[0].device_type} · {upgradeDeviceText(myDevices[0])}
+                  </p>
+                ) : (
+                  <SelectInput
+                    required
+                    {...field("upgrade_device_id")}
+                    placeholder="- เลือกอุปกรณ์ของคุณ -"
+                    options={myDevices.map((d) => ({
+                      value: String(d.id),
+                      label: `${d.device_type} · ${upgradeDeviceText(d)}`,
+                    }))}
+                  />
+                )}
+              </Field>
+            ) : isReturn ? (
+              <p className="rounded-lg border border-amber-500/40 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-800 sm:col-span-2 lg:col-span-4 dark:bg-amber-500/10 dark:text-amber-300">
+                คุณไม่มีอุปกรณ์ที่ถืออยู่ในระบบ จึงส่งใบขอคืนไม่ได้ หากถืออุปกรณ์ของบริษัทอยู่กรุณาติดต่อทีม IT
+              </p>
+            ) : (
+              <Field label="ประเภทอุปกรณ์" required>
+                <SelectInput
+                  required
+                  {...field("device_type")}
+                  placeholder="- เลือกประเภทอุปกรณ์ -"
+                  options={deviceTypes}
+                />
+              </Field>
+            )}
+            {isUpgrade && (
+              <div className="sm:col-span-2 lg:col-span-4">
+                {myDevices.length === 0 ? (
+                  <p className="rounded-lg border border-amber-500/40 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                    คุณยังไม่มีอุปกรณ์ที่จับคู่อยู่ในระบบ กรอกข้อมูลอุปกรณ์ที่ต้องการอัพเกรดเอง
+                    (ไม่กรอก = เว้นว่างไว้เขียนเองในใบ)
+                  </p>
+                ) : (
+                  // ทำให้เด่น: ผู้ขอหลายคนมีอุปกรณ์นอกที่ไม่ได้ลงทะเบียน
+                  <label
+                    className={`flex cursor-pointer items-start gap-3 rounded-lg border-2 px-4 py-3 transition-colors ${
+                      form.upgrade_manual
+                        ? "border-amber-500 bg-amber-50 dark:bg-amber-500/10"
+                        : "border-dashed border-amber-500/60 hover:bg-amber-50/60 dark:hover:bg-amber-500/5"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={form.upgrade_manual}
+                      onChange={(e) => set("upgrade_manual", e.target.checked)}
+                      className="mt-0.5 h-4.5 w-4.5 shrink-0 accent-amber-600"
+                    />
+                    <span>
+                      <span className="block text-[13px] font-semibold text-amber-800 dark:text-amber-300">
+                        อุปกรณ์ที่ต้องการอัพเกรดไม่มีในรายการ
+                      </span>
+                      <span className="mt-0.5 block text-xs text-amber-700/90 dark:text-amber-300/80">
+                        อุปกรณ์นอก หรืออุปกรณ์ที่ยังไม่ได้ลงทะเบียน ติ๊กเพื่อกรอกข้อมูลเอง (ไม่กรอก =
+                        เว้นว่างไว้เขียนเองในใบ)
+                      </span>
+                    </span>
+                  </label>
+                )}
+              </div>
+            )}
+            {!isReturn && (
+              <>
+                <Field label="จำนวน">
+                  <TextInput type="number" min={1} max={999} step={1} {...field("quantity")} />
+                </Field>
+                <Field label="วันที่ต้องการใช้งาน">
+                  <TextInput type="date" min={today()} {...field("needed_date")} />
+                </Field>
+              </>
+            )}
+            {isBorrow && (
+              <Field label="กำหนดคืน" required>
+                <TextInput
+                  type="date"
+                  required
+                  min={form.needed_date || today()}
+                  {...field("return_due")}
+                />
               </Field>
             )}
           </div>
@@ -348,11 +535,20 @@ export function RequestForm({
                 rows={4}
                 maxLength={REQUEST_TEXT_MAX}
                 aria-invalid={form.details.trim().length > REQUEST_TEXT_MAX}
-                placeholder="เช่น สเปคที่ต้องการ เหตุผลที่ขอ (เบิกหมึกเครื่องปริ้นเตอร์ต้องระบุ S/N ทุกครั้ง)"
+                placeholder={
+                  isUpgrade
+                    ? "เช่น ต้องการเพิ่ม RAM เป็น 32 GB เพราะเครื่องช้าเวลาเปิดโปรแกรมออกแบบ"
+                    : isReturn
+                      ? "เหตุผลที่คืน เช่น ลาออก, ยืมครบกำหนด, ไม่ได้ใช้งานแล้ว และสภาพเครื่อง/อุปกรณ์เสริมที่นำมาคืน"
+                      : isBorrow
+                        ? "เช่น ยืมไปใช้งานนอกสถานที่ / งานอบรม สเปคที่ต้องการ"
+                        : "เช่น สเปคที่ต้องการ เหตุผลที่ขอ (เบิกหมึกเครื่องปริ้นเตอร์ต้องระบุ S/N ทุกครั้ง)"
+                }
                 className={`${textareaClass} aria-invalid:border-rose-500 aria-invalid:focus:border-rose-500`}
                 {...field("details")}
               />
             </Field>
+            {!isReturn && (
             <Field label={<>โปรแกรมที่ต้องใช้งาน <Counter value={form.programs} /></>}>
               <textarea
                 rows={4}
@@ -363,6 +559,7 @@ export function RequestForm({
                 {...field("programs")}
               />
             </Field>
+            )}
           </div>
 
           <FormError>{error}</FormError>
@@ -421,5 +618,53 @@ function Counter({ value }: { value: string }) {
     <span className={`ml-1 ${over ? "font-semibold text-rose-600" : "font-normal text-muted-foreground"}`}>
       ({value.trim().length}/{REQUEST_TEXT_MAX}){over && " เกินจำนวนที่กำหนด"}
     </span>
+  );
+}
+
+/** การ์ดข้อมูลผู้ขอ 1 ช่อง + สวิตช์ "เว้นว่างไว้เขียนเอง" มุมขวาบน (ถ้ามี) */
+function RequesterTile({
+  label,
+  value,
+  icon: Icon,
+  isBlank = false,
+  onToggleBlank,
+}: {
+  label: string;
+  value: string | null;
+  icon: React.FC<IconProps>;
+  isBlank?: boolean;
+  onToggleBlank?: () => void;
+}) {
+  return (
+    <div
+      className={`flex gap-3 rounded-xl border px-4 py-3 transition-colors ${
+        isBlank ? "border-dashed border-border bg-transparent" : "border-border bg-muted/40"
+      }`}
+    >
+      <Icon size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <span className="text-xs text-muted-foreground">{label}</span>
+          {onToggleBlank && (
+            <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground">
+              <input
+                type="checkbox"
+                checked={isBlank}
+                onChange={onToggleBlank}
+                className="h-3.5 w-3.5"
+              />
+              เว้นว่างไว้เขียนเอง
+            </label>
+          )}
+        </div>
+        <p
+          className={`mt-0.5 truncate text-sm font-medium ${
+            isBlank ? "text-muted-foreground line-through" : "text-foreground"
+          }`}
+        >
+          {value || "-"}
+        </p>
+      </div>
+    </div>
   );
 }

@@ -3,6 +3,7 @@ import type { RowDataPacket } from 'mysql2';
 import fs from 'fs/promises';
 import path from 'path';
 import { pool } from '../db';
+import { canManage } from '../lib/auth';
 import { DB_ERR, HttpError, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
 import {
   createBody,
@@ -106,6 +107,40 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
         }
       });
       return findDevice(id);
+    },
+  );
+
+  // ประวัติการขออัพเกรดของเครื่องนี้ (ใบที่ผู้ขอเลือกเครื่องนี้) + สเปคที่เปลี่ยนตอนอนุมัติ
+  // แผนก IT เห็นทุกใบที่ไม่ได้ยกเลิก แผนกอื่นเห็นเฉพาะที่อนุมัติแล้ว (หน้าอุปกรณ์ดูได้ทุกคน)
+  app.get<{ Params: { id: number } }>(
+    '/:id/upgrades',
+    { schema: { params: idParams } },
+    async (req) => {
+      const { id } = req.params;
+      const onlyApproved = !canManage(req.user ?? null);
+      const [requests] = await pool.query<RowDataPacket[]>(
+        `SELECT id, request_no, requester_name, employee_code, status, details,
+                receipt_upgrade_items, receipt_accessories, review_note, reviewed_by_name,
+                DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_at,
+                DATE_FORMAT(reviewed_at, '%Y-%m-%d %H:%i') AS reviewed_at
+         FROM device_requests
+         WHERE upgrade_device_id = ? AND request_type = 'UPGRADE'
+           AND ${onlyApproved ? "status = 'APPROVED'" : "status <> 'CANCELLED'"}
+         ORDER BY created_at DESC, id DESC`,
+        [id],
+      );
+      const [changes] = await pool.query<RowDataPacket[]>(
+        `SELECT request_id, field, old_value, new_value
+         FROM device_upgrades WHERE device_id = ? ORDER BY id ASC`,
+        [id],
+      );
+      return requests.map((r) => ({
+        ...r,
+        receipt_accessories: r.receipt_accessories ? String(r.receipt_accessories).split(',') : [],
+        changes: changes
+          .filter((c) => c.request_id === r.id)
+          .map(({ field, old_value, new_value }) => ({ field, old_value, new_value })),
+      }));
     },
   );
 

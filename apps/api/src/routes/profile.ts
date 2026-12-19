@@ -40,7 +40,7 @@ async function loadProfile(employeeId: number) {
 
   // อุปกรณ์ที่ถืออยู่ตอนนี้ (ยังไม่คืน) พร้อมรายละเอียดทั้งหมด
   const [devices] = await pool.query<RowDataPacket[]>(
-    `SELECT a.id AS assignment_id, a.assigned_at, a.note AS assignment_note,
+    `SELECT a.id AS assignment_id, a.assigned_at, a.note AS assignment_note, a.due_date,
             d.id, d.device_name, d.device_type, d.brand, d.model, d.serial_number,
             d.teamview_id, d.color, d.cpu, d.vga, d.ram, d.hdd, d.monitor,
             d.purchase_date, d.warranty_expiry, d.status, d.notes

@@ -28,11 +28,24 @@ import { inputClass } from "@/components/ui/form-fields";
 import { useTableList } from "@/hooks";
 import { downloadXlsx } from "@/lib/xlsx";
 import { ASSIGNMENT_EXPORT_COLUMNS } from "@/lib/export-columns";
-import { optionValues } from "@/lib/constants";
+import {
+  REQUEST_TYPE_LABEL,
+  borrowDue,
+  optionValues,
+} from "@/lib/constants";
+import { BorrowBadge } from "@/components/ui/borrow-badge";
 import { errorMessage, today } from "@/lib/utils";
 
 const rowStatus = (d: DeviceAssignmentRow) =>
   d.returned_at === null ? "ACTIVE" : "RETURNED";
+
+/** ตัวกรองสถานะ: กำลังใช้งาน / คืนแล้ว / ยืมอยู่ / เกินกำหนดคืน */
+const matchStatus = (d: DeviceAssignmentRow, status: string) => {
+  if (status === "BORROWED") return !!borrowDue(d.due_date, d.returned_at);
+  if (status === "OVERDUE") return !!borrowDue(d.due_date, d.returned_at)?.overdue;
+  return rowStatus(d) === status;
+};
+
 
 export function MatchedView({
   deviceAssign,
@@ -61,7 +74,7 @@ export function MatchedView({
       d.note,
     ],
     filter1: (d, type) => d.device_type === type,
-    filter2: (d, status) => rowStatus(d) === status,
+    filter2: matchStatus,
     // ใหม่/เก่า ตามวันที่เบิก ถ้าวันเดียวกันใช้ลำดับที่บันทึก
     sortBy: (d) => [d.assigned_at, d.id],
     // กำลังใช้งานขึ้นก่อนคืนแล้วเสมอ ไม่ว่าจะเรียงแบบไหน
@@ -115,6 +128,8 @@ export function MatchedView({
         filter2Options={[
           { value: "ACTIVE", label: "กำลังใช้งาน" },
           { value: "RETURNED", label: "คืนแล้ว" },
+          { value: "BORROWED", label: "ยืมอยู่" },
+          { value: "OVERDUE", label: "เกินกำหนดคืน" },
         ]}
         onExport={
           canManage
@@ -159,7 +174,14 @@ export function MatchedView({
                       {list.rowNumber(idx)}
                     </td>
                     <td className="px-4 py-3 font-medium text-foreground">
-                      {deviceName}
+                      {/* ชื่อยาวขึ้นบรรทัดใหม่ทั้งป้าย ไม่แยกป้ายไปบรรทัดเดียว */}
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {deviceName}
+                        <BorrowBadge
+                          dueDate={item.due_date}
+                          returnedAt={item.returned_at}
+                        />
+                      </span>
                     </td>
                     <td className="px-4 py-3 font-medium text-foreground">
                       {item.employee_code}
@@ -222,6 +244,32 @@ export function MatchedView({
                   ),
                   icon: Undo2Icon,
                 },
+                ...(viewing.due_date
+                  ? [
+                      {
+                        label: "กำหนดคืน (ยืม)",
+                        value: (
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            {viewing.due_date}
+                            <BorrowBadge
+                              dueDate={viewing.due_date}
+                              returnedAt={viewing.returned_at}
+                            />
+                          </span>
+                        ),
+                        icon: CalendarIcon,
+                      },
+                    ]
+                  : []),
+                ...(viewing.request_no && viewing.request_type
+                  ? [
+                      {
+                        label: "จับคู่จากใบ",
+                        value: `ใบ${REQUEST_TYPE_LABEL[viewing.request_type]} ${viewing.request_no}`,
+                        icon: FileTextIcon,
+                      },
+                    ]
+                  : []),
                 { label: "หมายเหตุ", value: viewing.note, icon: FileTextIcon, wide: true },
               ],
             },

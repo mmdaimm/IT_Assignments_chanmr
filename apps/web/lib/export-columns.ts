@@ -7,9 +7,11 @@ import type {
   DeviceRequest,
   Employee,
 } from "@/lib/api";
-import { getDeviceDisplayName } from "@/lib/api";
+import { getDeviceDisplayName, upgradeDeviceText } from "@/lib/api";
 import {
   ACCESSORIES,
+  RECEIPT_RESULTS,
+  borrowDue,
   ACTIVITY_ACTION_LABEL,
   DEVICE_STATUS_LABEL,
   DOC_STATUS_LABEL,
@@ -89,7 +91,14 @@ export const ASSIGNMENT_EXPORT_COLUMNS: XlsxColumn<DeviceAssignmentRow>[] = [
   { header: "TeamViewer ID", value: (a) => a.teamview_id },
   { header: "วันที่เบิก", value: (a) => a.assigned_at, width: 12 },
   { header: "วันที่คืน", value: (a) => a.returned_at, width: 12 },
+  { header: "กำหนดคืน (ยืม)", value: (a) => a.due_date, width: 12 },
   { header: "สถานะ", value: (a) => (a.returned_at ? "คืนแล้ว" : "กำลังใช้งาน") },
+  {
+    header: "เกินกำหนดคืน",
+    value: (a) =>
+      borrowDue(a.due_date, a.returned_at)?.overdue ? "เกินกำหนด" : "",
+  },
+  { header: "จากใบขอ", value: (a) => a.request_no },
   { header: "หมายเหตุ", value: (a) => a.note, width: 30 },
 ];
 
@@ -109,6 +118,10 @@ export const REQUEST_EXPORT_COLUMNS: XlsxColumn<DeviceRequest>[] = [
     value: (r) => REQUEST_TYPE_LABEL[r.request_type] ?? r.request_type,
   },
   { header: "ประเภทอุปกรณ์", value: (r) => r.device_type },
+  {
+    header: "อุปกรณ์ที่ขออัพเกรด/คืน",
+    value: (r) => upgradeDeviceText(r.upgrade_device),
+  },
   { header: "จำนวน", value: (r) => r.quantity, width: 8 },
   { header: "วันที่ต้องการใช้", value: (r) => r.needed_date, width: 14 },
   { header: "กำหนดคืน", value: (r) => r.return_due, width: 12 },
@@ -129,6 +142,11 @@ export const REQUEST_EXPORT_COLUMNS: XlsxColumn<DeviceRequest>[] = [
   { header: "Serial ที่ส่งมอบ", value: (r) => r.receipt_serial },
   { header: "รหัสทรัพย์สิน", value: (r) => r.receipt_code },
   { header: "อุปกรณ์เสริม", value: (r) => accessoryText(r) },
+  {
+    header: "ผลการรับมอบ",
+    value: (r) =>
+      RECEIPT_RESULTS.find((x) => x.value === r.receipt_result)?.label,
+  },
   { header: "อัปโหลดใบที่เซ็นเมื่อ", value: (r) => r.signed_uploaded_at, width: 17 },
   { header: "ตรวจโดย", value: (r) => r.reviewed_by_name },
   { header: "ตรวจเมื่อ", value: (r) => r.reviewed_at, width: 17 },

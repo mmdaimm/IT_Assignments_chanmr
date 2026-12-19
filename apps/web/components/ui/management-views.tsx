@@ -27,6 +27,10 @@ export function FilterToolbarCard({
   onFilter2Change,
   filter2DefaultLabel,
   filter2Options,
+  filter3,
+  onFilter3Change,
+  filter3DefaultLabel,
+  filter3Options,
   onSearchSubmit,
   onOpenAdd,
   onExport,
@@ -42,18 +46,26 @@ export function FilterToolbarCard({
   onFilter2Change: (val: string) => void;
   filter2DefaultLabel: string;
   filter2Options: SelectOption[];
+  /** ตัวกรองที่ 3 (ไม่บังคับ ไม่ส่ง filter3Options = ไม่แสดง) */
+  filter3?: string;
+  onFilter3Change?: (val: string) => void;
+  filter3DefaultLabel?: string;
+  filter3Options?: SelectOption[];
   onSearchSubmit: (e: React.FormEvent) => void;
   onOpenAdd?: () => void;
   /** ส่งออกรายการที่กรองอยู่เป็น Excel (ไม่ส่ง = ไม่มีปุ่ม) */
   onExport?: () => void;
 }) {
+  // มีตัวกรองที่ 3: ย่อช่องค้นหาและตัวกรองให้พอดีแถวเดียว
+  const hasFilter3 = filter3Options !== undefined;
+  const filterSpan = hasFilter3 ? "md:col-span-2" : "md:col-span-3";
   return (
     <section className="rounded-xl border border-border bg-card p-5 shadow-card">
       <h2 className="mb-3.5 text-sm font-semibold text-foreground">
         เครื่องมือค้นหา
       </h2>
       <form onSubmit={onSearchSubmit} className="grid gap-3 md:grid-cols-12">
-        <div className="md:col-span-4">
+        <div className={hasFilter3 ? "md:col-span-3" : "md:col-span-4"}>
           <input
             type="text"
             value={query}
@@ -63,7 +75,7 @@ export function FilterToolbarCard({
           />
         </div>
 
-        <div className="md:col-span-3">
+        <div className={filterSpan}>
           <select
             value={filter1}
             onChange={(e) => onFilter1Change(e.target.value)}
@@ -78,7 +90,7 @@ export function FilterToolbarCard({
           </select>
         </div>
 
-        <div className="md:col-span-3">
+        <div className={filterSpan}>
           <select
             value={filter2}
             onChange={(e) => onFilter2Change(e.target.value)}
@@ -93,7 +105,26 @@ export function FilterToolbarCard({
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 md:col-span-2 md:justify-end">
+        {hasFilter3 && (
+          <div className={filterSpan}>
+            <select
+              value={filter3 ?? "all"}
+              onChange={(e) => onFilter3Change?.(e.target.value)}
+              className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none transition-colors focus:border-primary"
+            >
+              <option value="all">{filter3DefaultLabel}</option>
+              {filter3Options.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div
+          className={`flex flex-wrap items-center gap-2 md:justify-end ${hasFilter3 ? "md:col-span-3" : "md:col-span-2"}`}
+        >
           <button
             type="submit"
             className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 text-xs font-medium text-white transition-colors hover:bg-sky-700"

@@ -26,8 +26,17 @@ async function PairingData() {
     getAssignments(),
     getDeviceRequests(),
   ]);
-  // ใบเบิกที่อนุมัติแล้วและ IT เลือกอุปกรณ์จากคลังไว้ ขึ้นในตารางรอจับคู่ให้อัตโนมัติ
-  const approvedRequests = requests.filter((r) => r.status === "APPROVED" && r.receipt_device_id);
+  // ใบเบิก/ยืมที่อนุมัติแล้วและ IT เลือกอุปกรณ์จากคลังไว้ ขึ้นในตารางรอจับคู่ให้อัตโนมัติ
+  const approvedRequests = requests.filter(
+    (r) =>
+      r.status === "APPROVED" &&
+      r.receipt_device_id &&
+      r.request_type !== "RETURN",
+  );
+  // ใบขอคืนที่อนุมัติแล้ว รอ IT กดบันทึกคืน
+  const returnRequests = requests.filter(
+    (r) => r.status === "APPROVED" && r.request_type === "RETURN",
+  );
 
   return (
     <PairingView
@@ -35,6 +44,7 @@ async function PairingData() {
       devices={devices}
       assignments={assignments}
       approvedRequests={approvedRequests}
+      returnRequests={returnRequests}
     />
   );
 }

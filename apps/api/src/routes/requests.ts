@@ -7,8 +7,8 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db';
 import { canManage } from '../lib/auth';
 import { DB_ERR, HttpError, badRequest, conflict, notFound } from '../lib/http';
-import { createBody, idParams, nullableDate, nullableText, text } from '../lib/schema';
-import { insertRow } from '../lib/sql';
+import { createBody, idParams, nullableDate, nullableText } from '../lib/schema';
+import { insertRow, withTransaction } from '../lib/sql';
 import {
   REQUEST_UPLOAD_DIR,
   SIGNED_DOC_EXT,
@@ -28,12 +28,38 @@ import { assertKnownDeviceType } from './devices';
 /* - ใบที่อนุมัติก่อนมีขั้นตอนออกใบ (issued_at = NULL) ยังใช้ใบรับแบบเดิม (POST /:id/receipt)  */
 /* - ยกเลิกได้เฉพาะผู้ขอเอง (POST /:id/cancel) ตอนที่ยังรออนุมัติ                            */
 /* - ประเภทคำขอ: เบิก อัพเกรด ยืม คืน โอนย้าย · จำนวน/วันที่ต้องการใช้งานไม่บังคับ                */
+/* - ขออัพเกรด: ผู้ขอเลือกอุปกรณ์ที่ตัวเองถืออยู่ (upgrade_device_id) ประเภทอุปกรณ์ใช้ของเครื่องนั้น  */
+/*   หรือกรอกเอง (ประเภท/ชื่อ/S/N ไม่บังคับ ว่าง = เขียนเองในใบ) กรณีอุปกรณ์นอกหรือไม่ได้ลงทะเบียน  */
+/*   IT กรอกรายละเอียดการรับมอบเอง (ไม่เลือกอุปกรณ์จากคลัง ไม่ต้องจับคู่ใหม่)                  */
+/*   ตอนอนุมัติ IT แก้สเปคเครื่องได้ (device_specs) ระบบอัปเดต devices และเก็บค่าก่อน/หลัง       */
+/*   ลง device_upgrades (ดูประวัติได้ที่ GET /devices/:id/upgrades)                          */
+/* - ขอยืม: เหมือนใบเบิก แต่ต้องมีกำหนดคืน (return_due) ไม่จำกัดระยะยืม                         */
+/*   อนุมัติแล้วไปรอที่หน้าจับคู่ การจับคู่เก็บ request_id + due_date (ดู routes/assignments.ts)   */
+/* - ขอคืน: ผู้ขอเลือกอุปกรณ์ที่ตัวเองถืออยู่ (เก็บใน upgrade_device_id เหมือนใบอัพเกรด)           */
+/*   IT ออกใบคืน: S/N, CODE, ผลการรับมอบ (receipt_result), อุปกรณ์เสริมที่ได้รับคืน, รายละเอียด   */
+/*   อนุมัติแล้วไม่ปิดการจับคู่ให้อัตโนมัติ ไปรอที่หน้าจับคู่ให้ IT กดบันทึกคืนเอง                   */
+/*   (IT บันทึกคืนที่หน้ารายการจับคู่ได้เสมอแม้ไม่มีใบขอคืน)                                       */
 /* - กำหนดคืนใช้กับคำขอยืมเท่านั้น (ประเภทอื่นบันทึกเป็น null)                                 */
 /* ========================================================================== */
 
 const SELECT_SQL = `
   SELECT id, request_no, employee_id, requester_name, employee_code, department, position,
-         location, phone, email, request_type, device_type, quantity,
+         location, phone, email, request_type, device_type, upgrade_device_id,
+         upgrade_device_name, upgrade_device_serial,
+         CASE
+           WHEN upgrade_device_id IS NOT NULL THEN
+             (SELECT JSON_OBJECT('id', d.id, 'device_type', d.device_type, 'device_name', d.device_name,
+                                 'brand', d.brand, 'model', d.model, 'serial_number', d.serial_number,
+                                 'teamview_id', d.teamview_id, 'cpu', d.cpu, 'vga', d.vga,
+                                 'ram', d.ram, 'hdd', d.hdd, 'monitor', d.monitor)
+                FROM devices d WHERE d.id = device_requests.upgrade_device_id)
+           WHEN upgrade_device_name IS NOT NULL OR upgrade_device_serial IS NOT NULL THEN
+             JSON_OBJECT('id', NULL, 'device_type', device_type, 'device_name', upgrade_device_name,
+                         'brand', NULL, 'model', NULL, 'serial_number', upgrade_device_serial,
+                         'teamview_id', NULL, 'cpu', NULL, 'vga', NULL, 'ram', NULL, 'hdd', NULL,
+                         'monitor', NULL)
+         END AS upgrade_device,
+         quantity,
          DATE_FORMAT(needed_date, '%Y-%m-%d') AS needed_date,
          DATE_FORMAT(return_due, '%Y-%m-%d') AS return_due,
          details, programs, status,
@@ -44,7 +70,7 @@ const SELECT_SQL = `
          DATE_FORMAT(issued_at, '%Y-%m-%d %H:%i') AS issued_at,
          DATE_FORMAT(reviewed_at, '%Y-%m-%d %H:%i') AS reviewed_at,
          receipt_device_id, receipt_device_name, receipt_brand, receipt_model, receipt_serial, receipt_code,
-         receipt_spec, receipt_accessories, receipt_upgrade_items,
+         receipt_spec, receipt_accessories, receipt_result, receipt_upgrade_items,
          receipt_file IS NOT NULL AS has_receipt,
          DATE_FORMAT(receipt_uploaded_at, '%Y-%m-%d %H:%i') AS receipt_uploaded_at,
          DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_at
@@ -52,6 +78,22 @@ const SELECT_SQL = `
 `;
 
 const REQUEST_TYPES = ['WITHDRAW', 'UPGRADE', 'BORROW', 'RETURN', 'TRANSFER'] as const;
+
+/** ช่องสเปคที่แก้ได้ตอนอนุมัติใบอัพเกรด (ตรงกับคอลัมน์ใน devices และ ENUM ของ device_upgrades.field) */
+export const SPEC_FIELDS = ['cpu', 'vga', 'ram', 'hdd', 'monitor'] as const;
+type SpecField = (typeof SPEC_FIELDS)[number];
+
+/**
+ * ประเภทที่ยังไม่เปิดให้ส่งคำขอใหม่ (หน้าเว็บปิดช่องไว้ด้วย) ใบเก่าที่มีอยู่แล้วยังทำงานต่อได้ตามปกติ
+ * เปิดใช้: เอาออกจากรายการนี้ และลบ disabled ใน apps/web/features/requests/request-form.tsx
+ */
+const DISABLED_REQUEST_TYPES: readonly (typeof REQUEST_TYPES)[number][] = ['TRANSFER'];
+
+/** ประเภทที่ผู้ขอเลือกอุปกรณ์ที่ตัวเองถืออยู่ (upgrade_device_id) */
+const HELD_DEVICE_TYPES: readonly string[] = ['UPGRADE', 'RETURN'];
+
+/** ผลการรับมอบในใบ (ช่อง ครบถ้วน/ไม่ครบ/พบปัญหา) */
+const RECEIPT_RESULTS = ['COMPLETE', 'INCOMPLETE', 'PROBLEM'] as const;
 
 // details/programs ยาวสุด 200 ตัว ให้พอดีช่องในเอกสาร A4 (ตรงกับ REQUEST_TEXT_MAX ของหน้าเว็บ)
 const bodyProps = {
@@ -64,8 +106,15 @@ const bodyProps = {
   needed_date: nullableDate,
   // กำหนดคืน: เฉพาะคำขอยืม
   return_due: nullableDate,
-  // ประเภทการเบิก/อัพเกรด ค่าที่ใช้ได้ตรวจกับตาราง setting_options ใน assertKnownDeviceType
-  device_type: text(100),
+  // ประเภทอุปกรณ์ที่ขอเบิก ค่าที่ใช้ได้ตรวจกับตาราง setting_options ใน assertKnownDeviceType
+  // (ขออัพเกรด: เลือกจากรายการ = ใช้ประเภทของเครื่องนั้น, กรอกเอง = ไม่บังคับ ส่งค่าว่างได้)
+  device_type: { type: 'string', maxLength: 100 },
+  // ขออัพเกรด: อุปกรณ์ที่ผู้ขอถืออยู่ (ต้องจับคู่กับผู้ขออยู่ ณ ตอนส่ง)
+  upgrade_device_id: { type: ['integer', 'null'], minimum: 1 },
+  // ขออัพเกรดอุปกรณ์ที่ไม่มีในรายชื่ออุปกรณ์ (อุปกรณ์นอก/ตกหล่นจากการลงทะเบียน): ผู้ขอกรอกเอง
+  // ใช้คู่กับ device_type ที่ผู้ขอเลือก (ไม่บังคับทั้งหมด ช่องว่าง = เขียนเองในใบ)
+  upgrade_device_name: nullableText(150),
+  upgrade_device_serial: nullableText(100),
   details: nullableText(200),
   programs: nullableText(200),
   // ช่องข้อมูลผู้ขอที่ต้องการเว้นว่างในใบ (ผู้ขอเขียนเองด้วยมือ) ค่าอื่นยังดึงจาก DB เสมอ
@@ -83,7 +132,10 @@ type RequestBody = {
   blank_fields?: BlankableField[];
   position?: string | null;
   request_type: (typeof REQUEST_TYPES)[number];
-  device_type: string;
+  device_type?: string;
+  upgrade_device_id?: number | null;
+  upgrade_device_name?: string | null;
+  upgrade_device_serial?: string | null;
   quantity?: number | null;
   needed_date?: string | null;
   return_due?: string | null;
@@ -180,6 +232,7 @@ type ReviewStatus = 'APPROVED' | 'REJECTED';
 type ReviewBody = {
   status: ReviewStatus;
   note?: string | null;
+  device_specs?: Partial<Record<SpecField, string | null>>;
 };
 const ACCESSORIES = ['ADAPTER', 'MOUSE', 'KEYBOARD', 'BAG'] as const;
 
@@ -188,6 +241,8 @@ type IssueBody = {
   receipt_device_id?: number | null;
   /** อุปกรณ์เสริมที่ส่งมอบพร้อมเครื่อง */
   receipt_accessories?: (typeof ACCESSORIES)[number][];
+  /** ผลการรับมอบ (ใบคืน) null = เว้นช่องให้ติ๊กเองในใบ */
+  receipt_result?: (typeof RECEIPT_RESULTS)[number] | null;
 } & Partial<Record<ReceiptKey, string | null>>;
 
 /**
@@ -258,14 +313,53 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     {
       config: { anyEmployee: true },
       schema: {
-        body: createBody(bodyProps, ['request_type', 'device_type']),
+        body: createBody(bodyProps, ['request_type']),
       },
     },
     async (req, reply) => {
       const user = requireUser(req);
       const body = req.body;
-      await assertKnownDeviceType(body.device_type);
+      if (DISABLED_REQUEST_TYPES.includes(body.request_type)) {
+        throw badRequest('ประเภทคำขอนี้ยังไม่เปิดใช้งาน');
+      }
+      // ขออัพเกรด: เลือกอุปกรณ์ที่จับคู่กับผู้ขออยู่ (ประเภทใช้ของเครื่องนั้น ไม่รับจาก client)
+      // หรือกรอกประเภท/ชื่อ/S/N เอง (ไม่บังคับ) กรณีอุปกรณ์ไม่มีในรายชื่ออุปกรณ์
+      let deviceType = body.device_type?.trim() ?? '';
+      let upgradeDeviceId: number | null = null;
+      let upgradeName: string | null = null;
+      let upgradeSerial: string | null = null;
+      const manualName = body.upgrade_device_name?.trim() || null;
+      if (body.request_type === 'UPGRADE' && !body.upgrade_device_id) {
+        if (deviceType) await assertKnownDeviceType(deviceType);
+        upgradeName = manualName;
+        upgradeSerial = body.upgrade_device_serial?.trim() || null;
+      } else if (HELD_DEVICE_TYPES.includes(body.request_type)) {
+        // อัพเกรด (เลือกจากรายการ) / คืน: ต้องเป็นอุปกรณ์ที่จับคู่กับผู้ขออยู่ ณ ตอนส่ง
+        if (!body.upgrade_device_id) throw badRequest('กรุณาเลือกอุปกรณ์ที่ต้องการคืน');
+        const [own] = await pool.query<RowDataPacket[]>(
+          `SELECT d.device_type FROM device_assignments a JOIN devices d ON d.id = a.device_id
+           WHERE a.device_id = ? AND a.employee_id = ? AND a.returned_at IS NULL`,
+          [body.upgrade_device_id, user.id],
+        );
+        if (!own[0]) throw badRequest('อุปกรณ์ที่เลือกไม่ได้อยู่ในความดูแลของคุณ');
+        if (body.request_type === 'RETURN') {
+          // ใบขอคืนเครื่องเดียวกันที่ยังรออนุมัติอยู่ ไม่ให้ส่งซ้ำ
+          const [dup] = await pool.query<RowDataPacket[]>(
+            `SELECT request_no FROM device_requests
+             WHERE request_type = 'RETURN' AND upgrade_device_id = ? AND employee_id = ? AND status = 'PENDING'
+             LIMIT 1`,
+            [body.upgrade_device_id, user.id],
+          );
+          if (dup[0]) throw conflict(`มีใบขอคืนอุปกรณ์นี้รออนุมัติอยู่แล้ว (${dup[0].request_no})`);
+        }
+        deviceType = own[0].device_type;
+        upgradeDeviceId = body.upgrade_device_id;
+      } else {
+        if (!deviceType) throw badRequest('กรุณาเลือกประเภทอุปกรณ์');
+        await assertKnownDeviceType(deviceType);
+      }
       const returnDue = body.request_type === 'BORROW' ? (body.return_due ?? null) : null;
+      if (body.request_type === 'BORROW' && !returnDue) throw badRequest('กรุณาระบุกำหนดคืน');
       if (returnDue && body.needed_date && returnDue < body.needed_date) {
         throw badRequest('กำหนดคืนต้องไม่ก่อนวันที่ต้องการใช้งาน');
       }
@@ -283,6 +377,10 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       const fill = (field: BlankableField) => (blank.has(field) ? null : e[field]);
       const row = {
         ...body,
+        device_type: deviceType,
+        upgrade_device_id: upgradeDeviceId,
+        upgrade_device_name: upgradeName,
+        upgrade_device_serial: upgradeSerial,
         position: body.position?.trim() || null,
         quantity: body.quantity ?? null,
         needed_date: body.needed_date ?? null,
@@ -349,6 +447,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
               uniqueItems: true,
               maxItems: ACCESSORIES.length,
             },
+            receipt_result: { type: ['string', 'null'], enum: [...RECEIPT_RESULTS, null] },
           },
           [],
         ),
@@ -372,25 +471,36 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         RECEIPT_KEYS.map((k) => [k, req.body[k]?.trim() || null]),
       ) as Record<ReceiptKey, string | null>;
       if (row.request_type === 'UPGRADE') {
-        if (!detail.receipt_upgrade_items) throw badRequest('กรุณากรอกรายการอัพเกรด');
+        if (!detail.receipt_upgrade_items) throw badRequest('กรุณากรอกรายละเอียดการรับมอบอุปกรณ์');
       } else if (!detail.receipt_device_name) {
         throw badRequest('กรุณากรอกชื่ออุปกรณ์');
       }
-      // อุปกรณ์ที่เลือกจากคลัง (ไม่ใช่ใบอัพเกรด) ต้องยังว่างอยู่
-      const deviceId = row.request_type !== 'UPGRADE' ? (req.body.receipt_device_id ?? null) : null;
+      // อุปกรณ์ที่เลือกจากคลัง (เบิก/ยืม) ต้องยังว่างอยู่
+      // ใบอัพเกรด/คืนเป็นเครื่องที่ผู้ขอถืออยู่ ไม่เลือกจากคลัง
+      const fromStock = !HELD_DEVICE_TYPES.includes(row.request_type);
+      const deviceId = fromStock ? (req.body.receipt_device_id ?? null) : null;
       if (deviceId) await assertDeviceFree(deviceId);
-      // อุปกรณ์เสริม: ใบอัพเกรดไม่มี (ไม่ได้ติ๊ก = NULL)
-      const accessories =
-        row.request_type !== 'UPGRADE' ? (req.body.receipt_accessories ?? []).join(',') || null : null;
+      // อุปกรณ์เสริม (ไม่ได้ติ๊ก = NULL) ใบอัพเกรดติ๊กได้ด้วย เช่น ส่งมอบ Adapter ใหม่ · ใบคืน = ที่ได้รับคืน
+      const accessories = (req.body.receipt_accessories ?? []).join(',') || null;
+      // ผลการรับมอบใช้กับใบคืนเท่านั้น (ใบอื่นเว้นช่องให้ติ๊กเองในใบ)
+      const result = row.request_type === 'RETURN' ? (req.body.receipt_result ?? null) : null;
 
       const issuer = req.user ? `${req.user.first_name} ${req.user.last_name}` : null;
       const [res] = await pool.execute<ResultSetHeader>(
         `UPDATE device_requests
          SET issued_by = ?, issued_by_name = ?, issued_at = NOW(),
-             receipt_device_id = ?, receipt_accessories = ?,
+             receipt_device_id = ?, receipt_accessories = ?, receipt_result = ?,
              ${RECEIPT_KEYS.map((k) => `${k} = ?`).join(', ')}
          WHERE id = ? AND status = 'PENDING' AND (issued_at IS NULL OR signed_file IS NULL)`,
-        [req.user?.id ?? null, issuer, deviceId, accessories, ...RECEIPT_KEYS.map((k) => detail[k]), id],
+        [
+          req.user?.id ?? null,
+          issuer,
+          deviceId,
+          accessories,
+          result,
+          ...RECEIPT_KEYS.map((k) => detail[k]),
+          id,
+        ],
       );
       if (res.affectedRows === 0) throw conflict('ใบนี้ถูกดำเนินการไปแล้ว');
       return findRequest(id);
@@ -407,6 +517,12 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           {
             status: { type: 'string', enum: ['APPROVED', 'REJECTED'] },
             note: nullableText(255),
+            // อนุมัติใบอัพเกรด: สเปคใหม่ของเครื่อง (ไม่ส่ง = ไม่แตะช่องนั้น, ค่าว่าง = ล้างค่า)
+            device_specs: {
+              type: 'object',
+              additionalProperties: false,
+              properties: Object.fromEntries(SPEC_FIELDS.map((f) => [f, nullableText(100)])),
+            },
           },
           ['status'],
         ),
@@ -417,7 +533,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       const { status } = req.body;
       const note = req.body.note?.trim() || null;
       const [rows] = await pool.query<RowDataPacket[]>(
-        'SELECT status, issued_at, signed_file, receipt_device_id FROM device_requests WHERE id = ?',
+        'SELECT status, request_type, upgrade_device_id, issued_at, signed_file, receipt_device_id FROM device_requests WHERE id = ?',
         [id],
       );
       const row = rows[0];
@@ -433,15 +549,60 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         if (row.receipt_device_id) await assertDeviceFree(row.receipt_device_id);
       }
 
+      const specs = req.body.device_specs;
+      const updateSpecs =
+        status === 'APPROVED' && row.request_type === 'UPGRADE' && row.upgrade_device_id && specs;
+      if (specs && Object.keys(specs).length > 0 && !updateSpecs) {
+        throw badRequest('แก้สเปคได้เฉพาะตอนอนุมัติใบอัพเกรดที่เลือกอุปกรณ์จากรายชื่ออุปกรณ์');
+      }
+
       const reviewer = req.user ? `${req.user.first_name} ${req.user.last_name}` : null;
-      // เงื่อนไข status ซ้ำใน UPDATE กันกรณีผู้ขอยกเลิก/IT อีกคนดำเนินการพร้อมกัน
-      const [res] = await pool.execute<ResultSetHeader>(
-        `UPDATE device_requests
-         SET status = ?, review_note = ?, reviewed_by = ?, reviewed_by_name = ?, reviewed_at = NOW()
-         WHERE id = ? AND status = 'PENDING'`,
-        [status, note, req.user?.id ?? null, reviewer, id],
-      );
-      if (res.affectedRows === 0) throw conflict('ใบนี้ถูกดำเนินการไปแล้ว');
+      await withTransaction(async (conn) => {
+        // เงื่อนไข status ซ้ำใน UPDATE กันกรณีผู้ขอยกเลิก/IT อีกคนดำเนินการพร้อมกัน
+        const [res] = await conn.execute<ResultSetHeader>(
+          `UPDATE device_requests
+           SET status = ?, review_note = ?, reviewed_by = ?, reviewed_by_name = ?, reviewed_at = NOW()
+           WHERE id = ? AND status = 'PENDING'`,
+          [status, note, req.user?.id ?? null, reviewer, id],
+        );
+        if (res.affectedRows === 0) throw conflict('ใบนี้ถูกดำเนินการไปแล้ว');
+        if (!updateSpecs) return;
+
+        // ใบอัพเกรด: อัปเดตสเปคเครื่อง เก็บเฉพาะช่องที่ค่าเปลี่ยนจริง (เทียบกับค่าใน DB ณ ตอนนี้)
+        const [devRows] = await conn.query<RowDataPacket[]>(
+          `SELECT ${SPEC_FIELDS.join(', ')} FROM devices WHERE id = ? FOR UPDATE`,
+          [row.upgrade_device_id],
+        );
+        const dev = devRows[0];
+        if (!dev) return; // อุปกรณ์ถูกลบไปแล้ว: อนุมัติได้ แต่ไม่มีเครื่องให้อัปเดต
+        const changes = SPEC_FIELDS.flatMap((f) => {
+          if (!(f in specs)) return [];
+          const next = specs[f]?.trim() || null;
+          const prev = dev[f] ?? null;
+          return next === prev ? [] : [{ field: f, prev, next }];
+        });
+        if (changes.length === 0) return;
+        await conn.execute(
+          `UPDATE devices SET ${changes.map((c) => `${c.field} = ?`).join(', ')} WHERE id = ?`,
+          [...changes.map((c) => c.next), row.upgrade_device_id],
+        );
+        await conn.query(
+          `INSERT INTO device_upgrades
+             (device_id, request_id, field, old_value, new_value, upgraded_by, upgraded_by_name)
+           VALUES ?`,
+          [
+            changes.map((c) => [
+              row.upgrade_device_id,
+              id,
+              c.field,
+              c.prev,
+              c.next,
+              req.user?.id ?? null,
+              reviewer,
+            ]),
+          ],
+        );
+      });
       return findRequest(id);
     },
   );

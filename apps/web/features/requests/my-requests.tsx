@@ -10,6 +10,7 @@ import {
   cancelDeviceRequest,
   signedDocumentUrl,
   uploadSignedDocument,
+  upgradeDeviceText,
   type DeviceRequest,
   type SignedKind,
 } from "@/lib/api";
@@ -145,7 +146,7 @@ export function MyRequests({
   const subjectOf = (r: DeviceRequest) => (
     <DialogSubject
       title={r.request_no}
-      subtitle={`ขอ${REQUEST_TYPE_LABEL[r.request_type]} ${r.device_type} · ส่งเมื่อ ${formatDate(r.created_at)}`}
+      subtitle={`ขอ${REQUEST_TYPE_LABEL[r.request_type]} ${r.device_type}${r.upgrade_device ? ` (${upgradeDeviceText(r.upgrade_device)})` : ""} · ส่งเมื่อ ${formatDate(r.created_at)}`}
     />
   );
 
@@ -213,7 +214,14 @@ export function MyRequests({
                     <td className="px-4 py-2.5">
                       {REQUEST_TYPE_LABEL[r.request_type]}
                     </td>
-                    <td className="px-4 py-2.5">{r.device_type}</td>
+                    <td className="px-4 py-2.5">
+                      {r.device_type}
+                      {r.upgrade_device && (
+                        <span className="block text-2xs text-muted-foreground">
+                          {upgradeDeviceText(r.upgrade_device)}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-2.5">
                       <span
                         className={`whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium ${DOC_STATUS_STYLE[doc]}`}

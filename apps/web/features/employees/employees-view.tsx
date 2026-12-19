@@ -51,6 +51,7 @@ import {
   optionValues,
   withCurrent,
 } from "@/lib/constants";
+import { BorrowBadge } from "@/components/ui/borrow-badge";
 import { errorMessage, nullIfBlank } from "@/lib/utils";
 
 type EmployeeForm = {
@@ -461,8 +462,12 @@ export function EmployeesView({
                               .join(" · ")}
                           </p>
                         </div>
-                        <span className="shrink-0 text-xs text-muted-foreground">
+                        <span className="shrink-0 text-right text-xs text-muted-foreground">
                           เบิกเมื่อ {d.assigned_at}
+                          <BorrowBadge
+                            dueDate={d.due_date}
+                            className="mt-0.5 block"
+                          />
                         </span>
                       </li>
                     ))}

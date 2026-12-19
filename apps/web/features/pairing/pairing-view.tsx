@@ -22,7 +22,15 @@ import {
 } from "@/components/ui/icons";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { RequestDocLinks } from "@/features/requests/request-doc-links";
-import { docsComplete } from "@/lib/constants";
+import {
+  BORROW_BADGE,
+  REQUEST_TYPE_LABEL,
+  docsComplete,
+} from "@/lib/constants";
+import {
+  PendingReturns,
+  pendingReturns,
+} from "@/features/pairing/pending-returns";
 
 /** รายการจากใบเบิกที่เอกสารที่เซ็นยังไม่ครบ = ยังจับคู่ไม่ได้ (ใบเบิกแบบใหม่: ใบเบิกที่เซ็น · ใบเก่า: + ใบรับที่เซ็น) */
 const docsIncomplete = (item: PairingDraftItem) => !!item.request && !docsComplete(item.request);
@@ -34,7 +42,14 @@ type PairingDraftItem = {
   /** มาจากใบเบิกที่อนุมัติแล้ว (IT เลือกอุปกรณ์ไว้ตอนอนุมัติ) */
   request?: Pick<
     DeviceRequest,
-    "id" | "request_no" | "status" | "issued_at" | "has_signed" | "has_receipt"
+    | "id"
+    | "request_no"
+    | "request_type"
+    | "return_due"
+    | "status"
+    | "issued_at"
+    | "has_signed"
+    | "has_receipt"
   >;
 };
 
@@ -59,9 +74,10 @@ function requestItems(
     const approvedOn = (r.reviewed_at ?? r.created_at).slice(0, 10);
     const paired = assignments.some(
       (a) =>
-        a.device_id === device.id &&
-        a.employee_id === employee.id &&
-        a.assigned_at.slice(0, 10) >= approvedOn,
+        a.request_id === r.id ||
+        (a.device_id === device.id &&
+          a.employee_id === employee.id &&
+          a.assigned_at.slice(0, 10) >= approvedOn),
     );
     if (paired) continue;
     items.push({
@@ -71,6 +87,8 @@ function requestItems(
       request: {
         id: r.id,
         request_no: r.request_no,
+        request_type: r.request_type,
+        return_due: r.return_due,
         status: r.status,
         issued_at: r.issued_at,
         has_signed: r.has_signed,
@@ -86,12 +104,15 @@ export function PairingView({
   devices,
   assignments,
   approvedRequests,
+  returnRequests,
 }: {
   employees: Employee[];
   devices: Device[];
   assignments: DeviceAssignmentRow[];
-  /** ใบเบิกที่อนุมัติแล้วและเลือกอุปกรณ์จากคลังไว้ */
+  /** ใบเบิก/ยืมที่อนุมัติแล้วและเลือกอุปกรณ์จากคลังไว้ */
   approvedRequests: DeviceRequest[];
+  /** ใบขอคืนที่อนุมัติแล้ว (รอ IT กดบันทึกคืน) */
+  returnRequests: DeviceRequest[];
 }) {
   // ข้อมูลพนักงาน/อุปกรณ์มาจาก server ตอนเปิดหน้า ส่วนประวัติการจับคู่โหลดใหม่หลังบันทึกทุกครั้ง
   const [latestAssignments, setLatestAssignments] =
@@ -283,10 +304,13 @@ export function PairingView({
           employee_id: item.employee.id,
           assigned_at: assignedAt,
           returned_at: null,
-          // รายการจากใบเบิก: ไม่ได้ใส่หมายเหตุ = อ้างอิงเลขที่ใบเบิก
+          // รายการจากใบเบิก/ยืม: ไม่ได้ใส่หมายเหตุ = อ้างอิงเลขที่ใบ · ใบยืม API ตั้งกำหนดคืนให้
           note:
             nullIfBlank(note) ??
-            (item.request ? `ตามใบเบิก ${item.request.request_no}` : null),
+            (item.request
+              ? `ตามใบ${REQUEST_TYPE_LABEL[item.request.request_type]} ${item.request.request_no}`
+              : null),
+          request_id: item.request?.id ?? null,
         });
         successCount++;
       } catch (err) {
@@ -313,8 +337,20 @@ export function PairingView({
     setResult({ successCount, errors });
   };
 
+  // ใบขอคืนที่อนุมัติแล้วและเครื่องยังไม่ถูกบันทึกคืน
+  const returns = pendingReturns(returnRequests, latestAssignments);
+
   return (
     <div className="space-y-5">
+      <PendingReturns
+        items={returns}
+        onReturned={(saved) =>
+          setLatestAssignments((prev) =>
+            prev.map((a) => (a.id === saved.id ? saved : a)),
+          )
+        }
+      />
+
       {/* ส่วนเครื่องมือค้นหาและเลือกจับคู่ */}
       <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
         <h2 className="mb-3 text-sm font-semibold text-foreground">
@@ -559,9 +595,18 @@ export function PairingView({
                         </div>
                         {item.request && (
                           <span className="mt-1 inline-block rounded bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
-                            จากใบเบิก {item.request.request_no}
+                            จากใบ{REQUEST_TYPE_LABEL[item.request.request_type]}{" "}
+                            {item.request.request_no}
                           </span>
                         )}
+                        {item.request?.request_type === "BORROW" &&
+                          item.request.return_due && (
+                            <span
+                              className={`mt-1 ml-1 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${BORROW_BADGE.ok}`}
+                            >
+                              ยืม · กำหนดคืน {item.request.return_due}
+                            </span>
+                          )}
                         {item.request && (
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
                             <RequestDocLinks

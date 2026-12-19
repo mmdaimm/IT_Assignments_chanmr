@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS device_assignments (
   assigned_at DATE NOT NULL,
   returned_at DATE NULL,
   note        VARCHAR(255) NULL,
+  request_id  INT UNSIGNED NULL,                         -- จับคู่จากใบขอใบไหน (อ้างอิงเท่านั้น ไม่ทำ FK)
+  due_date    DATE NULL,                                 -- กำหนดคืน (เฉพาะการยืม)
   -- ค่าเป็น device_id เฉพาะแถวที่ยังไม่คืน (NULL = คืนแล้ว)
   active_device_id INT UNSIGNED
     GENERATED ALWAYS AS (IF(returned_at IS NULL, device_id, NULL)) STORED,
@@ -164,7 +166,10 @@ CREATE TABLE IF NOT EXISTS device_requests (
   phone          VARCHAR(20)  NULL,
   email          VARCHAR(255) NULL,
   request_type   ENUM('WITHDRAW','UPGRADE','BORROW','RETURN','TRANSFER') NOT NULL DEFAULT 'WITHDRAW',
-  device_type    VARCHAR(100) NOT NULL,
+  device_type    VARCHAR(100) NOT NULL,                  -- ขออัพเกรด = ประเภทของอุปกรณ์ที่เลือก
+  upgrade_device_id INT UNSIGNED NULL,                   -- ขออัพเกรด/ขอคืน: อุปกรณ์ที่ผู้ขอถืออยู่ (อ้างอิงเท่านั้น ไม่ทำ FK)
+  upgrade_device_name   VARCHAR(150) NULL,               -- ขออัพเกรดอุปกรณ์ที่ไม่มีในรายชื่อ: ชื่อที่ผู้ขอกรอกเอง
+  upgrade_device_serial VARCHAR(100) NULL,               -- ขออัพเกรดอุปกรณ์ที่ไม่มีในรายชื่อ: S/N ที่ผู้ขอกรอกเอง
   quantity       SMALLINT UNSIGNED NULL,
   needed_date    DATE NULL,
   return_due     DATE NULL,                              -- กำหนดคืน (เฉพาะคำขอยืม)
@@ -192,7 +197,8 @@ CREATE TABLE IF NOT EXISTS device_requests (
   receipt_serial        VARCHAR(100) NULL,
   receipt_code          VARCHAR(100) NULL,
   receipt_spec          VARCHAR(255) NULL,
-  receipt_accessories   SET('ADAPTER','MOUSE','KEYBOARD','BAG') NULL,  -- อุปกรณ์เสริมที่ส่งมอบพร้อมเครื่อง
+  receipt_accessories   SET('ADAPTER','MOUSE','KEYBOARD','BAG') NULL,  -- อุปกรณ์เสริมที่ส่งมอบพร้อมเครื่อง (ใบคืน = ที่ได้รับคืน)
+  receipt_result        ENUM('COMPLETE','INCOMPLETE','PROBLEM') NULL,  -- ผลการรับมอบ: ครบถ้วน/ไม่ครบ/พบปัญหา (ใบคืน)
   receipt_upgrade_items TEXT NULL,
   receipt_file          VARCHAR(255) NULL,             -- ใบรับที่เซ็นแล้ว (uploads/requests)
   receipt_mime          VARCHAR(50)  NULL,
@@ -206,6 +212,22 @@ CREATE TABLE IF NOT EXISTS device_requests (
 -- log การใช้งาน: ใคร log in/log out เมื่อไร และเพิ่ม/แก้ไข/ลบ/เปิดดูเอกสารอะไร
 -- API เป็นคนเขียน (it_support_api/src/lib/activity.ts) ดูข้อมูลการใช้งานทั่วไป (GET) ไม่เก็บ
 -- ======================================================================
+-- ประวัติการเปลี่ยนสเปคอุปกรณ์จากการอนุมัติใบขออัพเกรด (1 แถว = 1 ช่องที่เปลี่ยน)
+CREATE TABLE IF NOT EXISTS device_upgrades (
+  id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  device_id        INT UNSIGNED NOT NULL,
+  request_id       INT UNSIGNED NULL,                    -- ใบขออัพเกรดที่ทำให้เปลี่ยน
+  field            ENUM('cpu','vga','ram','hdd','monitor') NOT NULL,
+  old_value        VARCHAR(100) NULL,
+  new_value        VARCHAR(100) NULL,
+  upgraded_by      INT UNSIGNED NULL,
+  upgraded_by_name VARCHAR(201) NULL,
+  upgraded_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_upgrades_device (device_id, upgraded_at),
+  CONSTRAINT fk_upgrade_device FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+  CONSTRAINT fk_upgrade_request FOREIGN KEY (request_id) REFERENCES device_requests(id) ON DELETE SET NULL
+);
+
 CREATE TABLE IF NOT EXISTS activity_logs (
   id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   -- ผู้ใช้ (เก็บรหัส/ชื่อ ณ ตอนนั้นไว้ด้วย ไม่ทำ FK ลบพนักงานแล้วประวัติยังอยู่)

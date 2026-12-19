@@ -20,6 +20,10 @@ const SELECT_SQL = `
     DATE_FORMAT(da.assigned_at, '%Y-%m-%d') AS assigned_at,
     DATE_FORMAT(da.returned_at, '%Y-%m-%d') AS returned_at,
     da.note,
+    da.request_id,
+    DATE_FORMAT(da.due_date, '%Y-%m-%d') AS due_date,
+    r.request_no,
+    r.request_type,
     d.device_name,
     d.device_type,
     d.brand,
@@ -33,6 +37,7 @@ const SELECT_SQL = `
   FROM device_assignments da
   JOIN devices d ON d.id = da.device_id
   JOIN employees e ON e.id = da.employee_id
+  LEFT JOIN device_requests r ON r.id = da.request_id
 `;
 
 // ใช้เป็น schema ตรวจ input และเป็น whitelist ชื่อคอลัมน์ที่อนุญาตให้บันทึก
@@ -44,7 +49,10 @@ const bodyProps = {
   note: nullableText(255),
 } as const;
 
+// แก้ไขได้เฉพาะช่องเหล่านี้ (request_id/due_date ตั้งตอนสร้างจากใบขอเท่านั้น)
 const COLUMNS = Object.keys(bodyProps);
+// ตอนสร้าง: + ใบขอที่มา และกำหนดคืน (ระบบตั้งจากใบยืม ไม่รับจาก client)
+const INSERT_COLUMNS = [...COLUMNS, 'request_id', 'due_date'];
 
 type AssignmentBody = {
   device_id?: number;
@@ -52,6 +60,8 @@ type AssignmentBody = {
   assigned_at?: string;
   returned_at?: string | null;
   note?: string | null;
+  /** จับคู่จากใบขอเบิก/ยืมที่อนุมัติแล้ว (ใบยืม = ตั้งกำหนดคืนให้) */
+  request_id?: number | null;
 };
 
 const DB_MESSAGES = {
@@ -113,6 +123,21 @@ const assertRequestDocsComplete = async (deviceId: number, employeeId: number) =
   );
 };
 
+/**
+ * ใบขอที่อ้างถึงต้องอนุมัติแล้ว เป็นของพนักงานคนนี้ และ IT เลือกอุปกรณ์ชิ้นนี้ไว้ตอนออกใบ
+ * คืนกำหนดคืน (ใบยืม) ไว้ใส่ในการจับคู่
+ */
+const requestDueDate = async (requestId: number, deviceId: number, employeeId: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT request_type, DATE_FORMAT(return_due, '%Y-%m-%d') AS return_due
+       FROM device_requests
+      WHERE id = ? AND status = 'APPROVED' AND receipt_device_id = ? AND employee_id = ?`,
+    [requestId, deviceId, employeeId],
+  );
+  if (!rows[0]) throw badRequest('ใบขอที่อ้างถึงไม่ตรงกับอุปกรณ์/พนักงาน หรือยังไม่อนุมัติ');
+  return rows[0].request_type === 'BORROW' ? (rows[0].return_due as string | null) : null;
+};
+
 // วันที่คืนต้องไม่ก่อนวันที่เบิก (รูปแบบ YYYY-MM-DD เทียบแบบข้อความได้)
 const assertDates = (assignedAt?: string | null, returnedAt?: string | null) => {
   if (assignedAt && returnedAt && returnedAt < assignedAt) {
@@ -130,12 +155,23 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Body: AssignmentBody }>(
     '/',
-    { schema: { body: createBody(bodyProps, ['device_id', 'employee_id', 'assigned_at']) } },
+    {
+      schema: {
+        body: createBody(
+          { ...bodyProps, request_id: { type: ['integer', 'null'], minimum: 1 } },
+          ['device_id', 'employee_id', 'assigned_at'],
+        ),
+      },
+    },
     async (req, reply) => {
-      await assertAssignable(req.body.device_id, req.body.employee_id);
-      await assertRequestDocsComplete(req.body.device_id!, req.body.employee_id!);
+      const { device_id: deviceId, employee_id: employeeId } = req.body as Required<AssignmentBody>;
+      await assertAssignable(deviceId, employeeId);
+      await assertRequestDocsComplete(deviceId, employeeId);
       assertDates(req.body.assigned_at, req.body.returned_at);
-      const id = await insertRow('device_assignments', req.body, COLUMNS).catch((err) =>
+      const requestId = req.body.request_id ?? null;
+      const dueDate = requestId ? await requestDueDate(requestId, deviceId, employeeId) : null;
+      const row = { ...req.body, request_id: requestId, due_date: dueDate };
+      const id = await insertRow('device_assignments', row, INSERT_COLUMNS).catch((err) =>
         rethrowDbError(err, DB_MESSAGES),
       );
       return reply.code(201).send(await findAssignment(id));

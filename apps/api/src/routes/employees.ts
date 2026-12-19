@@ -102,7 +102,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
       if (!employee) throw notFound('ไม่พบพนักงาน');
 
       const [devices] = await pool.query<RowDataPacket[]>(
-        `SELECT a.id AS assignment_id, a.assigned_at,
+        `SELECT a.id AS assignment_id, a.assigned_at, a.due_date,
                 d.id AS device_id, d.device_name, d.device_type, d.brand, d.model,
                 d.serial_number, d.teamview_id
          FROM device_assignments a
