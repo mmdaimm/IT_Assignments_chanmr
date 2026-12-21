@@ -27,7 +27,7 @@ import { errorMessage } from "@/lib/utils";
 import { ConfirmDialog, DialogSubject } from "@/components/ui/confirm-dialog";
 import { EyeIcon, FileTextIcon, PrinterIcon, UploadIcon, XIcon } from "@/components/ui/icons";
 import { formatDate } from "@/features/requests/format";
-import { ReviewInfo } from "@/features/requests/review-info";
+import { DocsWaivedInfo, ReviewInfo } from "@/features/requests/review-info";
 import { RequestDocModal } from "@/features/requests/request-doc-modal";
 
 const KIND_LABEL: Record<SignedKind, string> = {
@@ -245,6 +245,7 @@ export function MyRequests({
                           )}
                         </span>
                       )}
+                      <DocsWaivedInfo request={r} />
                     </td>
                     <td className="max-w-52 px-4 py-2.5">
                       {approval ? (
@@ -302,14 +303,16 @@ export function MyRequests({
                               <PrinterIcon size={12} />
                               พิมพ์
                             </Link>
-                            <button
-                              type="button"
-                              onClick={() => openUpload(r, "receipt")}
-                              className={btnPrimary}
-                            >
-                              <UploadIcon size={12} />
-                              {r.has_receipt ? "อัปโหลดใหม่" : "อัปโหลด"}
-                            </button>
+                            {!(r.docs_locked && r.has_receipt) && (
+                              <button
+                                type="button"
+                                onClick={() => openUpload(r, "receipt")}
+                                className={btnPrimary}
+                              >
+                                <UploadIcon size={12} />
+                                {r.has_receipt ? "อัปโหลดใหม่" : "อัปโหลด"}
+                              </button>
+                            )}
                             {r.has_receipt && (
                               <ViewFile id={r.id} kind="receipt" />
                             )}

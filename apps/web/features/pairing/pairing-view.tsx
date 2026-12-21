@@ -25,15 +25,15 @@ import { RequestDocLinks } from "@/features/requests/request-doc-links";
 import {
   BORROW_BADGE,
   REQUEST_TYPE_LABEL,
-  docsComplete,
+  docsAllowPairing,
 } from "@/lib/constants";
 import {
   PendingReturns,
   pendingReturns,
 } from "@/features/pairing/pending-returns";
 
-/** รายการจากใบเบิกที่เอกสารที่เซ็นยังไม่ครบ = ยังจับคู่ไม่ได้ (ใบเบิกแบบใหม่: ใบเบิกที่เซ็น · ใบเก่า: + ใบรับที่เซ็น) */
-const docsIncomplete = (item: PairingDraftItem) => !!item.request && !docsComplete(item.request);
+/** รายการจากใบเบิกที่เอกสารที่เซ็นยังไม่ครบ = ยังจับคู่ไม่ได้ (ใบเบิกแบบใหม่: ใบเบิกที่เซ็น · ใบเก่า: + ใบรับที่เซ็น หรือ IT ปิดใบแล้ว) */
+const docsIncomplete = (item: PairingDraftItem) => !!item.request && !docsAllowPairing(item.request);
 
 type PairingDraftItem = {
   employee: Employee;
@@ -50,6 +50,7 @@ type PairingDraftItem = {
     | "issued_at"
     | "has_signed"
     | "has_receipt"
+    | "docs_waived_at"
   >;
 };
 
@@ -93,6 +94,7 @@ function requestItems(
         issued_at: r.issued_at,
         has_signed: r.has_signed,
         has_receipt: r.has_receipt,
+        docs_waived_at: r.docs_waived_at,
       },
     });
   }
@@ -136,6 +138,10 @@ export function PairingView({
   // State สำหรับ Modal ยืนยันและแจ้งเตือนผลลัพธ์
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [assignedAt, setAssignedAt] = useState(today);
+  // กำหนดคืนของรายการจากใบยืมที่ IT แก้ในหน้าต่างยืนยัน (key = device id ไม่มี = ตามใบ)
+  const [dueDates, setDueDates] = useState<Record<number, string>>({});
+  const borrowDue = (item: PairingDraftItem) =>
+    dueDates[item.device.id] ?? item.request?.return_due ?? "";
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   // ผลการบันทึกจับคู่: แสดงในหน้าต่างแจ้งผล (สำเร็จทั้งหมด / บางรายการล้มเหลว)
@@ -259,11 +265,35 @@ export function PairingView({
       return;
     }
 
-    const latest = latestAssignmentByDevice.get(dev.id) ?? null;
-    setQueue((prev) => [
-      ...prev,
-      { employee: emp, device: dev, latestAssignment: latest },
-    ]);
+    // เครื่องนี้ IT เลือกไว้ให้ใบเบิก/ยืมที่อนุมัติแล้ว (เช่น ลบออกจากตารางไปแล้วเพิ่มใหม่)
+    const fromRequest = requestItems(
+      approvedRequests,
+      employees,
+      devices,
+      latestAssignments,
+      latestAssignmentByDevice,
+    ).find((i) => i.device.id === dev.id);
+    if (fromRequest && fromRequest.employee.id === emp.id) {
+      // คนเดียวกับผู้ขอ: ใช้รายการจากใบ (มีเลขใบ/กำหนดคืน) แทนการเพิ่มเอง
+      setDismissed((prev) => {
+        const next = new Set(prev);
+        next.delete(fromRequest.request!.id);
+        return next;
+      });
+      setQueue((prev) => [...prev, fromRequest]);
+    } else {
+      const latest = latestAssignmentByDevice.get(dev.id) ?? null;
+      setQueue((prev) => [
+        ...prev,
+        { employee: emp, device: dev, latestAssignment: latest },
+      ]);
+      if (fromRequest) {
+        setNotice({
+          title: "อุปกรณ์นี้ถูกเลือกไว้ให้ใบขออื่น",
+          description: `${dev.device_name} ถูกเลือกไว้ให้ใบ${REQUEST_TYPE_LABEL[fromRequest.request!.request_type]} ${fromRequest.request!.request_no} ของ ${fromRequest.employee.first_name} ${fromRequest.employee.last_name} ตรวจสอบให้แน่ใจก่อนจับคู่ให้คนอื่น`,
+        });
+      }
+    }
 
     // ล้างเฉพาะช่องเลือกอุปกรณ์เพื่อให้เลือกชิ้นถัดไปให้พนักงานคนเดิมหรือคนใหม่ได้สะดวก
     setSelectedDevId(null);
@@ -273,6 +303,12 @@ export function PairingView({
   const handleRemoveFromQueue = (deviceId: number) => {
     const req = queue.find((item) => item.device.id === deviceId)?.request;
     if (req) setDismissed((prev) => new Set(prev).add(req.id));
+    if (req?.request_type === "BORROW") {
+      setNotice({
+        title: "นำใบยืมออกจากรายการแล้ว",
+        description: `ถ้าจับคู่เครื่องนี้ให้ผู้ขอภายหลัง ระบบจะผูกกับใบยืม ${req.request_no} และใส่กำหนดคืนให้เอง (เปิดหน้านี้ใหม่เพื่อให้รายการกลับมา)`,
+      });
+    }
     setQueue((prev) => prev.filter((item) => item.device.id !== deviceId));
   };
 
@@ -311,6 +347,9 @@ export function PairingView({
               ? `ตามใบ${REQUEST_TYPE_LABEL[item.request.request_type]} ${item.request.request_no}`
               : null),
           request_id: item.request?.id ?? null,
+          ...(item.request?.request_type === "BORROW" && {
+            due_date: borrowDue(item),
+          }),
         });
         successCount++;
       } catch (err) {
@@ -330,6 +369,7 @@ export function PairingView({
     setConfirmOpen(false);
 
     if (errors.length === 0) {
+      setDueDates({});
       setSelectedEmpId(null);
       setEmpSearch("");
       setNote("");
@@ -743,20 +783,43 @@ export function PairingView({
           subject={
             <ul className="-my-1 max-h-44 divide-y divide-border overflow-y-auto">
               {queue.map((item) => (
-                <li
-                  key={item.device.id}
-                  className="flex items-center gap-2 py-2 text-xs"
-                >
-                  <span className="min-w-0 flex-1 truncate font-semibold text-foreground">
-                    {item.device.device_name}
-                  </span>
-                  <ArrowRightIcon
-                    size={14}
-                    className="shrink-0 text-muted-foreground"
-                  />
-                  <span className="min-w-0 flex-1 truncate text-right text-muted-foreground">
-                    {item.employee.first_name} {item.employee.last_name}
-                  </span>
+                <li key={item.device.id} className="py-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate font-semibold text-foreground">
+                      {item.device.device_name}
+                    </span>
+                    <ArrowRightIcon
+                      size={14}
+                      className="shrink-0 text-muted-foreground"
+                    />
+                    <span className="min-w-0 flex-1 truncate text-right text-muted-foreground">
+                      {item.employee.first_name} {item.employee.last_name}
+                    </span>
+                  </div>
+                  {/* ใบยืม: แก้กำหนดคืนได้ (เช่น ส่งมอบช้ากว่ากำหนด) ต้องไม่ก่อนวันที่เบิก */}
+                  {item.request?.request_type === "BORROW" && (
+                    <label className="mt-1.5 flex items-center justify-between gap-2 text-sky-700 dark:text-sky-300">
+                      <span className="min-w-0 font-medium">
+                        กำหนดคืน
+                        <span className="block text-2xs font-normal text-muted-foreground">
+                          ใบยืม {item.request.request_no}
+                        </span>
+                      </span>
+                      <input
+                        type="date"
+                        required
+                        min={assignedAt}
+                        value={borrowDue(item)}
+                        onChange={(e) =>
+                          setDueDates((prev) => ({
+                            ...prev,
+                            [item.device.id]: e.target.value,
+                          }))
+                        }
+                        className={`${inputClass("sm")} !h-8 !w-auto shrink-0`}
+                      />
+                    </label>
+                  )}
                 </li>
               ))}
             </ul>

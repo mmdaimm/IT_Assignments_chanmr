@@ -4,10 +4,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import type { PoolConnection } from 'mysql2/promise';
 import { pool } from '../db';
 import { canManage } from '../lib/auth';
 import { DB_ERR, HttpError, badRequest, conflict, notFound } from '../lib/http';
-import { createBody, idParams, nullableDate, nullableText } from '../lib/schema';
+import { createBody, idParams, nullableDate, nullableText, text } from '../lib/schema';
+import { PAIRED_SQL } from '../lib/request-sql';
 import { insertRow, withTransaction } from '../lib/sql';
 import {
   REQUEST_UPLOAD_DIR,
@@ -26,7 +28,9 @@ import { assertKnownDeviceType } from './devices';
 /*   → IT พิมพ์ใบไปเซ็นส่งมอบ แล้วอนุมัติ (PATCH /:id/review) → ไปรอที่หน้าจับคู่            */
 /* - ใบเบิกแบบใหม่รวมส่วนรับมอบแล้ว ไม่มีใบรับแยก                                         */
 /* - ใบที่อนุมัติก่อนมีขั้นตอนออกใบ (issued_at = NULL) ยังใช้ใบรับแบบเดิม (POST /:id/receipt)  */
-/* - ยกเลิกได้เฉพาะผู้ขอเอง (POST /:id/cancel) ตอนที่ยังรออนุมัติ                            */
+/* - ผู้ขอยกเลิกเองได้ (POST /:id/cancel) ตอนที่ยังรออนุมัติ                                  */
+/* - IT ยกเลิกใบเบิก/ยืมที่อนุมัติแล้วแต่ยังไม่จับคู่ได้ ต้องมีเหตุผล (PATCH /:id/revoke)            */
+/* - ใบเก่าที่อนุมัติแล้วแต่เอกสารที่เซ็นไม่ครบ IT ปิดใบได้ ต้องมีเหตุผล (PATCH /:id/waive-docs)     */
 /* - ประเภทคำขอ: เบิก อัพเกรด ยืม คืน โอนย้าย · จำนวน/วันที่ต้องการใช้งานไม่บังคับ                */
 /* - ขออัพเกรด: ผู้ขอเลือกอุปกรณ์ที่ตัวเองถืออยู่ (upgrade_device_id) ประเภทอุปกรณ์ใช้ของเครื่องนั้น  */
 /*   หรือกรอกเอง (ประเภท/ชื่อ/S/N ไม่บังคับ ว่าง = เขียนเองในใบ) กรณีอุปกรณ์นอกหรือไม่ได้ลงทะเบียน  */
@@ -36,16 +40,30 @@ import { assertKnownDeviceType } from './devices';
 /* - ขอยืม: เหมือนใบเบิก แต่ต้องมีกำหนดคืน (return_due) ไม่จำกัดระยะยืม                         */
 /*   อนุมัติแล้วไปรอที่หน้าจับคู่ การจับคู่เก็บ request_id + due_date (ดู routes/assignments.ts)   */
 /* - ขอคืน: ผู้ขอเลือกอุปกรณ์ที่ตัวเองถืออยู่ (เก็บใน upgrade_device_id เหมือนใบอัพเกรด)           */
+/*   ใบผูกกับการจับคู่ที่ถืออยู่ตอนส่ง (return_assignment_id) 1 การจับคู่มีใบคืนที่ยังไม่จบได้ใบเดียว */
 /*   IT ออกใบคืน: S/N, CODE, ผลการรับมอบ (receipt_result), อุปกรณ์เสริมที่ได้รับคืน, รายละเอียด   */
 /*   อนุมัติแล้วไม่ปิดการจับคู่ให้อัตโนมัติ ไปรอที่หน้าจับคู่ให้ IT กดบันทึกคืนเอง                   */
 /*   (IT บันทึกคืนที่หน้ารายการจับคู่ได้เสมอแม้ไม่มีใบขอคืน)                                       */
 /* - กำหนดคืนใช้กับคำขอยืมเท่านั้น (ประเภทอื่นบันทึกเป็น null)                                 */
 /* ========================================================================== */
 
+/**
+ * IT ทำขั้นตอนสุดท้ายของใบเสร็จแล้ว = เปลี่ยนไฟล์ที่เซ็นไม่ได้อีก
+ * - เบิก/ยืมที่เลือกเครื่องจากคลัง: จับคู่แล้ว · คืน: บันทึกคืนแล้ว
+ * - ใบที่ไม่มีขั้นตอนจับคู่ (อัพเกรด หรือไม่ได้เลือกเครื่องจากคลัง): อนุมัติแล้ว
+ */
+const DOCS_LOCKED_SQL = `(device_requests.status = 'APPROVED' AND CASE
+  WHEN device_requests.request_type = 'RETURN' THEN NOT EXISTS (
+    SELECT 1 FROM device_assignments a
+     WHERE a.id = device_requests.return_assignment_id AND a.returned_at IS NULL)
+  WHEN device_requests.request_type <> 'UPGRADE' AND device_requests.receipt_device_id IS NOT NULL
+    THEN ${PAIRED_SQL}
+  ELSE TRUE END)`;
+
 const SELECT_SQL = `
   SELECT id, request_no, employee_id, requester_name, employee_code, department, position,
          location, phone, email, request_type, device_type, upgrade_device_id,
-         upgrade_device_name, upgrade_device_serial,
+         upgrade_device_name, upgrade_device_serial, return_assignment_id,
          CASE
            WHEN upgrade_device_id IS NOT NULL THEN
              (SELECT JSON_OBJECT('id', d.id, 'device_type', d.device_type, 'device_name', d.device_name,
@@ -72,6 +90,11 @@ const SELECT_SQL = `
          receipt_device_id, receipt_device_name, receipt_brand, receipt_model, receipt_serial, receipt_code,
          receipt_spec, receipt_accessories, receipt_result, receipt_upgrade_items,
          receipt_file IS NOT NULL AS has_receipt,
+         ${DOCS_LOCKED_SQL} AS docs_locked,
+         docs_waived_by_name, docs_waived_note,
+         DATE_FORMAT(docs_waived_at, '%Y-%m-%d %H:%i') AS docs_waived_at,
+         (SELECT DATE_FORMAT(a.returned_at, '%Y-%m-%d') FROM device_assignments a
+           WHERE a.id = device_requests.return_assignment_id) AS return_recorded_at,
          DATE_FORMAT(receipt_uploaded_at, '%Y-%m-%d %H:%i') AS receipt_uploaded_at,
          DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_at
   FROM device_requests
@@ -154,6 +177,8 @@ const COLUMNS = [
   'email',
   // blank_fields เป็นตัวเลือกของฟอร์ม ไม่ใช่คอลัมน์ในตาราง
   ...Object.keys(bodyProps).filter((k) => k !== 'blank_fields'),
+  // ขอคืน: ระบบหาเอง ไม่รับจาก client
+  'return_assignment_id',
 ];
 
 /** รายละเอียดใบรับที่ IT กรอกตอนอนุมัติ (ความยาวตรงกับคอลัมน์ใน DB และช่องในเอกสาร) */
@@ -169,9 +194,21 @@ const receiptProps = {
 type ReceiptKey = keyof typeof receiptProps;
 const RECEIPT_KEYS = Object.keys(receiptProps) as ReceiptKey[];
 
-/** อุปกรณ์ที่เลือกใส่ใบรับต้องมีอยู่ สถานะใช้งานได้ และไม่ได้ถูกจับคู่กับใครอยู่ */
-const assertDeviceFree = async (deviceId: number) => {
-  const [rows] = await pool.query<RowDataPacket[]>(
+/**
+ * อุปกรณ์ที่เลือกใส่ใบรับต้องมีอยู่ สถานะใช้งานได้ ไม่ได้ถูกจับคู่กับใครอยู่ และไม่ถูกใบอื่นจองไว้
+ * ใบที่จอง = ใบที่อนุมัติแล้วรอจับคู่ และ (ตอนออกใบ: includePending) ใบที่ออกแล้วรออนุมัติ
+ * ตอนอนุมัติไม่นับใบที่รออนุมัติ ไม่งั้นใบเก่าที่เลือกเครื่องซ้ำกันไว้จะกันกันเองจนอนุมัติไม่ได้เลย
+ * ผู้ขอที่ลาออกแล้วจับคู่ไม่ได้ ใบที่อนุมัติแล้วของคนนั้นจึงไม่นับว่าจอง
+ * ต้องเรียกใน transaction: ล็อกแถวอุปกรณ์ก่อน กัน IT 2 คนเลือกเครื่องเดียวกันพร้อมกัน
+ */
+const assertDeviceFree = async (
+  conn: PoolConnection,
+  deviceId: number,
+  requestId: number,
+  includePending: boolean,
+) => {
+  await conn.query('SELECT id FROM devices WHERE id = ? FOR UPDATE', [deviceId]);
+  const [rows] = await conn.query<RowDataPacket[]>(
     `SELECT d.status,
             EXISTS (SELECT 1 FROM device_assignments a
                     WHERE a.device_id = d.id AND a.returned_at IS NULL) AS in_use
@@ -182,7 +219,48 @@ const assertDeviceFree = async (deviceId: number) => {
   if (!d) throw badRequest('ไม่พบอุปกรณ์ที่เลือก');
   if (d.status !== 'AVAILABLE') throw badRequest('อุปกรณ์ที่เลือกอยู่ระหว่างซ่อมหรือปลดระวางแล้ว');
   if (d.in_use) throw badRequest('อุปกรณ์ที่เลือกถูกจับคู่กับพนักงานอยู่ กรุณาเลือกตัวอื่น');
+
+  const [reserved] = await conn.query<RowDataPacket[]>(
+    `SELECT device_requests.request_no
+       FROM device_requests JOIN employees e ON e.id = device_requests.employee_id
+      WHERE device_requests.receipt_device_id = ? AND device_requests.id <> ?
+        AND ((device_requests.status = 'APPROVED' AND e.status = 'ACTIVE' AND NOT ${PAIRED_SQL})
+             ${includePending ? "OR device_requests.status = 'PENDING'" : ''})
+      ORDER BY device_requests.id LIMIT 1`,
+    [deviceId, requestId],
+  );
+  if (reserved[0]) {
+    throw conflict(`อุปกรณ์นี้ถูกเลือกไว้ในใบ ${reserved[0].request_no} แล้ว กรุณาเลือกตัวอื่น`);
+  }
 };
+
+/**
+ * ใบขอคืนที่ยังไม่จบของการจับคู่นี้ (รออนุมัติ หรืออนุมัติแล้วแต่การจับคู่ยังไม่ถูกบันทึกคืน)
+ * ใช้กันส่งใบคืนซ้ำ (การจับคู่ที่ส่งมาต้องยังไม่คืนอยู่แล้ว)
+ */
+const openReturnRequest = async (assignmentId: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT request_no, status FROM device_requests
+      WHERE request_type = 'RETURN' AND return_assignment_id = ? AND status IN ('PENDING', 'APPROVED')
+      ORDER BY id LIMIT 1`,
+    [assignmentId],
+  );
+  return rows[0] as { request_no: string; status: 'PENDING' | 'APPROVED' } | undefined;
+};
+
+/** ใบขออัพเกรดเครื่องนี้ของผู้ขอที่ยังรออนุมัติ (ใช้กันขอคืนเครื่องที่กำลังขออัพเกรด) */
+const openUpgradeRequest = async (deviceId: number, employeeId: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT request_no FROM device_requests
+      WHERE request_type = 'UPGRADE' AND upgrade_device_id = ? AND employee_id = ? AND status = 'PENDING'
+      ORDER BY id LIMIT 1`,
+    [deviceId, employeeId],
+  );
+  return rows[0]?.request_no as string | undefined;
+};
+
+/** วันนี้ตามเวลาไทย (YYYY-MM-DD) container อาจตั้งเป็น UTC */
+const todayThai = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
 
 const requireUser = (req: FastifyRequest) => {
   if (!req.user) throw new HttpError(401, 'กรุณาเข้าสู่ระบบก่อนส่งใบขอเบิก');
@@ -193,9 +271,7 @@ const requireUser = (req: FastifyRequest) => {
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newRequestNo = () => {
   // วันที่ตามเวลาไทย (container อาจตั้งเป็น UTC)
-  const ymd = new Date()
-    .toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' })
-    .replaceAll('-', '');
+  const ymd = todayThai().replaceAll('-', '');
   const code = Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
   return `REQ-${ymd}-${code}`;
 };
@@ -207,6 +283,7 @@ const toClient = (row: RowDataPacket): RowDataPacket =>
     ...row,
     has_signed: row.has_signed === 1,
     has_receipt: row.has_receipt === 1,
+    docs_locked: row.docs_locked === 1,
     receipt_accessories: row.receipt_accessories ? String(row.receipt_accessories).split(',') : [],
   }) as RowDataPacket;
 
@@ -218,7 +295,9 @@ const findRequest = async (id: number) => {
 /** ใบของผู้ใช้คนนี้เท่านั้น (ใบของคนอื่นตอบเหมือนไม่มี ไม่บอกว่ามีอยู่จริง) */
 const findOwnRequest = async (id: number, userId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT id, request_no, employee_id, status, issued_at, signed_file, receipt_file FROM device_requests WHERE id = ?',
+    `SELECT id, request_no, employee_id, status, issued_at, signed_file, receipt_file,
+            ${DOCS_LOCKED_SQL} AS docs_locked
+       FROM device_requests WHERE id = ?`,
     [id],
   );
   const row = rows[0];
@@ -273,6 +352,7 @@ const UPLOAD_KINDS = {
   },
 } as const;
 type UploadKind = keyof typeof UPLOAD_KINDS;
+const DOCS_LOCKED_MSG = 'ฝ่าย IT ดำเนินการใบนี้เสร็จแล้ว เปลี่ยนไฟล์ที่เซ็นแล้วไม่ได้';
 
 /** แผนก IT เท่านั้นที่เห็นทุกใบ เปิดไฟล์ที่เซ็นของทุกคน และอนุมัติ/ไม่อนุมัติได้ */
 const canReview = (user: FastifyRequest['user']) => canManage(user);
@@ -328,6 +408,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       let upgradeDeviceId: number | null = null;
       let upgradeName: string | null = null;
       let upgradeSerial: string | null = null;
+      let returnAssignmentId: number | null = null;
       const manualName = body.upgrade_device_name?.trim() || null;
       if (body.request_type === 'UPGRADE' && !body.upgrade_device_id) {
         if (deviceType) await assertKnownDeviceType(deviceType);
@@ -337,20 +418,35 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         // อัพเกรด (เลือกจากรายการ) / คืน: ต้องเป็นอุปกรณ์ที่จับคู่กับผู้ขออยู่ ณ ตอนส่ง
         if (!body.upgrade_device_id) throw badRequest('กรุณาเลือกอุปกรณ์ที่ต้องการคืน');
         const [own] = await pool.query<RowDataPacket[]>(
-          `SELECT d.device_type FROM device_assignments a JOIN devices d ON d.id = a.device_id
-           WHERE a.device_id = ? AND a.employee_id = ? AND a.returned_at IS NULL`,
+          `SELECT a.id AS assignment_id, d.device_type
+             FROM device_assignments a JOIN devices d ON d.id = a.device_id
+            WHERE a.device_id = ? AND a.employee_id = ? AND a.returned_at IS NULL`,
           [body.upgrade_device_id, user.id],
         );
         if (!own[0]) throw badRequest('อุปกรณ์ที่เลือกไม่ได้อยู่ในความดูแลของคุณ');
+        // การจับคู่นี้มีใบขอคืนที่ยังไม่จบอยู่ (รออนุมัติ หรืออนุมัติแล้วรอ IT บันทึกคืน)
+        // ขอคืนซ้ำไม่ได้ และขออัพเกรดเครื่องที่กำลังคืนก็ไม่ได้
+        const openReturn = await openReturnRequest(own[0].assignment_id);
         if (body.request_type === 'RETURN') {
-          // ใบขอคืนเครื่องเดียวกันที่ยังรออนุมัติอยู่ ไม่ให้ส่งซ้ำ
-          const [dup] = await pool.query<RowDataPacket[]>(
-            `SELECT request_no FROM device_requests
-             WHERE request_type = 'RETURN' AND upgrade_device_id = ? AND employee_id = ? AND status = 'PENDING'
-             LIMIT 1`,
-            [body.upgrade_device_id, user.id],
+          returnAssignmentId = own[0].assignment_id;
+          if (openReturn) {
+            throw conflict(
+              openReturn.status === 'PENDING'
+                ? `มีใบขอคืนอุปกรณ์นี้รออนุมัติอยู่แล้ว (${openReturn.request_no})`
+                : `มีใบขอคืนอุปกรณ์นี้อนุมัติแล้ว รอ IT บันทึกคืน (${openReturn.request_no})`,
+            );
+          }
+          // กำลังขออัพเกรดเครื่องนี้อยู่: ยกเลิกใบอัพเกรดก่อนจึงจะขอคืนได้
+          const openUpgrade = await openUpgradeRequest(body.upgrade_device_id, user.id);
+          if (openUpgrade) {
+            throw conflict(
+              `อุปกรณ์นี้มีใบขออัพเกรดรออนุมัติอยู่ (${openUpgrade}) ยกเลิกใบนั้นก่อนจึงจะขอคืนได้`,
+            );
+          }
+        } else if (openReturn) {
+          throw conflict(
+            `อุปกรณ์นี้มีใบขอคืนค้างอยู่ (${openReturn.request_no}) จึงขออัพเกรดไม่ได้`,
           );
-          if (dup[0]) throw conflict(`มีใบขอคืนอุปกรณ์นี้รออนุมัติอยู่แล้ว (${dup[0].request_no})`);
         }
         deviceType = own[0].device_type;
         upgradeDeviceId = body.upgrade_device_id;
@@ -358,9 +454,18 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         if (!deviceType) throw badRequest('กรุณาเลือกประเภทอุปกรณ์');
         await assertKnownDeviceType(deviceType);
       }
+      // ใบคืนไม่มีจำนวน วันที่ต้องการใช้งาน และโปรแกรม (ไม่เก็บแม้ client ส่งมา)
+      const isReturn = body.request_type === 'RETURN';
+      const neededDate = isReturn ? null : (body.needed_date ?? null);
       const returnDue = body.request_type === 'BORROW' ? (body.return_due ?? null) : null;
       if (body.request_type === 'BORROW' && !returnDue) throw badRequest('กรุณาระบุกำหนดคืน');
-      if (returnDue && body.needed_date && returnDue < body.needed_date) {
+      // ผู้ขอส่งใบของตัวเอง ไม่มีกรณีต้องลงวันย้อนหลัง
+      const today = todayThai();
+      if (neededDate && neededDate < today) {
+        throw badRequest('วันที่ต้องการใช้งานต้องไม่ก่อนวันนี้');
+      }
+      if (returnDue && returnDue < today) throw badRequest('กำหนดคืนต้องไม่ก่อนวันนี้');
+      if (returnDue && neededDate && returnDue < neededDate) {
         throw badRequest('กำหนดคืนต้องไม่ก่อนวันที่ต้องการใช้งาน');
       }
 
@@ -381,9 +486,11 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         upgrade_device_id: upgradeDeviceId,
         upgrade_device_name: upgradeName,
         upgrade_device_serial: upgradeSerial,
+        return_assignment_id: returnAssignmentId,
         position: body.position?.trim() || null,
-        quantity: body.quantity ?? null,
-        needed_date: body.needed_date ?? null,
+        quantity: isReturn ? null : (body.quantity ?? null),
+        needed_date: neededDate,
+        programs: isReturn ? null : (body.programs ?? null),
         return_due: returnDue,
         employee_id: user.id,
         requester_name: `${e.first_name} ${e.last_name}`,
@@ -479,30 +586,32 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       // ใบอัพเกรด/คืนเป็นเครื่องที่ผู้ขอถืออยู่ ไม่เลือกจากคลัง
       const fromStock = !HELD_DEVICE_TYPES.includes(row.request_type);
       const deviceId = fromStock ? (req.body.receipt_device_id ?? null) : null;
-      if (deviceId) await assertDeviceFree(deviceId);
       // อุปกรณ์เสริม (ไม่ได้ติ๊ก = NULL) ใบอัพเกรดติ๊กได้ด้วย เช่น ส่งมอบ Adapter ใหม่ · ใบคืน = ที่ได้รับคืน
       const accessories = (req.body.receipt_accessories ?? []).join(',') || null;
       // ผลการรับมอบใช้กับใบคืนเท่านั้น (ใบอื่นเว้นช่องให้ติ๊กเองในใบ)
       const result = row.request_type === 'RETURN' ? (req.body.receipt_result ?? null) : null;
 
       const issuer = req.user ? `${req.user.first_name} ${req.user.last_name}` : null;
-      const [res] = await pool.execute<ResultSetHeader>(
-        `UPDATE device_requests
-         SET issued_by = ?, issued_by_name = ?, issued_at = NOW(),
-             receipt_device_id = ?, receipt_accessories = ?, receipt_result = ?,
-             ${RECEIPT_KEYS.map((k) => `${k} = ?`).join(', ')}
-         WHERE id = ? AND status = 'PENDING' AND (issued_at IS NULL OR signed_file IS NULL)`,
-        [
-          req.user?.id ?? null,
-          issuer,
-          deviceId,
-          accessories,
-          result,
-          ...RECEIPT_KEYS.map((k) => detail[k]),
-          id,
-        ],
-      );
-      if (res.affectedRows === 0) throw conflict('ใบนี้ถูกดำเนินการไปแล้ว');
+      await withTransaction(async (conn) => {
+        if (deviceId) await assertDeviceFree(conn, deviceId, id, true);
+        const [res] = await conn.execute<ResultSetHeader>(
+          `UPDATE device_requests
+           SET issued_by = ?, issued_by_name = ?, issued_at = NOW(),
+               receipt_device_id = ?, receipt_accessories = ?, receipt_result = ?,
+               ${RECEIPT_KEYS.map((k) => `${k} = ?`).join(', ')}
+           WHERE id = ? AND status = 'PENDING' AND (issued_at IS NULL OR signed_file IS NULL)`,
+          [
+            req.user?.id ?? null,
+            issuer,
+            deviceId,
+            accessories,
+            result,
+            ...RECEIPT_KEYS.map((k) => detail[k]),
+            id,
+          ],
+        );
+        if (res.affectedRows === 0) throw conflict('ใบนี้ถูกดำเนินการไปแล้ว');
+      });
       return findRequest(id);
     },
   );
@@ -533,7 +642,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       const { status } = req.body;
       const note = req.body.note?.trim() || null;
       const [rows] = await pool.query<RowDataPacket[]>(
-        'SELECT status, request_type, upgrade_device_id, issued_at, signed_file, receipt_device_id FROM device_requests WHERE id = ?',
+        'SELECT status, request_type, upgrade_device_id, employee_id, issued_at, signed_file, receipt_device_id FROM device_requests WHERE id = ?',
         [id],
       );
       const row = rows[0];
@@ -545,8 +654,6 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       if (status === 'APPROVED') {
         if (!row.issued_at) throw badRequest('ยังไม่ได้ออกใบเบิก');
         if (!row.signed_file) throw badRequest('ผู้ขอยังไม่ได้อัปโหลดใบเบิกที่เซ็นแล้ว');
-        // อุปกรณ์ที่เลือกไว้ตอนออกใบต้องยังว่างอยู่ (อาจถูกจับคู่ให้คนอื่นไประหว่างรอ)
-        if (row.receipt_device_id) await assertDeviceFree(row.receipt_device_id);
       }
 
       const specs = req.body.device_specs;
@@ -558,6 +665,22 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
 
       const reviewer = req.user ? `${req.user.first_name} ${req.user.last_name}` : null;
       await withTransaction(async (conn) => {
+        // อุปกรณ์ที่เลือกไว้ตอนออกใบต้องยังว่างอยู่ (อาจถูกจับคู่ให้คนอื่น/ใบอื่นไประหว่างรอ)
+        if (status === 'APPROVED' && row.receipt_device_id) {
+          await assertDeviceFree(conn, row.receipt_device_id, id, false);
+        }
+        // ใบอัพเกรดที่เลือกจากรายชื่อ: ผู้ขอต้องยังถือเครื่องอยู่ (อาจคืนหรือย้ายไปอยู่กับคนอื่นแล้ว)
+        // ล็อกการจับคู่ไว้ กันบันทึกคืนพร้อมกับอนุมัติ
+        if (status === 'APPROVED' && row.request_type === 'UPGRADE' && row.upgrade_device_id) {
+          const [held] = await conn.query<RowDataPacket[]>(
+            `SELECT id FROM device_assignments
+              WHERE device_id = ? AND employee_id = ? AND returned_at IS NULL FOR UPDATE`,
+            [row.upgrade_device_id, row.employee_id],
+          );
+          if (!held[0]) {
+            throw conflict('ผู้ขอไม่ได้ถืออุปกรณ์นี้แล้ว จึงอนุมัติใบอัพเกรดไม่ได้ กรุณาเลือกไม่อนุมัติ');
+          }
+        }
         // เงื่อนไข status ซ้ำใน UPDATE กันกรณีผู้ขอยกเลิก/IT อีกคนดำเนินการพร้อมกัน
         const [res] = await conn.execute<ResultSetHeader>(
           `UPDATE device_requests
@@ -607,6 +730,68 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  // แผนก IT ยกเลิกใบเบิก/ยืมที่อนุมัติแล้วแต่ยังไม่จับคู่ (เช่น เครื่องเสีย ผู้ขอเปลี่ยนใจ) เพื่อปล่อยเครื่องที่จองไว้
+  // เก็บชื่อผู้ยกเลิก/เหตุผลในช่องผลตรวจของใบ (ผู้อนุมัติเดิมดูได้ในบันทึกการใช้งาน)
+  // ไม่ใช่ anyEmployee = เฉพาะแผนก IT
+  app.patch<{ Params: { id: number }; Body: { note: string } }>(
+    '/:id/revoke',
+    { schema: { params: idParams, body: createBody({ note: text(255) }, ['note']) } },
+    async (req) => {
+      const { id } = req.params;
+      const note = req.body.note.trim();
+      if (!note) throw badRequest('กรุณาระบุเหตุผล');
+      const [rows] = await pool.query<RowDataPacket[]>(
+        'SELECT status, request_type, receipt_device_id FROM device_requests WHERE id = ?',
+        [id],
+      );
+      const row = rows[0];
+      if (!row) throw notFound('ไม่พบใบขอเบิก');
+      if (
+        row.status !== 'APPROVED' ||
+        !row.receipt_device_id ||
+        HELD_DEVICE_TYPES.includes(row.request_type)
+      ) {
+        throw conflict('ยกเลิกได้เฉพาะใบเบิก/ใบยืมที่อนุมัติแล้วและรอจับคู่อุปกรณ์');
+      }
+      const reviewer = req.user ? `${req.user.first_name} ${req.user.last_name}` : null;
+      const [res] = await pool.execute<ResultSetHeader>(
+        `UPDATE device_requests
+            SET status = 'CANCELLED', cancelled_at = NOW(), review_note = ?,
+                reviewed_by = ?, reviewed_by_name = ?, reviewed_at = NOW()
+          WHERE id = ? AND status = 'APPROVED' AND NOT ${PAIRED_SQL}`,
+        [note, req.user?.id ?? null, reviewer, id],
+      );
+      if (res.affectedRows === 0) throw conflict('ใบนี้จับคู่อุปกรณ์ไปแล้ว ยกเลิกไม่ได้');
+      return findRequest(id);
+    },
+  );
+
+  // แผนก IT ปิดใบเก่าที่อนุมัติแล้วแต่ไม่มีใบเบิก/ใบรับที่เซ็น (เช่น กระดาษหาย) เพื่อให้จับคู่เครื่องนั้นได้
+  // ใบเบิกแบบใหม่ต้องมีใบที่เซ็นก่อนอนุมัติ จึงใช้ไม่ได้ ผู้ขอยังอัปโหลดเอกสารที่ขาดตามทีหลังได้
+  // ไม่ใช่ anyEmployee = เฉพาะแผนก IT
+  app.patch<{ Params: { id: number }; Body: { note: string } }>(
+    '/:id/waive-docs',
+    { schema: { params: idParams, body: createBody({ note: text(255) }, ['note']) } },
+    async (req) => {
+      const { id } = req.params;
+      const note = req.body.note.trim();
+      if (!note) throw badRequest('กรุณาระบุเหตุผล');
+      const reviewer = req.user ? `${req.user.first_name} ${req.user.last_name}` : null;
+      const [res] = await pool.execute<ResultSetHeader>(
+        `UPDATE device_requests
+            SET docs_waived_by = ?, docs_waived_by_name = ?, docs_waived_at = NOW(), docs_waived_note = ?
+          WHERE id = ? AND status = 'APPROVED' AND docs_waived_at IS NULL
+            AND (signed_file IS NULL OR (issued_at IS NULL AND receipt_file IS NULL))`,
+        [req.user?.id ?? null, reviewer, note, id],
+      );
+      if (res.affectedRows === 0) {
+        if (!(await findRequest(id))) throw notFound('ไม่พบใบขอเบิก');
+        throw conflict('ปิดได้เฉพาะใบที่อนุมัติแล้วและเอกสารที่เซ็นยังไม่ครบ');
+      }
+      return findRequest(id);
+    },
+  );
+
   // ผู้ขออัปโหลดไฟล์ที่เซ็นแล้ว (PDF/JPG/PNG) อัปโหลดใหม่ได้ (แทนไฟล์เดิม) ช่วงสถานะที่อัปโหลดได้ดู UPLOAD_KINDS
   const uploadSigned = async (req: FastifyRequest<{ Params: { id: number } }>, kind: UploadKind) => {
     const k = UPLOAD_KINDS[kind];
@@ -614,6 +799,8 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     const { id } = req.params;
     const row = await findOwnRequest(id, user.id);
     if (!(k.statuses as readonly string[]).includes(row.status)) throw conflict(k.notAllowed);
+    // เปลี่ยนไฟล์ได้จนกว่า IT จะจับคู่อุปกรณ์ ส่วนใบเก่าที่ยังไม่มีไฟล์อัปโหลดตามได้เสมอ
+    if (row.docs_locked && row[k.file]) throw conflict(DOCS_LOCKED_MSG);
     // ใบเบิกพิมพ์ไปเซ็นได้หลัง IT ออกใบ / ใบรับมีเฉพาะใบเก่าที่อนุมัติก่อนมีขั้นตอนออกใบ
     if (kind === 'signed' && row.status === 'PENDING' && !row.issued_at) {
       throw conflict('รอฝ่าย IT ออกใบเบิกก่อน จึงพิมพ์ไปเซ็นและอัปโหลดได้');
@@ -650,12 +837,13 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     await fs.writeFile(signedPath(fileName), data);
 
     // บันทึก DB ก่อน แล้วค่อยลบไฟล์เก่า: ถ้า DB ล้มเหลวไฟล์เดิมยังอยู่ครบ
-    // เงื่อนไข status ซ้ำใน UPDATE กันกรณีสถานะเปลี่ยนระหว่างอัปโหลด
+    // เงื่อนไขซ้ำใน UPDATE กันกรณีสถานะเปลี่ยนหรือ IT จับคู่ระหว่างอัปโหลด
     let res: ResultSetHeader;
     try {
       [res] = await pool.execute<ResultSetHeader>(
         `UPDATE device_requests SET ${k.file} = ?, ${k.mime} = ?, ${k.at} = NOW()
-         WHERE id = ? AND status IN (${k.statuses.map(() => '?').join(', ')})`,
+         WHERE id = ? AND status IN (${k.statuses.map(() => '?').join(', ')})
+           AND (${k.file} IS NULL OR NOT ${DOCS_LOCKED_SQL})`,
         [fileName, part.mimetype, id, ...k.statuses],
       );
     } catch (err) {
@@ -664,7 +852,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     }
     if (res.affectedRows === 0) {
       await fs.rm(signedPath(fileName), { force: true });
-      throw conflict(k.notAllowed);
+      throw conflict('สถานะของใบนี้เปลี่ยนไประหว่างอัปโหลด กรุณาโหลดหน้าใหม่');
     }
     const oldFile = row[k.file] as string | null;
     if (oldFile) await fs.rm(signedPath(oldFile), { force: true });

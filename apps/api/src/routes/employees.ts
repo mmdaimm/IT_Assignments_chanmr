@@ -4,7 +4,7 @@ import { pool } from '../db';
 import { DB_ERR, conflict, notFound, rethrowDbError } from '../lib/http';
 import { createBody, idParams, nullableText, patchBody, text } from '../lib/schema';
 import { count, insertRow, updateRow } from '../lib/sql';
-import { endAllSessions } from '../lib/auth';
+import { canManage, endAllSessions, type SessionUser } from '../lib/auth';
 
 type EmployeeInput = {
   employee_code: string;
@@ -24,6 +24,13 @@ const SELECT_COLUMNS =
 
 // MySQL คืน (x IS NOT NULL) เป็น 0/1 แปลงเป็น boolean
 const withLineFlag = <T extends RowDataPacket>(row: T) => ({ ...row, line_linked: row.line_linked === 1 });
+
+/**
+ * เบอร์โทรเห็นได้เฉพาะแผนก IT (แผนกอื่นได้ null) เพราะรหัสพนักงาน + เบอร์โทรใช้ยืนยันตัวตอนผูก LINE
+ * เบอร์ของตัวเองดูได้ที่ GET /profile
+ */
+const hidePhone = <T extends RowDataPacket>(row: T, user: SessionUser | null) =>
+  canManage(user) ? row : { ...row, phone: null };
 
 const STATUS = { type: 'string', enum: ['ACTIVE', 'INACTIVE'] } as const;
 
@@ -89,7 +96,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
          ORDER BY e.employee_code`,
         params,
       );
-      return rows.map(withLineFlag);
+      return rows.map((row) => hidePhone(withLineFlag(row), req.user));
     },
   );
 
@@ -111,7 +118,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
          ORDER BY a.assigned_at`,
         [req.params.id],
       );
-      return { ...employee, devices };
+      return { ...hidePhone(employee, req.user), devices };
     },
   );
 

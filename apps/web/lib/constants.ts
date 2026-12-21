@@ -166,6 +166,7 @@ export type DocStatus =
   | "WAIT_APPROVAL"
   | "WAIT_RECEIPT"
   | "COMPLETE"
+  | "WAIVED"
   | "REJECTED"
   | "CANCELLED";
 
@@ -179,10 +180,13 @@ export const hasReceipt = (r: Pick<DeviceRequest, "status" | "issued_at">) =>
 /**
  * ยกเลิก = ยกเลิกการขอ, IT ไม่อนุมัติ = ไม่อนุมัติ
  * รออนุมัติ: ยังไม่ออกใบ = รอ IT ออกใบเบิก → ยังไม่มีใบที่เซ็น = รอผู้ขอเซ็น → มีแล้ว = รออนุมัติ
- * อนุมัติแล้ว: ใบเก่าที่ยังไม่มีใบเบิก/ใบรับที่เซ็น = รอเอกสารนั้น ที่เหลือ = เอกสารครบถ้วน
+ * อนุมัติแล้ว: ใบเก่าที่ยังไม่มีใบเบิก/ใบรับที่เซ็น = รอเอกสารนั้น (IT ปิดใบแล้ว = ยกเว้นเอกสาร) ที่เหลือ = เอกสารครบถ้วน
  */
 export const docStatusOf = (
-  r: Pick<DeviceRequest, "status" | "issued_at" | "has_signed" | "has_receipt">,
+  r: Pick<
+    DeviceRequest,
+    "status" | "issued_at" | "has_signed" | "has_receipt" | "docs_waived_at"
+  >,
 ): DocStatus => {
   if (r.status === "CANCELLED") return "CANCELLED";
   if (r.status === "REJECTED") return "REJECTED";
@@ -190,13 +194,19 @@ export const docStatusOf = (
     if (!r.issued_at) return "WAIT_ISSUE";
     return r.has_signed ? "WAIT_APPROVAL" : "WAIT_REQUEST";
   }
-  if (!r.has_signed) return "WAIT_REQUEST";
-  return hasReceipt(r) && !r.has_receipt ? "WAIT_RECEIPT" : "COMPLETE";
+  if (docsComplete(r)) return "COMPLETE";
+  if (r.docs_waived_at) return "WAIVED";
+  return r.has_signed ? "WAIT_RECEIPT" : "WAIT_REQUEST";
 };
 
-/** เอกสารครบพอจับคู่ได้: มีใบเบิกที่เซ็น และ (ใบเก่า) มีใบรับที่เซ็น */
+/** เอกสารที่เซ็นครบ: มีใบเบิกที่เซ็น และ (ใบเก่า) มีใบรับที่เซ็น */
 export const docsComplete = (r: Pick<DeviceRequest, "issued_at" | "has_signed" | "has_receipt">) =>
   r.has_signed && (!!r.issued_at || r.has_receipt);
+
+/** จับคู่ได้: เอกสารครบ หรือ IT ปิดใบเก่าโดยยกเว้นเอกสารแล้ว (ตรงกับที่ API ตรวจ) */
+export const docsAllowPairing = (
+  r: Pick<DeviceRequest, "issued_at" | "has_signed" | "has_receipt" | "docs_waived_at">,
+) => docsComplete(r) || !!r.docs_waived_at;
 
 export const DOC_STATUSES: DocStatus[] = [
   "WAIT_ISSUE",
@@ -204,6 +214,7 @@ export const DOC_STATUSES: DocStatus[] = [
   "WAIT_APPROVAL",
   "WAIT_RECEIPT",
   "COMPLETE",
+  "WAIVED",
   "REJECTED",
   "CANCELLED",
 ];
@@ -214,6 +225,7 @@ export const DOC_STATUS_LABEL: Record<DocStatus, string> = {
   WAIT_APPROVAL: "รออนุมัติ",
   WAIT_RECEIPT: "รอใบรับ (แบบเดิม)",
   COMPLETE: "เอกสารครบถ้วน",
+  WAIVED: "ยกเว้นเอกสาร",
   REJECTED: "ไม่อนุมัติ",
   CANCELLED: "ยกเลิกการขอ",
 };
@@ -224,6 +236,7 @@ export const DOC_STATUS_STYLE: Record<DocStatus, string> = {
   WAIT_APPROVAL: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   WAIT_RECEIPT: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
   COMPLETE: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  WAIVED: "bg-teal-500/10 text-teal-700 dark:text-teal-300",
   REJECTED: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
   CANCELLED: "bg-slate-500/10 text-slate-600 dark:text-slate-300",
 };
@@ -237,9 +250,15 @@ export function approvalDisplay(r: Pick<DeviceRequest, "status">) {
   };
 }
 
-/** ผู้ขออัปโหลดใบเบิกที่เซ็นได้: หลัง IT ออกใบเบิก (ใบเก่าที่อนุมัติไปก่อนอัปโหลดตามได้) */
-export const canUploadSigned = (r: Pick<DeviceRequest, "status" | "issued_at">) =>
-  (r.status === "PENDING" && !!r.issued_at) || r.status === "APPROVED";
+/**
+ * ผู้ขออัปโหลดใบเบิกที่เซ็นได้: หลัง IT ออกใบเบิก เปลี่ยนไฟล์ได้จนกว่า IT จะจับคู่อุปกรณ์ (docs_locked)
+ * ใบเก่าที่อนุมัติไปก่อนและยังไม่มีไฟล์ อัปโหลดตามได้
+ */
+export const canUploadSigned = (
+  r: Pick<DeviceRequest, "status" | "issued_at" | "has_signed" | "docs_locked">,
+) =>
+  (r.status === "PENDING" && !!r.issued_at) ||
+  (r.status === "APPROVED" && !(r.docs_locked && r.has_signed));
 
 /** ผู้ขอพิมพ์ใบเบิกไปเซ็นได้หลัง IT ออกใบแล้ว (ใบที่ยกเลิกพิมพ์ไม่ได้) */
 export const canPrintRequest = (r: Pick<DeviceRequest, "status" | "issued_at">) =>

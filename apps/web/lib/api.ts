@@ -269,6 +269,8 @@ export type AssignmentInput = {
   note?: string | null;
   /** ตอนสร้าง: จับคู่จากใบเบิก/ยืมที่อนุมัติแล้ว (ใบยืม = API ตั้งกำหนดคืนให้) */
   request_id?: number | null;
+  /** ตอนสร้างจากใบยืม: กำหนดคืนที่ IT แก้ (ไม่ส่ง = ใช้กำหนดคืนตามใบ) */
+  due_date?: string | null;
 };
 
 // API คืนข้อมูลพนักงานโดยไม่มี device_count
@@ -403,6 +405,10 @@ export type ProfileDevice = Device & {
   assignment_id: number;
   assigned_at: string;
   assignment_note: string | null;
+  /** ใบขอคืนที่ยังไม่จบของเครื่องนี้ (รออนุมัติ/รอ IT บันทึกคืน) ขอคืนซ้ำไม่ได้ */
+  open_return_no: string | null;
+  /** ใบขออัพเกรดเครื่องนี้ที่รออนุมัติ (ขอคืนไม่ได้จนกว่าจะยกเลิก) */
+  open_upgrade_no: string | null;
   /** กำหนดคืน (เฉพาะการยืม) */
   due_date: string | null;
   pictures: DevicePicture[];
@@ -468,6 +474,8 @@ export type DeviceRequest = {
   /** ขออัพเกรดอุปกรณ์ที่ไม่มีในรายชื่ออุปกรณ์: ชื่อ/S/N ที่ผู้ขอกรอกเอง */
   upgrade_device_name: string | null;
   upgrade_device_serial: string | null;
+  /** ขอคืน: การจับคู่ที่ผู้ขอถืออยู่ตอนส่งใบ (ใช้หาว่ารอบันทึกคืนอยู่ไหม) */
+  return_assignment_id: number | null;
   /**
    * อุปกรณ์ที่ขออัพเกรด: จากรายชื่ออุปกรณ์ (ข้อมูลปัจจุบัน) หรือที่ผู้ขอกรอกเอง (id = null)
    * null = ใบประเภทอื่น / อุปกรณ์ถูกลบไปแล้ว
@@ -510,6 +518,14 @@ export type DeviceRequest = {
   receipt_upgrade_items: string | null;
   /** อัปโหลดใบรับที่เซ็นแล้วหรือยัง (เปิดไฟล์ด้วย signedDocumentUrl(id, "receipt")) */
   has_receipt: boolean;
+  /** IT จับคู่/ดำเนินการเสร็จแล้ว เปลี่ยนไฟล์ที่เซ็นไม่ได้ */
+  docs_locked: boolean;
+  /** IT ปิดใบเก่าที่เอกสารที่เซ็นไม่ครบ (ยกเว้นเอกสาร) เมื่อ YYYY-MM-DD HH:mm (null = ไม่ได้ยกเว้น) */
+  docs_waived_at: string | null;
+  docs_waived_by_name: string | null;
+  docs_waived_note: string | null;
+  /** ใบคืน: วันที่ IT บันทึกคืนเครื่องของใบนี้แล้ว (null = ยังไม่คืน / ใบประเภทอื่น) */
+  return_recorded_at: string | null;
   receipt_uploaded_at: string | null;
   /** YYYY-MM-DD HH:mm */
   created_at: string;
@@ -645,6 +661,14 @@ export const reviewDeviceRequest = (
     note,
     ...(deviceSpecs ? { device_specs: deviceSpecs } : {}),
   });
+
+/** IT ยกเลิกใบเบิก/ยืมที่อนุมัติแล้วแต่ยังไม่จับคู่ (ต้องมีเหตุผล) ปล่อยเครื่องที่จองไว้ */
+export const revokeDeviceRequest = (id: number, note: string) =>
+  send<DeviceRequest>("PATCH", `/requests/${id}/revoke`, { note });
+
+/** IT ปิดใบเก่าที่อนุมัติแล้วแต่เอกสารที่เซ็นไม่ครบ (ต้องมีเหตุผล) */
+export const waiveRequestDocs = (id: number, note: string) =>
+  send<DeviceRequest>("PATCH", `/requests/${id}/waive-docs`, { note });
 
 /* ---------------------------- บันทึกการใช้งาน ---------------------------- */
 

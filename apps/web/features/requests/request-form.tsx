@@ -133,6 +133,19 @@ export function RequestForm({
       ? myDevices[0]
       : (myDevices.find((d) => String(d.id) === form.upgrade_device_id) ?? null);
 
+  // เครื่องที่ขอคืน/อัพเกรดไม่ได้ตอนนี้ (ตรงกับที่ API ตรวจ) คืนเหตุผล หรือ null = เลือกได้
+  // ขอคืน: มีใบขอคืนค้างอยู่ หรือมีใบขออัพเกรดรออนุมัติ · ขออัพเกรด: มีใบขอคืนค้างอยู่
+  const heldLock = (d: (typeof myDevices)[number]) =>
+    d.open_return_no
+      ? `มีใบขอคืนค้างอยู่ ${d.open_return_no}`
+      : isReturn && d.open_upgrade_no
+        ? `มีใบขออัพเกรดรออนุมัติ ${d.open_upgrade_no}`
+        : null;
+  const heldDevice = upgradeManual
+    ? null
+    : (myDevices.find((d) => d.id === upgradeDevice?.id) ?? null);
+  const heldLockText = heldDevice ? heldLock(heldDevice) : null;
+
   const set = <K extends keyof Form>(key: K, value: Form[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
   const field = (key: Exclude<keyof Form, "request_type" | "upgrade_manual">) => ({
@@ -179,6 +192,10 @@ export function RequestForm({
     }
     if (isUpgrade && !upgradeManual && !upgradeDevice) {
       setError("กรุณาเลือกอุปกรณ์ที่ต้องการอัพเกรด");
+      return;
+    }
+    if (pickHeld && heldLockText) {
+      setError(`อุปกรณ์นี้${heldLockText} จึง${isReturn ? "ขอคืน" : "ขออัพเกรด"}ไม่ได้`);
       return;
     }
     if (isReturn && !upgradeDevice) {
@@ -279,8 +296,14 @@ export function RequestForm({
       receipt_spec: null,
       receipt_accessories: [],
       receipt_result: null,
+      return_assignment_id: null,
       receipt_upgrade_items: null,
       has_receipt: false,
+      docs_locked: false,
+      docs_waived_at: null,
+      docs_waived_by_name: null,
+      docs_waived_note: null,
+      return_recorded_at: null,
       receipt_uploaded_at: null,
       created_at: `${now.toLocaleDateString("en-CA")} ${now.toTimeString().slice(0, 5)}`,
     };
@@ -443,18 +466,33 @@ export function RequestForm({
               >
                 {myDevices.length === 1 ? (
                   // มีเครื่องเดียว แสดงเลย ไม่ต้องเลือก
-                  <p className="flex min-h-10 items-center rounded-lg border border-border bg-muted/40 px-3 text-[13px] font-medium text-foreground">
-                    {myDevices[0].device_type} · {upgradeDeviceText(myDevices[0])}
-                  </p>
+                  <>
+                    <p className="flex min-h-10 items-center rounded-lg border border-border bg-muted/40 px-3 text-[13px] font-medium text-foreground">
+                      {myDevices[0].device_type} · {upgradeDeviceText(myDevices[0])}
+                    </p>
+                    {heldLockText && (
+                      <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">
+                        อุปกรณ์นี้{heldLockText} จึง{isReturn ? "ขอคืน" : "ขออัพเกรด"}ไม่ได้
+                        {heldDevice?.open_return_no
+                          ? " (รอ IT ดำเนินการใบขอคืน)"
+                          : " (ยกเลิกใบขออัพเกรดก่อนจึงจะขอคืนได้)"}
+                      </p>
+                    )}
+                  </>
                 ) : (
                   <SelectInput
                     required
                     {...field("upgrade_device_id")}
                     placeholder="- เลือกอุปกรณ์ของคุณ -"
-                    options={myDevices.map((d) => ({
-                      value: String(d.id),
-                      label: `${d.device_type} · ${upgradeDeviceText(d)}`,
-                    }))}
+                    options={myDevices.map((d) => {
+                      // เครื่องที่มีใบขอคืนค้าง / ใบอัพเกรดรออนุมัติ (ตอนขอคืน) เลือกไม่ได้
+                      const lock = heldLock(d);
+                      return {
+                        value: String(d.id),
+                        label: `${d.device_type} · ${upgradeDeviceText(d)}${lock ? ` (${lock})` : ""}`,
+                        disabled: !!lock,
+                      };
+                    })}
                   />
                 )}
               </Field>

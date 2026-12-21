@@ -23,7 +23,7 @@ export function DevicePicker({
   devices: Device[];
   /** ประเภทที่ผู้ขอขอ: แสดงก่อน */
   preferType: string;
-  /** อุปกรณ์ที่ถูกเลือกใส่ใบเบิกอื่นแล้ว: id -> เลขที่ใบ (เตือน ไม่บล็อก) */
+  /** อุปกรณ์ที่ถูกเลือกใส่ใบเบิกอื่นแล้ว: id -> เลขที่ใบ (แสดงคำเตือน API ไม่ให้ออกใบซ้ำ) */
   takenBy: Map<number, string>;
   value: string;
   maxLength: number;

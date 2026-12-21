@@ -391,18 +391,23 @@ export function EmployeesView({
                   value: viewing.location,
                   icon: MapPinIcon,
                 },
-                {
-                  label: "เบอร์โทร",
-                  icon: PhoneIcon,
-                  value: viewing.phone && (
-                    <a
-                      href={`tel:${viewing.phone}`}
-                      className="hover:text-primary hover:underline"
-                    >
-                      {viewing.phone}
-                    </a>
-                  ),
-                },
+                // เบอร์โทรแสดงเฉพาะแผนก IT (API ไม่ส่งให้แผนกอื่น)
+                ...(canManage
+                  ? [
+                      {
+                        label: "เบอร์โทร",
+                        icon: PhoneIcon,
+                        value: viewing.phone && (
+                          <a
+                            href={`tel:${viewing.phone}`}
+                            className="hover:text-primary hover:underline"
+                          >
+                            {viewing.phone}
+                          </a>
+                        ),
+                      },
+                    ]
+                  : []),
                 {
                   label: "บัญชี LINE (ใช้ log in)",
                   icon: Link2Icon,

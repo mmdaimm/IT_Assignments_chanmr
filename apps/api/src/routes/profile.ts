@@ -43,7 +43,16 @@ async function loadProfile(employeeId: number) {
     `SELECT a.id AS assignment_id, a.assigned_at, a.note AS assignment_note, a.due_date,
             d.id, d.device_name, d.device_type, d.brand, d.model, d.serial_number,
             d.teamview_id, d.color, d.cpu, d.vga, d.ram, d.hdd, d.monitor,
-            d.purchase_date, d.warranty_expiry, d.status, d.notes
+            d.purchase_date, d.warranty_expiry, d.status, d.notes,
+            -- ใบขอคืนที่ยังไม่จบของการจับคู่นี้ (ฟอร์มขอคืนเลือกเครื่องนี้ซ้ำไม่ได้)
+            (SELECT r.request_no FROM device_requests r
+              WHERE r.request_type = 'RETURN' AND r.return_assignment_id = a.id
+                AND r.status IN ('PENDING', 'APPROVED')
+              ORDER BY r.id LIMIT 1) AS open_return_no,
+            (SELECT r.request_no FROM device_requests r
+              WHERE r.request_type = 'UPGRADE' AND r.upgrade_device_id = a.device_id
+                AND r.employee_id = a.employee_id AND r.status = 'PENDING'
+              ORDER BY r.id LIMIT 1) AS open_upgrade_no
      FROM device_assignments a
      JOIN devices d ON d.id = a.device_id
      WHERE a.employee_id = ? AND a.returned_at IS NULL

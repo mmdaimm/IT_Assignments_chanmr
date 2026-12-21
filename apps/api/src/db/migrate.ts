@@ -337,6 +337,37 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       await addColumnIfMissing('device_assignments', 'due_date', 'DATE NULL AFTER request_id');
     },
   },
+  {
+    // ใบขอคืนผูกกับการจับคู่ที่ผู้ขอถืออยู่ตอนส่งใบ (กันใบคืนเก่าไปจับกับการจับคู่ครั้งใหม่ของเครื่องเดิม)
+    name: 'device_requests_return_assignment',
+    run: async () => {
+      const added = await addColumnIfMissing(
+        'device_requests',
+        'return_assignment_id',
+        'INT UNSIGNED NULL AFTER upgrade_device_serial',
+      );
+      if (!added) return;
+      // ใบคืนที่มีอยู่แล้ว: ใช้การจับคู่ล่าสุดของเครื่อง+ผู้ขอที่เริ่มก่อนหรือในวันที่ส่งใบ
+      await pool.query(`
+        UPDATE device_requests r
+           SET return_assignment_id = (
+                 SELECT a.id FROM device_assignments a
+                  WHERE a.device_id = r.upgrade_device_id AND a.employee_id = r.employee_id
+                    AND a.assigned_at <= DATE(r.created_at)
+                  ORDER BY a.assigned_at DESC, a.id DESC LIMIT 1)
+         WHERE r.request_type = 'RETURN' AND r.return_assignment_id IS NULL`);
+    },
+  },
+  {
+    // IT ปิดใบเก่าที่เอกสารที่เซ็นไม่ครบ (ยกเว้นเอกสาร) เก็บว่าใคร เมื่อไร เพราะอะไร
+    name: 'device_requests_docs_waived',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'docs_waived_by', 'INT UNSIGNED NULL');
+      await addColumnIfMissing('device_requests', 'docs_waived_by_name', 'VARCHAR(201) NULL');
+      await addColumnIfMissing('device_requests', 'docs_waived_at', 'DATETIME NULL');
+      await addColumnIfMissing('device_requests', 'docs_waived_note', 'VARCHAR(255) NULL');
+    },
+  },
 ];
 
 /**

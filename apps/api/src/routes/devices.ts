@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { RowDataPacket } from 'mysql2';
+import type { PoolConnection } from 'mysql2/promise';
 import fs from 'fs/promises';
 import path from 'path';
 import { pool } from '../db';
@@ -13,6 +14,7 @@ import {
   patchBody,
   text,
 } from '../lib/schema';
+import { PAIRED_SQL } from '../lib/request-sql';
 import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
 import {
   DEVICE_UPLOAD_DIR,
@@ -66,6 +68,29 @@ export const assertKnownDeviceType = async (type: unknown) => {
   if (n === 0) throw badRequest('ไม่พบประเภทอุปกรณ์นี้ในหน้า Setting');
 };
 
+/**
+ * ปลดระวางเครื่องที่อยู่ในใบเบิก/ยืมที่อนุมัติแล้วรอจับคู่ไม่ได้ ไม่งั้นใบนั้นจับคู่ไม่ได้และค้างตลอดไป
+ * (เครื่องที่ปลดระวางอยู่แล้ว แก้ข้อมูลช่องอื่นได้ตามปกติ) ล็อกแถวอุปกรณ์กันอนุมัติใบพร้อมกัน
+ */
+const assertNotAwaitingPairing = async (conn: PoolConnection, deviceId: number) => {
+  const [devices] = await conn.query<RowDataPacket[]>(
+    'SELECT status FROM devices WHERE id = ? FOR UPDATE',
+    [deviceId],
+  );
+  if (!devices[0] || devices[0].status === 'RETIRED') return;
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT request_no FROM device_requests
+      WHERE receipt_device_id = ? AND status = 'APPROVED' AND NOT ${PAIRED_SQL}
+      ORDER BY id`,
+    [deviceId],
+  );
+  if (rows.length > 0) {
+    throw conflict(
+      `อุปกรณ์นี้อยู่ในใบที่อนุมัติแล้วรอจับคู่ (${rows.map((r) => r.request_no).join(', ')}) กรุณายกเลิกใบนั้นที่หน้าจัดการใบเบิกอุปกรณ์ก่อนปลดระวาง`,
+    );
+  }
+};
+
 const devicesRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', async () => {
     const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM devices ORDER BY id DESC');
@@ -91,6 +116,7 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       const { id } = req.params;
       await assertKnownDeviceType(req.body.device_type);
       await withTransaction(async (conn) => {
+        if (req.body.status === 'RETIRED') await assertNotAwaitingPairing(conn, id);
         const found = await updateRow('devices', id, req.body, COLUMNS, conn).catch((err) =>
           rethrowDbError(err, DB_MESSAGES),
         );

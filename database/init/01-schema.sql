@@ -170,6 +170,7 @@ CREATE TABLE IF NOT EXISTS device_requests (
   upgrade_device_id INT UNSIGNED NULL,                   -- ขออัพเกรด/ขอคืน: อุปกรณ์ที่ผู้ขอถืออยู่ (อ้างอิงเท่านั้น ไม่ทำ FK)
   upgrade_device_name   VARCHAR(150) NULL,               -- ขออัพเกรดอุปกรณ์ที่ไม่มีในรายชื่อ: ชื่อที่ผู้ขอกรอกเอง
   upgrade_device_serial VARCHAR(100) NULL,               -- ขออัพเกรดอุปกรณ์ที่ไม่มีในรายชื่อ: S/N ที่ผู้ขอกรอกเอง
+  return_assignment_id  INT UNSIGNED NULL,               -- ขอคืน: การจับคู่ (device_assignments.id) ที่ผู้ขอถืออยู่ตอนส่งใบ
   quantity       SMALLINT UNSIGNED NULL,
   needed_date    DATE NULL,
   return_due     DATE NULL,                              -- กำหนดคืน (เฉพาะคำขอยืม)
@@ -185,6 +186,11 @@ CREATE TABLE IF NOT EXISTS device_requests (
   reviewed_by_name   VARCHAR(201) NULL,
   reviewed_at        DATETIME NULL,
   review_note        VARCHAR(255) NULL,                  -- เหตุผล (บังคับตอนไม่อนุมัติ)
+  -- IT ปิดใบเก่าที่เอกสารที่เซ็นไม่ครบ (ยกเว้นเอกสาร ต้องมีเหตุผล) NULL = ไม่ได้ยกเว้น
+  docs_waived_by      INT UNSIGNED NULL,
+  docs_waived_by_name VARCHAR(201) NULL,
+  docs_waived_at      DATETIME NULL,
+  docs_waived_note    VARCHAR(255) NULL,
   -- IT ออกใบเบิก (ใส่รายละเอียดอุปกรณ์ลงส่วนรับมอบของใบ) ก่อนผู้ขอพิมพ์ไปเซ็น
   issued_by          INT UNSIGNED NULL,
   issued_by_name     VARCHAR(201) NULL,

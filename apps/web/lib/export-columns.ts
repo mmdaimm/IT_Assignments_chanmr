@@ -151,6 +151,9 @@ export const REQUEST_EXPORT_COLUMNS: XlsxColumn<DeviceRequest>[] = [
   { header: "ตรวจโดย", value: (r) => r.reviewed_by_name },
   { header: "ตรวจเมื่อ", value: (r) => r.reviewed_at, width: 17 },
   { header: "หมายเหตุ IT", value: (r) => r.review_note, width: 30 },
+  { header: "ปิดใบโดยยกเว้นเอกสาร", value: (r) => r.docs_waived_by_name, width: 20 },
+  { header: "ปิดใบเมื่อ", value: (r) => r.docs_waived_at, width: 17 },
+  { header: "เหตุผลที่ยกเว้นเอกสาร", value: (r) => r.docs_waived_note, width: 30 },
 ];
 
 export const ACTIVITY_EXPORT_COLUMNS: XlsxColumn<ActivityLog>[] = [

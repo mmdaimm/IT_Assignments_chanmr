@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import {
   issueDeviceRequest,
   reviewDeviceRequest,
+  revokeDeviceRequest,
+  waiveRequestDocs,
   type Accessory,
   type Device,
   type DeviceRequest,
@@ -30,6 +32,7 @@ import {
   REQUEST_TYPE_LABEL,
   approvalDisplay,
   docStatusOf,
+  docsAllowPairing,
   hasMonitor,
   hasReceipt,
   hasSpecs,
@@ -58,7 +61,7 @@ import {
   deviceLabel,
   deviceSpec,
 } from "@/features/request-handling/device-picker";
-import { ReviewInfo } from "@/features/requests/review-info";
+import { DocsWaivedInfo, ReviewInfo } from "@/features/requests/review-info";
 import { RequestDocLinks } from "@/features/requests/request-doc-links";
 
 /* ========================================================================== */
@@ -66,7 +69,9 @@ import { RequestDocLinks } from "@/features/requests/request-doc-links";
 /* 1. ผู้ขอส่งคำขอ → IT หาอุปกรณ์แล้ว "ออกใบเบิก" (ใส่รายละเอียดอุปกรณ์ ยังไม่อนุมัติ)      */
 /* 2. ผู้ขอพิมพ์ใบเบิกไปเซ็นแล้วอัปโหลดกลับ                                           */
 /* 3. IT พิมพ์ใบเบิก (ระบบใส่วันที่ส่งมอบเป็นวันที่พิมพ์) เซ็นส่งมอบ แล้วกดอนุมัติ           */
-/* - ไม่อนุมัติได้ทุกเมื่อที่ยังรออนุมัติ (ต้องมีเหตุผล) ยกเลิกได้เฉพาะผู้ขอเอง              */
+/* - ไม่อนุมัติได้ทุกเมื่อที่ยังรออนุมัติ (ต้องมีเหตุผล) ผู้ขอยกเลิกเองได้ช่วงนี้              */
+/* - ใบเบิก/ยืมที่อนุมัติแล้วแต่ยังไม่จับคู่ IT ยกเลิกได้ (ต้องมีเหตุผล) เครื่องที่จองไว้กลับมาว่าง     */
+/* - ใบเก่าที่อนุมัติแล้วแต่เอกสารที่เซ็นไม่ครบ IT ปิดใบได้ (ต้องมีเหตุผล) เพื่อให้จับคู่เครื่องนั้นได้   */
 /* - ใบยืม: เหมือนใบเบิก (เลือกอุปกรณ์จากคลัง) อนุมัติแล้วไปรอจับคู่ พร้อมกำหนดคืน            */
 /* - ใบคืน: เครื่องที่ผู้ขอถืออยู่ IT กรอกผลการรับมอบ/อุปกรณ์เสริมที่ได้รับคืน                  */
 /*   อนุมัติแล้วไปรอที่หน้าจับคู่ให้กดบันทึกคืน                                               */
@@ -78,6 +83,7 @@ const DOC_CARD: Record<DocStatus, string> = {
   WAIT_APPROVAL: "border-sky-500/40 text-sky-700 dark:text-sky-300",
   WAIT_RECEIPT: "border-violet-500/40 text-violet-700 dark:text-violet-300",
   COMPLETE: "border-emerald-500/40 text-emerald-700 dark:text-emerald-300",
+  WAIVED: "border-teal-500/40 text-teal-700 dark:text-teal-300",
   REJECTED: "border-rose-500/40 text-rose-700 dark:text-rose-300",
   CANCELLED: "border-slate-400/40 text-slate-600 dark:text-slate-300",
 };
@@ -139,6 +145,45 @@ const SPEC_ROWS: {
   { key: "vga", label: "VGA", category: "VGA" },
   { key: "monitor", label: "Monitor", category: "MONITOR" },
 ];
+
+/** ใบเบิก/ยืมที่อนุมัติแล้วและจองเครื่องในคลังไว้ แต่ยังไม่จับคู่ (docs_locked = จับคู่แล้ว) */
+const awaitingPairing = (r: DeviceRequest) =>
+  r.status === "APPROVED" && !!r.receipt_device_id && !r.docs_locked;
+
+/** ใบเก่าที่อนุมัติแล้วแต่ใบเบิก/ใบรับที่เซ็นยังไม่ครบ และ IT ยังไม่ปิดใบ */
+const docsMissing = (r: DeviceRequest) =>
+  r.status === "APPROVED" && !docsAllowPairing(r);
+
+/** งานที่ต้องกรอกเหตุผลกับใบที่อนุมัติแล้ว: ยกเลิกใบที่ยังไม่จับคู่ / ปิดใบเก่าที่เอกสารไม่ครบ */
+type ReasonKind = "revoke" | "waive";
+const REASON: Record<
+  ReasonKind,
+  {
+    send: (id: number, note: string) => Promise<DeviceRequest>;
+    title: string;
+    note: string;
+    confirm: string;
+    busy: string;
+    placeholder: string;
+  }
+> = {
+  revoke: {
+    send: revokeDeviceRequest,
+    title: "ยกเลิก{doc}ที่อนุมัติแล้ว?",
+    note: "ใบนี้จะออกจากรายการรอจับคู่ และเครื่องที่จองไว้จะเลือกให้ใบอื่นได้ ยกเลิกแล้วย้อนกลับไม่ได้ ผู้ขอต้องส่งคำขอใหม่",
+    confirm: "ยกเลิก{doc}",
+    busy: "กำลังยกเลิก...",
+    placeholder: "เช่น เครื่องเสียก่อนส่งมอบ (ผู้ขอจะเห็นเหตุผลนี้)",
+  },
+  waive: {
+    send: waiveRequestDocs,
+    title: "ปิดใบเก่าโดยไม่ต้องมีเอกสาร?",
+    note: "ใช้กับใบเก่าที่ไม่มีใบที่เซ็นแล้ว เช่น กระดาษหาย ปิดแล้วจะจับคู่เครื่องในใบนี้ให้ผู้ขอได้ ระบบเก็บชื่อคุณและเหตุผลไว้ และย้อนกลับไม่ได้",
+    confirm: "ปิดใบ",
+    busy: "กำลังบันทึก...",
+    placeholder: "เช่น ใบรับฉบับกระดาษหาย (ผู้ขอจะเห็นเหตุผลนี้)",
+  },
+};
 
 type SpecForm = Record<SpecField, string>;
 
@@ -255,6 +300,11 @@ export function HandleRequestsView({
   const [receiptResult, setReceiptResult] = useState<ReceiptResult | null>(
     null,
   );
+  // หน้าต่างกรอกเหตุผล: ยกเลิกใบที่ยังไม่จับคู่ / ปิดใบเก่าที่เอกสารไม่ครบ
+  const [reasoning, setReasoning] = useState<{
+    kind: ReasonKind;
+    request: DeviceRequest;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -326,12 +376,12 @@ export function HandleRequestsView({
     });
   };
 
-  // อุปกรณ์ที่ถูกเลือกใส่ใบเบิกอื่นที่ยังไม่ปิด (ยังว่างในคลังเพราะไม่ได้จับคู่ให้) เตือนตอนเลือกซ้ำ
+  // อุปกรณ์ที่ใบอื่นจองไว้ (รออนุมัติ หรืออนุมัติแล้วรอจับคู่) เตือนตอนเลือกซ้ำ ใบที่จับคู่ไปแล้วไม่นับ
   const takenBy = new Map(
     items
       .filter(
         (r) =>
-          (r.status === "APPROVED" || r.status === "PENDING") &&
+          (r.status === "PENDING" || awaitingPairing(r)) &&
           r.receipt_device_id &&
           r.id !== issuing?.id,
       )
@@ -417,10 +467,36 @@ export function HandleRequestsView({
     }
   };
 
+  const openReason = (kind: ReasonKind, request: DeviceRequest) => {
+    setReasoning({ kind, request });
+    setNote("");
+    setError(null);
+  };
+
+  const handleReason = async () => {
+    if (!reasoning) return;
+    const reason = note.trim();
+    if (!reason) {
+      setError("กรุณาระบุเหตุผล");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      saved(await REASON[reasoning.kind].send(reasoning.request.id, reason));
+      setReasoning(null);
+    } catch (err) {
+      setError(errorMessage(err, "บันทึกรายการไม่สำเร็จ"));
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <>
       {/* สรุปจำนวนตามสถานะเอกสาร กดเพื่อกรอง */}
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
         {DOC_STATUSES.map((doc) => {
           const n = items.filter((r) => docStatusOf(r) === doc).length;
           const active = list.appliedFilter2 === doc;
@@ -576,6 +652,7 @@ export function HandleRequestsView({
                           )}
                         </span>
                       )}
+                      <DocsWaivedInfo request={r} />
                     </td>
                     <td className="max-w-56 px-4 py-3">
                       {approval ? (
@@ -636,6 +713,28 @@ export function HandleRequestsView({
                             </button>
                           </>
                         )}
+                        {awaitingPairing(r) && (
+                          <button
+                            type="button"
+                            title="อนุมัติแล้วแต่ยังไม่จับคู่อุปกรณ์"
+                            onClick={() => openReason("revoke", r)}
+                            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 px-2 text-2xs font-medium text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                          >
+                            <XIcon size={12} />
+                            ยกเลิก{docName(r)}
+                          </button>
+                        )}
+                        {docsMissing(r) && (
+                          <button
+                            type="button"
+                            title="ใบเก่าที่ไม่มีเอกสารที่เซ็นแล้ว"
+                            onClick={() => openReason("waive", r)}
+                            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 text-2xs font-medium text-foreground transition-colors hover:bg-muted"
+                          >
+                            <CheckCircleIcon size={12} />
+                            ปิดใบเก่า
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -665,7 +764,9 @@ export function HandleRequestsView({
               : reviewing.request.request_type === "UPGRADE"
                 ? "ตรวจใบที่ผู้ขอเซ็นแล้ว พิมพ์ใบอัพเกรด และเซ็นส่งมอบก่อนอนุมัติ ใบอัพเกรดไม่ต้องจับคู่ใหม่ (ผู้ขอใช้เครื่องเดิม)"
                 : reviewing.request.request_type === "RETURN"
-                  ? "ตรวจใบที่ผู้ขอเซ็นแล้วและรับเครื่องคืนก่อนอนุมัติ อนุมัติแล้วใบจะไปรอที่หน้าจับคู่อุปกรณ์ ให้กดบันทึกคืนที่นั่น (ระบบไม่บันทึกคืนให้อัตโนมัติ)"
+                  ? reviewing.request.return_recorded_at
+                    ? `เครื่องนี้บันทึกคืนแล้วเมื่อ ${formatDate(reviewing.request.return_recorded_at)} อนุมัติแล้วไม่ต้องบันทึกคืนอีก (ใบจะไม่ขึ้นที่หน้าจับคู่อุปกรณ์)`
+                    : "ตรวจใบที่ผู้ขอเซ็นแล้วและรับเครื่องคืนก่อนอนุมัติ อนุมัติแล้วใบจะไปรอที่หน้าจับคู่อุปกรณ์ ให้กดบันทึกคืนที่นั่น (ระบบไม่บันทึกคืนให้อัตโนมัติ)"
                   : `ตรวจใบที่ผู้ขอเซ็นแล้ว พิมพ์${docName(reviewing.request)} (ระบบใส่วันที่ส่งมอบเป็นวันที่พิมพ์) และเซ็นส่งมอบก่อนอนุมัติ อนุมัติแล้วใบจะไปรอที่หน้าจับคู่อุปกรณ์${reviewing.request.request_type === "BORROW" ? " (จับคู่แล้วระบบใส่กำหนดคืนตามใบยืมให้)" : ""}`
           }
           error={error}
@@ -704,6 +805,47 @@ export function HandleRequestsView({
                   ? "ผู้ขอจะเห็นเหตุผลนี้ในรายการใบขอเบิกของตัวเอง"
                   : "เช่น ส่งมอบอุปกรณ์แล้ว"
               }
+              className={`${inputClass("sm")} h-auto py-2 leading-relaxed`}
+            />
+          </label>
+        </ConfirmDialog>
+      )}
+
+      {reasoning && (
+        <ConfirmDialog
+          tone="warning"
+          title={REASON[reasoning.kind].title.replace(
+            "{doc}",
+            docName(reasoning.request),
+          )}
+          subject={
+            <DialogSubject
+              title={reasoning.request.request_no}
+              subtitle={`${reasoning.request.requester_name} · ${reasoning.request.receipt_device_name ?? requestSummary(reasoning.request)}`}
+            />
+          }
+          note={REASON[reasoning.kind].note}
+          error={error}
+          confirmLabel={REASON[reasoning.kind].confirm.replace(
+            "{doc}",
+            docName(reasoning.request),
+          )}
+          busyLabel={REASON[reasoning.kind].busy}
+          cancelLabel="ปิด"
+          busy={busy}
+          onConfirm={handleReason}
+          onClose={() => !busy && setReasoning(null)}
+        >
+          <label className="mt-4 block">
+            <span className="mb-1.5 block text-xs font-semibold text-foreground">
+              เหตุผล<span className="ml-0.5 text-rose-500">*</span>
+            </span>
+            <textarea
+              rows={3}
+              maxLength={255}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={REASON[reasoning.kind].placeholder}
               className={`${inputClass("sm")} h-auto py-2 leading-relaxed`}
             />
           </label>

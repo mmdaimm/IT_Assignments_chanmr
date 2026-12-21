@@ -62,7 +62,7 @@ export function TextInput({
   return <input type="text" {...props} className={`${inputClass(size)} ${className}`} />;
 }
 
-type Option = string | { value: string; label: string };
+type Option = string | { value: string; label: string; disabled?: boolean };
 
 /** dropdown จากรายการตัวเลือก placeholder = ตัวเลือกแรกค่าว่าง */
 export function SelectInput({
@@ -80,9 +80,10 @@ export function SelectInput({
     <select {...props} className={`${inputClass(size)} ${className}`}>
       {placeholder !== undefined && <option value="">{placeholder}</option>}
       {options.map((o) => {
-        const { value, label } = typeof o === "string" ? { value: o, label: o } : o;
+        const { value, label, disabled } =
+          typeof o === "string" ? { value: o, label: o, disabled: false } : o;
         return (
-          <option key={value} value={value}>
+          <option key={value} value={value} disabled={disabled}>
             {label}
           </option>
         );

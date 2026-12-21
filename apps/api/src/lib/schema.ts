@@ -6,7 +6,8 @@ export const idParams = {
   properties: { id: { type: 'integer', minimum: 1 } },
 } as const;
 
-export const DATE_PATTERN = '^\\d{4}-\\d{2}-\\d{2}$';
+// ปีเริ่มที่ 1000 (ค่าต่ำสุดที่ MySQL DATE รองรับ)
+export const DATE_PATTERN = '^[1-9]\\d{3}-\\d{2}-\\d{2}$';
 
 /** ข้อความบังคับกรอก (ความยาวตามคอลัมน์ใน DB) */
 export const text = (maxLength: number) =>
@@ -16,8 +17,8 @@ export const text = (maxLength: number) =>
 export const nullableText = (maxLength?: number) =>
   ({ type: ['string', 'null'], ...(maxLength && { maxLength }) }) as const;
 
-/** วันที่ YYYY-MM-DD */
-export const date = { type: 'string', pattern: DATE_PATTERN } as const;
+/** วันที่ YYYY-MM-DD ที่มีอยู่จริง (format: date ไม่รับ เช่น 2024-02-31 ไม่งั้น MySQL error กลายเป็น 500) */
+export const date = { type: 'string', pattern: DATE_PATTERN, format: 'date' } as const;
 
 /** วันที่ YYYY-MM-DD หรือ null */
 export const nullableDate = {

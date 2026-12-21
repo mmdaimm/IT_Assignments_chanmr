@@ -39,6 +39,8 @@ const ROUTES: Record<string, Described> = {
   'POST /requests/:id/cancel': { action: 'UPDATE', text: 'ยกเลิกใบขอเบิก' },
   'PATCH /requests/:id/issue': { action: 'UPDATE', text: 'ออกใบเบิก' },
   'PATCH /requests/:id/review': { action: 'UPDATE', text: 'ตรวจใบขอเบิก' },
+  'PATCH /requests/:id/revoke': { action: 'UPDATE', text: 'ยกเลิกใบที่อนุมัติแล้ว' },
+  'PATCH /requests/:id/waive-docs': { action: 'UPDATE', text: 'ปิดใบเก่าที่เอกสารไม่ครบ (ยกเว้นเอกสาร)' },
   'POST /requests/:id/signed': { action: 'UPDATE', text: 'อัปโหลดใบเบิกที่เซ็นแล้ว' },
   'POST /requests/:id/receipt': { action: 'UPDATE', text: 'อัปโหลดใบรับที่เซ็นแล้ว' },
   'GET /requests/:id/signed': { action: 'VIEW', text: 'เปิดดูใบเบิกที่เซ็นแล้ว' },

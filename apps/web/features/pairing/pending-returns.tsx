@@ -16,7 +16,8 @@ import { RequestDocLinks } from "@/features/requests/request-doc-links";
 
 /* ========================================================================== */
 /* ใบขอคืนที่อนุมัติแล้ว รอ IT กดบันทึกคืน (ระบบไม่บันทึกคืนให้อัตโนมัติ)                    */
-/* ใบหายไปจากรายการเองเมื่อการจับคู่ของเครื่องนั้นถูกบันทึกคืนแล้ว (จากที่นี่หรือหน้ารายการจับคู่) */
+/* ใบผูกกับการจับคู่ที่ผู้ขอถืออยู่ตอนส่งใบ (return_assignment_id) ใบหายไปเองเมื่อการจับคู่นั้น    */
+/* ถูกบันทึกคืนแล้ว (จากที่นี่หรือหน้ารายการจับคู่) จับคู่เครื่องเดิมใหม่ภายหลังใบเก่าไม่กลับมา        */
 /* ========================================================================== */
 
 type PendingReturn = {
@@ -24,17 +25,14 @@ type PendingReturn = {
   assignment: DeviceAssignmentRow;
 };
 
-/** จับคู่ใบขอคืนกับการจับคู่ที่ยังไม่คืนของเครื่อง/ผู้ขอคนนั้น */
+/** ใบขอคืนที่การจับคู่ของใบ (ตอนส่งใบ) ยังไม่ถูกบันทึกคืน */
 export function pendingReturns(
   requests: DeviceRequest[],
   assignments: DeviceAssignmentRow[],
 ): PendingReturn[] {
   return requests.flatMap((request) => {
     const assignment = assignments.find(
-      (a) =>
-        a.returned_at === null &&
-        a.device_id === request.upgrade_device_id &&
-        a.employee_id === request.employee_id,
+      (a) => a.id === request.return_assignment_id && a.returned_at === null,
     );
     return assignment ? [{ request, assignment }] : [];
   });
