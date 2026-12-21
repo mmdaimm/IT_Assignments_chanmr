@@ -36,7 +36,6 @@ export function useTableList<T>(
     searchText,
     filter1,
     filter2,
-    filter3,
     sortBy,
     groupBy,
   }: {
@@ -44,8 +43,6 @@ export function useTableList<T>(
     searchText: (item: T) => (string | null | undefined)[];
     filter1?: FilterFn<T>;
     filter2?: FilterFn<T>;
-    /** ตัวกรองที่ 3 (ไม่บังคับ แสดงเมื่อส่ง filter3Options ให้ FilterToolbarCard) */
-    filter3?: FilterFn<T>;
     /**
      * ค่าที่บอกว่าแถวไหนใหม่กว่า (ค่ามาก = ใหม่) เทียบทีละตัวตามลำดับ เช่น [วันที่, id]
      * ไม่ส่งมา = ไม่มีปุ่มเรียง ใช้ลำดับจาก API
@@ -60,7 +57,7 @@ export function useTableList<T>(
 ) {
   const [newestFirst, setNewestFirst] = useState(true);
   // ค่าที่กำลังพิมพ์/เลือกในแถบค้นหา (ยังไม่มีผลจนกดค้นหา)
-  const [draft, setDraft] = useState({ query: "", f1: ALL, f2: ALL, f3: ALL });
+  const [draft, setDraft] = useState({ query: "", f1: ALL, f2: ALL });
   const [applied, setApplied] = useState(draft);
   const [quickSearch, setQuickSearch] = useState("");
   const [pageSize, setPageSize] = useState(10);
@@ -73,7 +70,6 @@ export function useTableList<T>(
     const rows = items.filter((item) => {
       if (filter1 && applied.f1 !== ALL && !filter1(item, applied.f1)) return false;
       if (filter2 && applied.f2 !== ALL && !filter2(item, applied.f2)) return false;
-      if (filter3 && applied.f3 !== ALL && !filter3(item, applied.f3)) return false;
       if (qs.length === 0) return true;
       const text = searchText(item).filter(Boolean).join(" ").toLowerCase();
       return qs.every((q) => text.includes(q));
@@ -117,8 +113,6 @@ export function useTableList<T>(
       onFilter1Change: (f1: string) => setDraft((d) => ({ ...d, f1 })),
       filter2: draft.f2,
       onFilter2Change: (f2: string) => setDraft((d) => ({ ...d, f2 })),
-      filter3: draft.f3,
-      onFilter3Change: (f3: string) => setDraft((d) => ({ ...d, f3 })),
       onSearchSubmit: (e: FormEvent) => {
         e.preventDefault();
         setApplied(draft);

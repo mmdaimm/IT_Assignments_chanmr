@@ -27,10 +27,6 @@ export function FilterToolbarCard({
   onFilter2Change,
   filter2DefaultLabel,
   filter2Options,
-  filter3,
-  onFilter3Change,
-  filter3DefaultLabel,
-  filter3Options,
   onSearchSubmit,
   onOpenAdd,
   onExport,
@@ -44,28 +40,23 @@ export function FilterToolbarCard({
   filter1Options: SelectOption[];
   filter2: string;
   onFilter2Change: (val: string) => void;
-  filter2DefaultLabel: string;
-  filter2Options: SelectOption[];
-  /** ตัวกรองที่ 3 (ไม่บังคับ ไม่ส่ง filter3Options = ไม่แสดง) */
-  filter3?: string;
-  onFilter3Change?: (val: string) => void;
-  filter3DefaultLabel?: string;
-  filter3Options?: SelectOption[];
+  /** ตัวกรองที่ 2 (ไม่บังคับ ไม่ส่ง filter2Options = ไม่แสดง) */
+  filter2DefaultLabel?: string;
+  filter2Options?: SelectOption[];
   onSearchSubmit: (e: React.FormEvent) => void;
   onOpenAdd?: () => void;
   /** ส่งออกรายการที่กรองอยู่เป็น Excel (ไม่ส่ง = ไม่มีปุ่ม) */
   onExport?: () => void;
 }) {
-  // มีตัวกรองที่ 3: ย่อช่องค้นหาและตัวกรองให้พอดีแถวเดียว
-  const hasFilter3 = filter3Options !== undefined;
-  const filterSpan = hasFilter3 ? "md:col-span-2" : "md:col-span-3";
+  // ไม่มีตัวกรองที่ 2: ขยายช่องค้นหาและพื้นที่ปุ่มแทน
+  const hasFilter2 = filter2Options !== undefined;
   return (
     <section className="rounded-xl border border-border bg-card p-5 shadow-card">
       <h2 className="mb-3.5 text-sm font-semibold text-foreground">
         เครื่องมือค้นหา
       </h2>
       <form onSubmit={onSearchSubmit} className="grid gap-3 md:grid-cols-12">
-        <div className={hasFilter3 ? "md:col-span-3" : "md:col-span-4"}>
+        <div className={hasFilter2 ? "md:col-span-4" : "md:col-span-6"}>
           <input
             type="text"
             value={query}
@@ -75,7 +66,7 @@ export function FilterToolbarCard({
           />
         </div>
 
-        <div className={filterSpan}>
+        <div className="md:col-span-3">
           <select
             value={filter1}
             onChange={(e) => onFilter1Change(e.target.value)}
@@ -90,30 +81,15 @@ export function FilterToolbarCard({
           </select>
         </div>
 
-        <div className={filterSpan}>
-          <select
-            value={filter2}
-            onChange={(e) => onFilter2Change(e.target.value)}
-            className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none transition-colors focus:border-primary"
-          >
-            <option value="all">{filter2DefaultLabel}</option>
-            {filter2Options.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {hasFilter3 && (
-          <div className={filterSpan}>
+        {hasFilter2 && (
+          <div className="md:col-span-3">
             <select
-              value={filter3 ?? "all"}
-              onChange={(e) => onFilter3Change?.(e.target.value)}
+              value={filter2}
+              onChange={(e) => onFilter2Change(e.target.value)}
               className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none transition-colors focus:border-primary"
             >
-              <option value="all">{filter3DefaultLabel}</option>
-              {filter3Options.map((opt) => (
+              <option value="all">{filter2DefaultLabel}</option>
+              {filter2Options.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -123,7 +99,7 @@ export function FilterToolbarCard({
         )}
 
         <div
-          className={`flex flex-wrap items-center gap-2 md:justify-end ${hasFilter3 ? "md:col-span-3" : "md:col-span-2"}`}
+          className={`flex flex-wrap items-center gap-2 md:justify-end ${hasFilter2 ? "md:col-span-2" : "md:col-span-3"}`}
         >
           <button
             type="submit"
@@ -207,6 +183,7 @@ export function TableCardShell({
   onPageChange,
   newestFirst,
   onToggleSort,
+  actions,
   children,
 }: {
   pageSize: number;
@@ -221,6 +198,8 @@ export function TableCardShell({
   /** ไม่ส่ง onToggleSort มา = ไม่มีปุ่มเรียงข้อมูล */
   newestFirst?: boolean;
   onToggleSort?: () => void;
+  /** ปุ่มเพิ่มเติมบนแถบหัวตาราง ต่อจากปุ่มเรียงข้อมูล */
+  actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const startEntry = totalCount === 0 ? 0 : (currentPage - 1) * pageSize + 1;
@@ -229,7 +208,7 @@ export function TableCardShell({
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-4">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>แสดงรายการ :</span>
           <select
             value={pageSize}
@@ -251,6 +230,7 @@ export function TableCardShell({
               <span>{newestFirst ? "NEW → OLD" : "OLD → NEW"}</span>
             </button>
           )}
+          {actions}
         </div>
 
         {onQuickSearchChange && (

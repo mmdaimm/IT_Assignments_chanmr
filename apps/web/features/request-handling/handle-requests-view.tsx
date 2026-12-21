@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { useMemo, Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   issueDeviceRequest,
@@ -28,7 +28,6 @@ import {
   DOC_STATUS_LABEL,
   DOC_STATUS_STYLE,
   RECEIPT_RESULTS,
-  REQUEST_STATUS_LABEL,
   REQUEST_TYPE_LABEL,
   approvalDisplay,
   docName,
@@ -97,9 +96,6 @@ const REQUEST_TYPE_FILTER = (
   label: `ขอ${REQUEST_TYPE_LABEL[t]}`,
 }));
 
-/** ตัวกรองการอนุมัติ (ใบที่ยกเลิกแล้วไม่มีผลอนุมัติ) */
-const APPROVAL_FILTER: RequestStatus[] = ["PENDING", "APPROVED", "REJECTED"];
-
 /** รออนุมัติขึ้นก่อน ใบที่ยกเลิกอยู่ท้ายสุด */
 const APPROVAL_ORDER: Record<RequestStatus, number> = {
   PENDING: 0,
@@ -154,6 +150,15 @@ const awaitingPairing = (r: DeviceRequest) =>
 /** ใบเก่าที่อนุมัติแล้วแต่ใบเบิก/ใบรับที่เซ็นยังไม่ครบ และ IT ยังไม่ปิดใบ */
 const docsMissing = (r: DeviceRequest) =>
   r.status === "APPROVED" && !docsAllowPairing(r);
+
+/**
+ * ใบที่เสร็จสิ้นแล้ว: เบิก/ยืมจับคู่แล้ว · คืนบันทึกคืนแล้ว · อัพเกรดอนุมัติแล้ว · ไม่อนุมัติ/ยกเลิก
+ * ใบเก่าที่ไม่ได้เลือกเครื่องจากคลังและเอกสารยังไม่ครบ = ยังไม่จบ (รอเอกสารหรือให้ IT ปิดใบ)
+ */
+const isDone = (r: DeviceRequest) =>
+  r.status === "REJECTED" ||
+  r.status === "CANCELLED" ||
+  (r.docs_locked && (!!r.receipt_device_id || !docsMissing(r)));
 
 /** งานที่ต้องกรอกเหตุผลกับใบที่อนุมัติแล้ว: ยกเลิกใบที่ยังไม่จับคู่ / ปิดใบเก่าที่เอกสารไม่ครบ */
 type ReasonKind = "revoke" | "waive";
@@ -262,7 +267,13 @@ export function HandleRequestsView({
   const [items, setItems] = useServerState(requests);
   useRefreshOnReturn();
   const router = useRouter();
-  const list = useTableList(items, {
+  // ตารางแสดงทีละชุด: รอดำเนินการ (ค่าเริ่มต้น) หรือเสร็จสิ้น (จับคู่แล้ว/ไม่อนุมัติ/ยกเลิก)
+  const [showHistory, setShowHistory] = useState(false);
+  const visible = useMemo(
+    () => items.filter((r) => isDone(r) === showHistory),
+    [items, showHistory],
+  );
+  const list = useTableList(visible, {
     searchText: (r) => [
       r.request_no,
       r.requester_name,
@@ -274,12 +285,19 @@ export function HandleRequestsView({
       r.details,
       r.programs,
     ],
-    filter1: (r, approval) => r.status === approval,
+    filter1: (r, type) => r.request_type === type,
+    // สถานะเอกสารกรองจากการ์ดสรุปด้านบน ไม่มี dropdown
     filter2: (r, doc) => docStatusOf(r) === doc,
-    filter3: (r, type) => r.request_type === type,
     sortBy: (r) => [r.created_at, r.id],
-    groupBy: (r) => APPROVAL_ORDER[r.status],
+    // ประวัติเรียงตามวันที่อย่างเดียว
+    groupBy: (r) => (showHistory ? 0 : APPROVAL_ORDER[r.status]),
   });
+  const switchView = (history: boolean) => {
+    if (history === showHistory) return;
+    setShowHistory(history);
+    // สถานะที่กรองไว้มักไม่มีในอีกชุด จึงล้างให้ (คำค้นและประเภทใบคงไว้)
+    list.applyFilter2(ALL);
+  };
 
   const [reviewing, setReviewing] = useState<{
     request: DeviceRequest;
@@ -492,10 +510,10 @@ export function HandleRequestsView({
 
   return (
     <>
-      {/* สรุปจำนวนตามสถานะเอกสาร กดเพื่อกรอง */}
+      {/* สรุปจำนวนตามสถานะเอกสารของชุดที่แสดงอยู่ กดเพื่อกรอง */}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
         {DOC_STATUSES.map((doc) => {
-          const n = items.filter((r) => docStatusOf(r) === doc).length;
+          const n = visible.filter((r) => docStatusOf(r) === doc).length;
           const active = list.appliedFilter2 === doc;
           return (
             <button
@@ -518,24 +536,47 @@ export function HandleRequestsView({
       <FilterToolbarCard
         {...list.toolbar}
         queryPlaceholder="ค้นหา เลขที่เอกสาร ชื่อผู้ขอ รหัสพนักงาน หรืออุปกรณ์"
-        filter1DefaultLabel="- การอนุมัติ -"
-        filter1Options={APPROVAL_FILTER.map((s) => ({
-          value: s,
-          label: REQUEST_STATUS_LABEL[s],
-        }))}
-        filter2DefaultLabel="- สถานะเอกสาร -"
-        filter2Options={DOC_STATUSES.map((s) => ({
-          value: s,
-          label: DOC_STATUS_LABEL[s],
-        }))}
-        filter3DefaultLabel="- ประเภทใบ -"
-        filter3Options={REQUEST_TYPE_FILTER}
+        filter1DefaultLabel="- ประเภทใบ -"
+        filter1Options={REQUEST_TYPE_FILTER}
         onExport={() =>
-          downloadXlsx("ใบขออุปกรณ์", REQUEST_EXPORT_COLUMNS, list.allRows)
+          downloadXlsx(
+            showHistory ? "ใบขออุปกรณ์-เสร็จสิ้น" : "ใบขออุปกรณ์-รอดำเนินการ",
+            REQUEST_EXPORT_COLUMNS,
+            list.allRows,
+          )
         }
       />
 
-      <TableCardShell {...list.table}>
+      <TableCardShell
+        {...list.table}
+        actions={
+          <div
+            role="group"
+            aria-label="ชุดคำขอที่แสดง"
+            className="inline-flex h-8 overflow-hidden rounded-md border border-border bg-background"
+          >
+            {[false, true].map((history) => {
+              const active = showHistory === history;
+              return (
+                <button
+                  key={String(history)}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => switchView(history)}
+                  className={`whitespace-nowrap px-3 text-xs font-medium transition-colors ${
+                    active
+                      ? "bg-primary text-primary-foreground"
+                      : "text-foreground hover:bg-muted"
+                  }`}
+                >
+                  {history ? "เสร็จสิ้น" : "รอดำเนินการ"} (
+                  {active ? visible.length : items.length - visible.length})
+                </button>
+              );
+            })}
+          </div>
+        }
+      >
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-border bg-muted/40 text-xs font-semibold text-foreground">
@@ -555,7 +596,11 @@ export function HandleRequestsView({
                   colSpan={7}
                   className="px-4 py-10 text-center text-xs text-muted-foreground"
                 >
-                  ไม่พบใบขอที่ตรงกับเงื่อนไขการค้นหา
+                  {visible.length > 0
+                    ? "ไม่พบใบขอที่ตรงกับเงื่อนไขการค้นหา"
+                    : showHistory
+                      ? "ยังไม่มีคำขอที่เสร็จสิ้น"
+                      : "ไม่มีคำขอที่รอดำเนินการ"}
                 </td>
               </tr>
             ) : (

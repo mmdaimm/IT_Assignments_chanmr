@@ -70,7 +70,7 @@ function ActionLink({
   children: React.ReactNode;
 }) {
   const className =
-    "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 text-2xs font-medium text-foreground transition-colors hover:bg-muted";
+    "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border px-1.5 text-2xs font-medium text-foreground transition-colors hover:bg-muted";
   if (!href) {
     return (
       <span
@@ -79,7 +79,7 @@ function ActionLink({
         title={disabledTitle}
         className={`${className} cursor-not-allowed opacity-40 hover:bg-transparent`}
       >
-        <Icon size={12} />
+        <Icon size={12} className="shrink-0" />
         {children}
       </span>
     );
@@ -87,14 +87,14 @@ function ActionLink({
   if (external) {
     return (
       <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
-        <Icon size={12} />
+        <Icon size={12} className="shrink-0" />
         {children}
       </a>
     );
   }
   return (
     <Link href={href} className={className}>
-      <Icon size={12} />
+      <Icon size={12} className="shrink-0" />
       {children}
     </Link>
   );
