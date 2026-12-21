@@ -103,16 +103,20 @@ export const clearCookie = (reply: FastifyReply, name: string) => setCookie(repl
 /* -------------------------------- session ------------------------------- */
 
 /** สร้าง session ใหม่ให้พนักงาน แล้วตั้ง cookie */
-export async function startSession(reply: FastifyReply, employeeId: number) {
+export async function startSession(
+  reply: FastifyReply,
+  employeeId: number,
+  ttlSec = SESSION_TTL_SEC,
+) {
   const token = newToken();
   await pool.execute(
     `INSERT INTO sessions (token_hash, employee_id, expires_at)
      VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND))`,
-    [hashToken(token), employeeId, SESSION_TTL_SEC],
+    [hashToken(token), employeeId, ttlSec],
   );
   // ลบ session ที่หมดอายุไปแล้วทิ้ง (ทำตอน log in ไม่ต้องมี cron)
   await pool.execute('DELETE FROM sessions WHERE expires_at < NOW()');
-  setCookie(reply, SESSION_COOKIE, token, SESSION_TTL_SEC);
+  setCookie(reply, SESSION_COOKIE, token, ttlSec);
 }
 
 /**

@@ -52,6 +52,8 @@ import ภายใน frontend ใช้ `@/` เสมอ (เช่น `@/com
 | Production (Docker) | `docker compose -f docker-compose.prod.yml up -d --build` |
 | Standalone (ไม่ใช้ Docker) | `bash scripts/build-standalone.sh [API_URL]` → ดู `release/mrm-standalone/DEPLOY.md` |
 
+ติดตั้ง production ครั้งแรก (DB ว่าง): ตั้ง `SETUP_CODE` ใน `.env` (อย่างน้อย 12 ตัวอักษร) แล้วเปิด `/setup` เพื่อสร้างพนักงาน IT คนแรก หน้านี้ปิดเองเมื่อมี IT แล้ว
+
 แก้โครงสร้าง DB: แก้ทั้ง `database/init/01-schema.sql` และเพิ่มใน `MIGRATIONS` ของ `apps/api/src/db/migrate.ts`
 
 ## ทดสอบทั้งระบบ

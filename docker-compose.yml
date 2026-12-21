@@ -46,6 +46,8 @@ services:
       LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:-}
       LINE_CALLBACK_URL: ${LINE_CALLBACK_URL:-http://localhost:3000/api/auth/line/callback}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # รหัสสร้างพนักงาน IT คนแรกที่ /setup (ไม่ตั้ง = ปิด)
+      SETUP_CODE: ${SETUP_CODE:-}
       ACTIVITY_LOG_RETENTION_DAYS: ${ACTIVITY_LOG_RETENTION_DAYS:-365}
       TZ: Asia/Bangkok
     depends_on:

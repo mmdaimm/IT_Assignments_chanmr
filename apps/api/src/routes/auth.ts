@@ -14,9 +14,18 @@ import {
   startSession,
 } from '../lib/auth';
 import { authorizeUrl, fetchLineProfile, lineConfig } from '../lib/line';
-import { text } from '../lib/schema';
+import { createBody, text } from '../lib/schema';
 import { withTransaction } from '../lib/sql';
 import { logActivity } from '../lib/activity';
+import { cleanBody } from '../lib/text';
+import {
+  SETUP_SESSION_TTL_SEC,
+  assertSetupCode,
+  createFirstManager,
+  isSetupOpen,
+  setupClosed,
+  type FirstManager,
+} from '../lib/setup';
 
 type LogUser = Parameters<typeof logActivity>[1];
 
@@ -255,6 +264,56 @@ const authRoutes: FastifyPluginAsync = async (app) => {
       await startSession(reply, employee.id);
       await logActivity(req, employee as LogUser, 'LOGIN', 'ผูกบัญชี LINE และเข้าสู่ระบบครั้งแรก');
       return { ok: true };
+    },
+  );
+
+  /* ------------- ตั้งค่าระบบครั้งแรก (DB ใหม่ที่ยังไม่มี IT) ดู lib/setup.ts ------------ */
+  app.get('/setup', async () => ({ available: await isSetupOpen() }));
+
+  app.post<{ Body: FirstManager & { setup_code: string } }>(
+    '/setup',
+    {
+      schema: {
+        body: createBody(
+          {
+            setup_code: text(200),
+            employee_code: text(20),
+            first_name: text(100),
+            last_name: text(100),
+            phone: text(20),
+          },
+          ['setup_code', 'employee_code', 'first_name', 'last_name', 'phone'],
+        ),
+      },
+    },
+    async (req, reply) => {
+      if (!(await isSetupOpen())) throw setupClosed();
+      const { setup_code, ...body } = req.body;
+      try {
+        assertSetupCode(setup_code);
+      } catch (err) {
+        req.log.warn({ ip: req.ip }, 'กรอกรหัสติดตั้งไม่ถูกต้อง');
+        throw err;
+      }
+
+      const input = cleanBody(body, {
+        employee_code: 'รหัสพนักงาน',
+        first_name: 'ชื่อ',
+        last_name: 'นามสกุล',
+        phone: 'เบอร์โทร',
+      });
+      // เบอร์นี้ใช้ยืนยันตัวตอนผูก LINE (ต้องมีอย่างน้อย 9 หลัก เหมือนที่ POST /link ตรวจ)
+      if (normalizePhone(input.phone).length < 9) throw badRequest('เบอร์โทรไม่ถูกต้อง');
+
+      const id = await createFirstManager(input);
+      await startSession(reply, id, SETUP_SESSION_TTL_SEC);
+      await logActivity(
+        req,
+        { id, ...input },
+        'LOGIN',
+        'ตั้งค่าระบบครั้งแรก: สร้างพนักงาน IT คนแรกและเข้าสู่ระบบด้วยรหัสติดตั้ง',
+      );
+      return reply.code(201).send({ ok: true });
     },
   );
 

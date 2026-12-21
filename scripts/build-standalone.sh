@@ -127,6 +127,7 @@ services:
       LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:?ตั้ง LINE_CHANNEL_SECRET ใน .env}
       LINE_CALLBACK_URL: ${LINE_CALLBACK_URL:?ตั้ง LINE_CALLBACK_URL ใน .env}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      SETUP_CODE: ${SETUP_CODE:-}
       ACTIVITY_LOG_RETENTION_DAYS: ${ACTIVITY_LOG_RETENTION_DAYS:-365}
     depends_on:
       db:
@@ -171,6 +172,9 @@ LINE_CALLBACK_URL=http://localhost:3000/api/auth/line/callback
 CORS_ORIGIN=http://localhost:3000
 # เปิดผ่าน https จริงให้เป็น true
 COOKIE_SECURE=false
+# รหัสติดตั้ง: ใช้สร้างพนักงาน IT คนแรกที่หน้า /setup ตอน DB ยังไม่มี IT (มีแล้วปิดเอง)
+# อย่างน้อย 12 ตัวอักษร สุ่มได้ด้วย: openssl rand -hex 16 · ไม่ตั้ง = ปิด · ตั้งค่าเสร็จแล้วลบออกได้
+SETUP_CODE=
 # port ของหน้าเว็บบนเครื่องนี้
 WEB_PORT=3000
 EOF
@@ -184,10 +188,11 @@ build เมื่อ: $STAMP · API_URL ที่ฝังในหน้าเ
 
 ## 1. ฐานข้อมูล
 สร้าง DB + user แล้ว import \`database/01-schema.sql\` (ไม่มีข้อมูลตัวอย่าง)
-จากนั้นเพิ่มพนักงาน IT คนแรกเอง (ใช้ผูก LINE ครั้งแรก):
-
-    INSERT INTO employees (employee_code, first_name, last_name, department, phone, status)
-    VALUES ('รหัส', 'ชื่อ', 'นามสกุล', 'IT', 'เบอร์โทร', 'ACTIVE');
+พนักงาน IT คนแรกสร้างจากหน้าเว็บ (ทำหลังเปิดครบทุกข้อด้านล่างแล้ว):
+1. ตั้ง SETUP_CODE ของ API เป็นรหัสสุ่มอย่างน้อย 12 ตัวอักษร (เช่น openssl rand -hex 16)
+2. เปิด https://โดเมนของหน้าเว็บ/setup กรอกรหัสติดตั้งและข้อมูลของคุณ แล้วเข้าใช้งานได้ทันที
+3. ครั้งถัดไปเข้าด้วย LINE แล้วผูกบัญชีด้วยรหัสพนักงานและเบอร์โทรที่กรอกไว้
+หน้านี้ปิดเองเมื่อมี IT ในระบบแล้ว และลบ SETUP_CODE ออกได้
 
 ## 2. API (โฟลเดอร์ api/)
     cd api
@@ -200,6 +205,7 @@ build เมื่อ: $STAMP · API_URL ที่ฝังในหน้าเ
 - CORS_ORIGIN=https://โดเมนของหน้าเว็บ
 - LINE_CHANNEL_ID, LINE_CHANNEL_SECRET
 - LINE_CALLBACK_URL=https://โดเมนของหน้าเว็บ/api/auth/line/callback
+- SETUP_CODE=รหัสติดตั้ง (ใช้ครั้งแรกครั้งเดียว ดูข้อ 1)
 - (ไม่ต้องตั้ง) AUTH_ENABLED, COOKIE_SECURE: production เปิดให้เอง
 - ACTIVITY_LOG_RETENTION_DAYS=365 (ไม่ตั้งก็ได้)
 

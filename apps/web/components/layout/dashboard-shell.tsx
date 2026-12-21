@@ -33,7 +33,7 @@ import {
 } from "@/lib/api";
 
 // หน้าที่ไม่ต้องมี sidebar/header (ยังไม่ log in)
-const BARE_PATHS = ["/login", "/register"];
+const BARE_PATHS = ["/login", "/register", "/setup"];
 
 
 const ICON_MAP: Record<string, React.FC<IconProps>> = {

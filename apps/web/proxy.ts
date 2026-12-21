@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_ENABLED } from "@/lib/auth-flag";
 
 // หน้าที่เปิดได้โดยไม่ต้อง log in
-const PUBLIC_PATHS = ["/login", "/register"];
+const PUBLIC_PATHS = ["/login", "/register", "/setup"];
 
 /**
  * ด่านแรก: ไม่มี cookie log in เลย → ไปหน้า log in ทันที ไม่ต้องรอโหลดหน้า

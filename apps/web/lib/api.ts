@@ -381,6 +381,22 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
 export const logout = () => send<void>("POST", "/auth/logout");
 
+/** ตั้งค่าระบบครั้งแรกได้ไหม (ยังไม่มีพนักงาน IT และตั้ง SETUP_CODE ไว้) */
+export async function getSetupAvailable(): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/auth/setup`, { cache: "no-store" });
+  if (!res.ok) return false;
+  return ((await res.json()) as { available: boolean }).available;
+}
+
+/** สร้างพนักงาน IT คนแรกด้วยรหัสติดตั้ง สำเร็จแล้ว API ตั้ง cookie log in ให้เลย */
+export const setupFirstManager = (input: {
+  setup_code: string;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  phone: string;
+}) => send<{ ok: true }>("POST", "/auth/setup", input);
+
 /** บัญชี LINE ที่กำลังรอผูกกับพนักงาน (null = หมดเวลา ต้อง log in ใหม่) */
 export type PendingLink = {
   display_name: string | null;

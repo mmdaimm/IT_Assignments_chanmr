@@ -17,6 +17,7 @@ import activityRoutes from './routes/activity';
 import { AUTH_ENABLED, canManage, findSessionUser } from './lib/auth';
 import { activityOnSend } from './lib/activity';
 import { scheduleCleanup } from './lib/cleanup';
+import { warnSetupCode } from './lib/setup';
 
 // req.ip = IP ของผู้ใช้จริง (ใช้เก็บใน activity log)
 // API ไม่เปิดให้เข้าตรง ทุก request ผ่าน Next.js (rewrite /api) มาก่อน 1 ทอด
@@ -121,6 +122,7 @@ const start = async () => {
   await app.register(requestsRoutes, { prefix: '/requests' });
   await app.register(activityRoutes, { prefix: '/activity' });
   app.log.info(`ระบบ log in: ${AUTH_ENABLED ? 'เปิด' : 'ปิด (AUTH_ENABLED=false หรือไม่ได้ตั้งค่าในโหมด dev)'}`);
+  warnSetupCode(app.log);
   await app.listen({ port: Number(process.env.PORT ?? 4000), host: '0.0.0.0' });
 };
 
