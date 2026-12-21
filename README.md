@@ -54,6 +54,10 @@ import ภายใน frontend ใช้ `@/` เสมอ (เช่น `@/com
 
 ติดตั้ง production ครั้งแรก (DB ว่าง): ตั้ง `SETUP_CODE` ใน `.env` (อย่างน้อย 12 ตัวอักษร) แล้วเปิด `/setup` เพื่อสร้างพนักงาน IT คนแรก หน้านี้ปิดเองเมื่อมี IT แล้ว
 
+การเข้ารหัส (production): browser → เว็บ ใช้ https ที่ reverse proxy · เว็บ → API ใช้ https · API → DB ใช้ TLS โดย service `certs` สร้างใบรับรองภายในให้เองตอนเปิดครั้งแรก (`scripts/make-certs.sh`)
+
+สำรองข้อมูล production แบบเข้ารหัส: ตั้ง `BACKUP_PASSWORD` ใน `.env` แล้วรัน `COMPOSE_FILE=docker-compose.prod.yml bash scripts/backup.sh` (วิธีเปิดไฟล์และกู้คืนอยู่ในหัวไฟล์สคริปต์)
+
 แก้โครงสร้าง DB: แก้ทั้ง `database/init/01-schema.sql` และเพิ่มใน `MIGRATIONS` ของ `apps/api/src/db/migrate.ts`
 
 ## ทดสอบทั้งระบบ

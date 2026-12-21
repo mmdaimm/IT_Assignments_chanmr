@@ -122,6 +122,8 @@ export async function logActivity(
  */
 export async function activityOnSend(req: FastifyRequest, reply: FastifyReply, payload: unknown) {
   if (!req.user) return payload;
+  // ถูกจำกัดเพราะส่งถี่เกินไป: ไม่เก็บ ไม่งั้นยิงรัวแล้ว log เต็ม DB
+  if (reply.statusCode === 429) return payload;
   const described = describe(req);
   if (!described) return payload;
 

@@ -14,7 +14,8 @@ export type Employee = {
   status: "ACTIVE" | "INACTIVE";
   device_count: number;
   /** ผูกบัญชี LINE แล้วหรือยัง (ใช้ log in) */
-  line_linked: boolean;
+  /** ผูกบัญชี LINE แล้ว (API ส่งให้เฉพาะแผนก IT) */
+  line_linked?: boolean;
 };
 
 export type Device = {

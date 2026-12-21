@@ -3,6 +3,7 @@ import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db';
 import type { PoolConnection } from 'mysql2/promise';
 import { dayThai, todayThai } from '../lib/date';
+import { hideDeviceInternal } from '../lib/device-privacy';
 import { DB_ERR, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
 import {
   createBody,
@@ -222,11 +223,11 @@ const assertReturnedAt = (assignedAt: string, returnedAt: string) => {
 };
 
 const assignmentsRoutes: FastifyPluginAsync = async (app) => {
-  app.get('/', async () => {
+  app.get('/', async (req) => {
     const [rows] = await pool.query<RowDataPacket[]>(
       `${SELECT_SQL} ORDER BY da.returned_at IS NOT NULL, da.assigned_at DESC, da.id DESC`,
     );
-    return rows;
+    return rows.map((row) => hideDeviceInternal(row, req.user));
   });
 
   app.post<{ Body: AssignmentBody }>(

@@ -72,11 +72,6 @@ export const EMPLOYEE_EXPORT_COLUMNS: XlsxColumn<Employee>[] = [
     value: (e) => Number(e.device_count) || 0,
     width: 14,
   },
-  {
-    header: "ผูก LINE",
-    value: (e) => (e.line_linked ? "ผูกแล้ว" : "ยังไม่ผูก"),
-    width: 10,
-  },
 ];
 
 export const ASSIGNMENT_EXPORT_COLUMNS: XlsxColumn<DeviceAssignmentRow>[] = [

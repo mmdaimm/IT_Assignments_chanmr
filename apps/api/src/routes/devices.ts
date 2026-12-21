@@ -5,6 +5,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { pool } from '../db';
 import { canManage } from '../lib/auth';
+import { hideDeviceInternal } from '../lib/device-privacy';
 import { DB_ERR, HttpError, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
 import {
   createBody,
@@ -96,9 +97,9 @@ const assertNotAwaitingPairing = async (conn: PoolConnection, deviceId: number) 
 };
 
 const devicesRoutes: FastifyPluginAsync = async (app) => {
-  app.get('/', async () => {
+  app.get('/', async (req) => {
     const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM devices ORDER BY id DESC');
-    return rows;
+    return rows.map((row) => hideDeviceInternal(row, req.user));
   });
 
   app.post<{ Body: DeviceBody }>(

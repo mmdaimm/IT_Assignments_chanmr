@@ -5,6 +5,7 @@
 # - frontend build แบบ production (dockerfile.prod) ไม่ mount โค้ด ไม่มี hot reload
 # - เปิดพอร์ตเฉพาะ frontend ที่ 127.0.0.1:3000 ให้ reverse proxy ส่งต่อมา (เครื่องอื่นเข้าตรงไม่ได้)
 # - API และ DB ไม่เปิดพอร์ตออกนอก docker (หน้าเว็บเรียก API ผ่าน /api ภายในอยู่แล้ว)
+# - เข้ารหัสทุกช่วง: browser → เว็บ (https ที่ reverse proxy), เว็บ → API (https), API → DB (TLS)
 # - เปิดระบบ log in และ cookie แบบ Secure เป็นค่าเริ่มต้น
 #
 # - ชื่อโปรเจค mrm-prod: volume (DB, ไฟล์อัปโหลด) แยกจาก dev ไม่ใช้ข้อมูลร่วมกันแม้รันบนเครื่องเดียวกัน
@@ -17,16 +18,34 @@
 name: mrm-prod
 
 services:
+  # สร้างใบรับรอง TLS ภายในครั้งแรก แล้วจบการทำงาน (Exited (0) = ปกติ)
+  certs:
+    image: mysql:8.4
+    user: root
+    restart: "no"
+    network_mode: none
+    # ตัด \r ออก เผื่อไฟล์ถูก checkout บน Windows
+    entrypoint: ["bash", "-c", "tr -d '\\r' < /make-certs.sh | bash -s"]
+    volumes:
+      - ./scripts/make-certs.sh:/make-certs.sh:ro
+      - db_certs:/certs/db
+      - api_certs:/certs/api
+      - web_certs:/certs/web
+
   frontend:
     build:
       context: ./apps/web
       dockerfile: dockerfile.prod
       args:
         NEXT_PUBLIC_AUTH_ENABLED: ${AUTH_ENABLED:-true}
-        API_URL: http://api:4000
+        API_URL: https://api:4000
     environment:
       # หน้าฝั่ง server เรียก API ตรงตอนรัน (ต้องตรงกับ API_URL ตอน build)
-      API_URL: http://api:4000
+      API_URL: https://api:4000
+      # เชื่อใบรับรองของ API ที่ออกโดย CA ภายใน
+      NODE_EXTRA_CA_CERTS: /certs/ca.pem
+    volumes:
+      - web_certs:/certs:ro
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"
@@ -41,6 +60,7 @@ services:
     volumes:
       # ไฟล์ที่อัปโหลด (รูปอุปกรณ์ ใบที่เซ็นแล้ว) อยู่นอก container ไม่หายตอน rebuild
       - uploads_data:/app/uploads
+      - api_certs:/certs:ro
     environment:
       PORT: 4000
       CORS_ORIGIN: ${CORS_ORIGIN:?ตั้ง CORS_ORIGIN ใน .env เช่น https://it.chanmr.com}
@@ -49,8 +69,10 @@ services:
       DB_USER: ${MYSQL_USER:?ตั้ง MYSQL_USER ใน .env}
       DB_PASSWORD: ${MYSQL_PASSWORD:?ตั้ง MYSQL_PASSWORD ใน .env}
       DB_NAME: ${MYSQL_DATABASE:?ตั้ง MYSQL_DATABASE ใน .env}
-      # API กับ DB อยู่ใน docker network ส่วนตัวเดียวกัน (DB ไม่เปิดพอร์ตออกนอก)
-      DB_ALLOW_PUBLIC_KEY: "true"
+      # เข้ารหัส: หน้าเว็บ → API (https) และ API → DB (TLS) ใบรับรองจาก service certs
+      TLS_CERT_FILE: /certs/cert.pem
+      TLS_KEY_FILE: /certs/key.pem
+      DB_SSL_CA: /certs/ca.pem
       AUTH_ENABLED: ${AUTH_ENABLED:-true}
       LINE_CHANNEL_ID: ${LINE_CHANNEL_ID:?ตั้ง LINE_CHANNEL_ID ใน .env}
       LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:?ตั้ง LINE_CHANNEL_SECRET ใน .env}
@@ -59,6 +81,7 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       # รหัสสร้างพนักงาน IT คนแรกที่ /setup (ไม่ตั้ง = ปิด)
       SETUP_CODE: ${SETUP_CODE:-}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       ACTIVITY_LOG_RETENTION_DAYS: ${ACTIVITY_LOG_RETENTION_DAYS:-365}
       TZ: Asia/Bangkok
     depends_on:
@@ -74,10 +97,18 @@ services:
       MYSQL_USER: ${MYSQL_USER}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
       TZ: Asia/Bangkok
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    # require_secure_transport: ไม่รับการเชื่อมต่อผ่าน network ที่ไม่เข้ารหัส
+    command: >-
+      --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+      --require-secure-transport=ON
+      --ssl-ca=/certs/ca.pem --ssl-cert=/certs/cert.pem --ssl-key=/certs/key.pem
+    depends_on:
+      certs:
+        condition: service_completed_successfully
     # ไม่เปิดพอร์ต: เข้า DB ด้วย docker compose -f docker-compose.prod.yml exec db mysql ...
     volumes:
       - db_data:/var/lib/mysql
+      - db_certs:/certs:ro
       # โครงสร้างอย่างเดียว ไม่มีข้อมูลตัวอย่าง (พนักงานตัวอย่างแผนก IT ผูก LINE แล้วได้สิทธิ์แก้ไขทั้งระบบ)
       - ./database/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
@@ -87,5 +118,8 @@ services:
       retries: 10
 
 volumes:
+  db_certs:
+  api_certs:
+  web_certs:
   db_data:
   uploads_data:

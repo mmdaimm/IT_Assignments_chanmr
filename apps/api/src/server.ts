@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import Fastify, { type FastifyError } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-import { pool } from './db';
+import { DB_TLS, pool } from './db';
 import { runMigrations } from './db/migrate';
 import { REQUEST_UPLOAD_SUBDIR, UPLOAD_ROOT } from './lib/uploads';
 import { HttpError } from './lib/http';
@@ -18,11 +19,22 @@ import { AUTH_ENABLED, canManage, findSessionUser } from './lib/auth';
 import { activityOnSend } from './lib/activity';
 import { scheduleCleanup } from './lib/cleanup';
 import { warnSetupCode } from './lib/setup';
+import { RATE_LIMIT_ENABLED, assertRateLimit } from './lib/rate-limit';
 
 // req.ip = IP ของผู้ใช้จริง (ใช้เก็บใน activity log)
 // API ไม่เปิดให้เข้าตรง ทุก request ผ่าน Next.js (rewrite /api) มาก่อน 1 ทอด
 // จึงเชื่อ X-Forwarded-For แค่ตัวท้ายสุดที่ Next.js/reverse proxy ต่อท้ายให้ (ผู้ใช้ปลอมค่าข้างหน้าได้ แต่ไม่มีผล)
-const app = Fastify({ logger: true, trustProxy: (_addr, hop) => hop === 0 });
+// ตั้ง TLS_CERT_FILE + TLS_KEY_FILE = เปิดเป็น https (เข้ารหัสช่วง หน้าเว็บ → API) ไม่ตั้ง = http
+const { TLS_CERT_FILE, TLS_KEY_FILE } = process.env;
+if (Boolean(TLS_CERT_FILE) !== Boolean(TLS_KEY_FILE)) {
+  throw new Error('ต้องตั้ง TLS_CERT_FILE และ TLS_KEY_FILE คู่กัน');
+}
+const https =
+  TLS_CERT_FILE && TLS_KEY_FILE
+    ? { cert: readFileSync(TLS_CERT_FILE), key: readFileSync(TLS_KEY_FILE) }
+    : null;
+
+const app = Fastify({ logger: true, trustProxy: (_addr, hop) => hop === 0, https });
 
 
 const start = async () => {
@@ -52,13 +64,14 @@ const start = async () => {
   // ทุก request ต้อง log in ก่อน (รวมรูปใน /uploads) ยกเว้น /health และ /auth/*
   // /auth/* ตรวจเองในแต่ละ route (เช่น /auth/me)
   app.decorateRequest('user', null);
-  app.addHook('onRequest', async (req) => {
+  app.addHook('onRequest', async (req, reply) => {
     if (!AUTH_ENABLED || req.method === 'OPTIONS') return;
     // ใช้ pattern ของ route ที่ match แล้ว ไม่ใช้ req.url ตรง ๆ (กัน path แปลก ๆ เช่น /auth/../)
     // route ที่ไม่มีอยู่ (404) ได้ค่าว่าง จึงต้อง log in เหมือนกัน
     const route = req.routeOptions.url ?? '';
     if (route === '/health') return;
     req.user = await findSessionUser(req);
+    assertRateLimit(req, reply);
     if (route.startsWith('/auth/')) return;
     if (!req.user) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
 
@@ -123,7 +136,10 @@ const start = async () => {
   await app.register(activityRoutes, { prefix: '/activity' });
   app.log.info(`ระบบ log in: ${AUTH_ENABLED ? 'เปิด' : 'ปิด (AUTH_ENABLED=false หรือไม่ได้ตั้งค่าในโหมด dev)'}`);
   warnSetupCode(app.log);
-  await app.listen({ port: Number(process.env.PORT ?? 4000), host: '0.0.0.0' });
+  app.log.info(`จำกัดจำนวนคำขอ: ${RATE_LIMIT_ENABLED && AUTH_ENABLED ? 'เปิด' : 'ปิด'}`);
+  app.log.info(`เข้ารหัสการส่งข้อมูล: API ${https ? 'เปิด (https)' : 'ปิด (http)'} · DB ${DB_TLS ? 'เปิด (TLS)' : 'ปิด'}`);
+  // HOST=127.0.0.1 = รับเฉพาะจากเครื่องเดียวกัน (หน้าเว็บกับ API อยู่เครื่องเดียวกัน)
+  await app.listen({ port: Number(process.env.PORT ?? 4000), host: process.env.HOST || '0.0.0.0' });
 };
 
 start().catch((err) => {

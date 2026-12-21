@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { PoolConnection } from 'mysql2/promise';
 import { pool } from '../db';
+import { hideDeviceInternal } from '../lib/device-privacy';
 import { DB_ERR, conflict, notFound, rethrowDbError } from '../lib/http';
 import { createBody, idParams, nullableText, patchBody, text } from '../lib/schema';
 import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
@@ -28,11 +29,14 @@ const SELECT_COLUMNS =
 const withLineFlag = <T extends RowDataPacket>(row: T) => ({ ...row, line_linked: row.line_linked === 1 });
 
 /**
- * เบอร์โทรเห็นได้เฉพาะแผนก IT (แผนกอื่นได้ null) เพราะรหัสพนักงาน + เบอร์โทรใช้ยืนยันตัวตอนผูก LINE
- * เบอร์ของตัวเองดูได้ที่ GET /profile
+ * เบอร์โทรและสถานะการผูก LINE เห็นได้เฉพาะแผนก IT เพราะรหัสพนักงาน + เบอร์โทรใช้ยืนยันตัวตอนผูก LINE
+ * (ถ้าคนอื่นรู้ว่าใครยังไม่ผูก จะเอา LINE ตัวเองไปผูกแทนได้) ข้อมูลของตัวเองดูได้ที่ GET /profile
  */
-const hidePhone = <T extends RowDataPacket>(row: T, user: SessionUser | null) =>
-  canManage(user) ? row : { ...row, phone: null };
+const hidePrivate = <T extends RowDataPacket>(row: T, user: SessionUser | null) => {
+  if (canManage(user)) return row;
+  const { line_linked, line_display_name, line_linked_at, ...rest } = row;
+  return { ...rest, phone: null };
+};
 
 const STATUS = { type: 'string', enum: ['ACTIVE', 'INACTIVE'] } as const;
 
@@ -117,7 +121,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
          ORDER BY e.employee_code`,
         params,
       );
-      return rows.map((row) => hidePhone(withLineFlag(row), req.user));
+      return rows.map((row) => hidePrivate(withLineFlag(row), req.user));
     },
   );
 
@@ -139,7 +143,10 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
          ORDER BY a.assigned_at`,
         [req.params.id],
       );
-      return { ...hidePhone(employee, req.user), devices };
+      return {
+        ...hidePrivate(employee, req.user),
+        devices: devices.map((d) => hideDeviceInternal(d, req.user)),
+      };
     },
   );
 

@@ -24,6 +24,9 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [
+          // เข้าผ่าน https แล้ว browser จะใช้ https กับเว็บนี้เสมอ 180 วัน (กันถูกหลอกให้ส่งข้อมูลแบบไม่เข้ารหัส)
+          // browser ไม่สนใจ header นี้ถ้าเปิดผ่าน http (เช่น http://localhost)
+          { key: "Strict-Transport-Security", value: "max-age=15552000" },
           // ห้ามเว็บอื่นฝังหน้าระบบใน iframe (กัน clickjacking หลอกให้กดปุ่ม)
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },

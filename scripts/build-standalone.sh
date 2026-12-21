@@ -85,6 +85,20 @@ cat > "$OUT/docker-compose.yml" <<'EOF'
 name: mrm-standalone
 
 services:
+  # สร้างใบรับรอง TLS ภายในครั้งแรก แล้วจบการทำงาน (Exited (0) = ปกติ)
+  certs:
+    image: mysql:8.4
+    user: root
+    restart: "no"
+    network_mode: none
+    # ตัด \r ออก เผื่อไฟล์ถูก checkout บน Windows
+    entrypoint: ["bash", "-c", "tr -d '\\r' < /make-certs.sh | bash -s"]
+    volumes:
+      - ./make-certs.sh:/make-certs.sh:ro
+      - db_certs:/certs/db
+      - api_certs:/certs/api
+      - web_certs:/certs/web
+
   web:
     image: node:22-bookworm-slim
     working_dir: /app
@@ -112,22 +126,27 @@ services:
     volumes:
       - ./api:/app
       - uploads_data:/app/uploads
+      - api_certs:/certs:ro
     environment:
       NODE_ENV: production
       PORT: 4000
+      # หน้าเว็บอยู่ network เดียวกับ API: รับเฉพาะ 127.0.0.1 ข้อมูลช่วงนี้จึงไม่ออก network เลย
+      HOST: 127.0.0.1
       TZ: Asia/Bangkok
       DB_HOST: db
       DB_PORT: 3306
       DB_USER: ${MYSQL_USER:?ตั้ง MYSQL_USER ใน .env}
       DB_PASSWORD: ${MYSQL_PASSWORD:?ตั้ง MYSQL_PASSWORD ใน .env}
       DB_NAME: ${MYSQL_DATABASE:?ตั้ง MYSQL_DATABASE ใน .env}
-      DB_ALLOW_PUBLIC_KEY: "true"
+      # เข้ารหัส API → DB (TLS) ใบรับรองจาก service certs
+      DB_SSL_CA: /certs/ca.pem
       CORS_ORIGIN: ${CORS_ORIGIN:?ตั้ง CORS_ORIGIN ใน .env}
       LINE_CHANNEL_ID: ${LINE_CHANNEL_ID:?ตั้ง LINE_CHANNEL_ID ใน .env}
       LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:?ตั้ง LINE_CHANNEL_SECRET ใน .env}
       LINE_CALLBACK_URL: ${LINE_CALLBACK_URL:?ตั้ง LINE_CALLBACK_URL ใน .env}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       SETUP_CODE: ${SETUP_CODE:-}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       ACTIVITY_LOG_RETENTION_DAYS: ${ACTIVITY_LOG_RETENTION_DAYS:-365}
     depends_on:
       db:
@@ -142,9 +161,17 @@ services:
       MYSQL_USER: ${MYSQL_USER}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
       TZ: Asia/Bangkok
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    # require_secure_transport: ไม่รับการเชื่อมต่อผ่าน network ที่ไม่เข้ารหัส
+    command: >-
+      --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+      --require-secure-transport=ON
+      --ssl-ca=/certs/ca.pem --ssl-cert=/certs/cert.pem --ssl-key=/certs/key.pem
+    depends_on:
+      certs:
+        condition: service_completed_successfully
     volumes:
       - db_data:/var/lib/mysql
+      - db_certs:/certs:ro
       - ./database:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
@@ -154,9 +181,15 @@ services:
     restart: unless-stopped
 
 volumes:
+  db_certs:
+  api_certs:
+  web_certs:
   db_data:
   uploads_data:
 EOF
+
+cp "$ROOT/scripts/make-certs.sh" "$OUT/make-certs.sh"
+cp "$ROOT/scripts/backup.sh" "$OUT/backup.sh"
 
 cat > "$OUT/.env.example" <<'EOF'
 # ค่าสำหรับ docker-compose.yml ในโฟลเดอร์นี้ (คัดลอกเป็น .env แล้วแก้)
@@ -175,6 +208,9 @@ COOKIE_SECURE=false
 # รหัสติดตั้ง: ใช้สร้างพนักงาน IT คนแรกที่หน้า /setup ตอน DB ยังไม่มี IT (มีแล้วปิดเอง)
 # อย่างน้อย 12 ตัวอักษร สุ่มได้ด้วย: openssl rand -hex 16 · ไม่ตั้ง = ปิด · ตั้งค่าเสร็จแล้วลบออกได้
 SETUP_CODE=
+# รหัสเข้ารหัสไฟล์สำรอง (scripts/backup.sh) อย่างน้อย 16 ตัว สุ่มได้ด้วย: openssl rand -hex 24
+# จดเก็บไว้นอก server ด้วย: ถ้ารหัสหาย ไฟล์สำรองจะเปิดไม่ได้เลย
+BACKUP_PASSWORD=
 # port ของหน้าเว็บบนเครื่องนี้
 WEB_PORT=3000
 EOF
@@ -201,6 +237,9 @@ build เมื่อ: $STAMP · API_URL ที่ฝังในหน้าเ
 ตัวแปร env ที่ต้องตั้ง (ดู api/.env.example):
 - PORT=4000 (ต้องตรงกับ API_URL ข้างบน)
 - NODE_ENV=production
+- HOST=127.0.0.1 (รับเฉพาะหน้าเว็บในเครื่องเดียวกัน ข้อมูลช่วง เว็บ → API ไม่ออกนอกเครื่อง)
+- DB_SSL_CA=/ที่อยู่/ca.pem ของ MySQL: เข้ารหัส API → DB (จำเป็นถ้า DB อยู่คนละเครื่อง)
+  MySQL 8 สร้างไฟล์นี้ให้ใน data dir (ปกติ /var/lib/mysql/ca.pem) คัดลอกมาให้ API อ่านได้
 - DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
 - CORS_ORIGIN=https://โดเมนของหน้าเว็บ
 - LINE_CHANNEL_ID, LINE_CHANNEL_SECRET
@@ -223,7 +262,14 @@ build เมื่อ: $STAMP · API_URL ที่ฝังในหน้าเ
 
 ## 4. reverse proxy (HTTPS)
 ส่งทุก request ของโดเมนไปที่ http://127.0.0.1:3000 และตั้ง client_max_body_size 10m
+เปิดเฉพาะ https และให้ http (port 80) redirect ไป https เสมอ
 ห้ามเปิด port 4000 (API) และ 3306 (DB) ออกนอกเครื่อง
+ให้ proxy ส่ง IP จริงของผู้ใช้ต่อมา (nginx: proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for)
+
+## 5. สำรองข้อมูล (เข้ารหัส)
+- รันด้วย Docker: ตั้ง BACKUP_PASSWORD ใน .env แล้วรัน  bash backup.sh
+- ไม่ใช้ Docker: mysqldump ... | gzip | gpg --symmetric --cipher-algo AES256 -o db.sql.gz.gpg
+ไฟล์มีข้อมูลพนักงานและลายเซ็น เก็บสำเนาไว้นอก server และเปิดการเข้ารหัสดิสก์ของ server ด้วย
 EOF
 
 # --------------------------------------------------------------- archive

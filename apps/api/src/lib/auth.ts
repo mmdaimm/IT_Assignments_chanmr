@@ -49,7 +49,7 @@ export const MANAGER_DEPARTMENT = 'IT';
  * ค่า true/false จาก env ที่ไม่ได้ตั้ง: production (NODE_ENV=production) = เปิด, dev = ปิด
  * กันลืมตั้งค่าบน server จริงแล้วระบบเปิดโล่ง ปิดบน production ได้ด้วยการตั้งเป็น false ตรง ๆ เท่านั้น
  */
-const flag = (value: string | undefined) =>
+export const flag = (value: string | undefined) =>
   value === 'true' || (value !== 'false' && process.env.NODE_ENV === 'production');
 
 /** เปิดระบบ log in (ปิด = ทุก API เข้าได้โดยไม่ต้อง log in ใช้ตอนพัฒนาเท่านั้น) */

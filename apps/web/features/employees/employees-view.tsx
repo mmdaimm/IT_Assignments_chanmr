@@ -319,14 +319,6 @@ export function EmployeesView({
                   </td>
                   <td className="px-4 py-3 font-medium text-foreground">
                     {e.employee_code} / {e.first_name} {e.last_name}
-                    {e.line_linked && (
-                      <span
-                        title="ผูกบัญชี LINE แล้ว (log in ได้)"
-                        className="ml-2 rounded bg-[#06C755]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#06A846]"
-                      >
-                        LINE
-                      </span>
-                    )}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     <span>{e.department ?? "-"}</span>
@@ -408,17 +400,6 @@ export function EmployeesView({
                       },
                     ]
                   : []),
-                {
-                  label: "บัญชี LINE (ใช้ log in)",
-                  icon: Link2Icon,
-                  wide: true,
-                  // หน้าดูแสดงอย่างเดียว ยกเลิกการผูกได้ที่ฟอร์มแก้ไข
-                  value: viewing.line_linked ? (
-                    <span className="text-[#06A846]">ผูกแล้ว</span>
-                  ) : (
-                    "ยังไม่ผูก"
-                  ),
-                },
                 {
                   label: "อีเมล",
                   icon: MailIcon,
@@ -616,26 +597,20 @@ export function EmployeesView({
               </Field>
             </FormSection>
 
-            {/* บัญชี LINE: เฉพาะตอนแก้ไข (ยกเลิกการผูกเมื่อพนักงานเปลี่ยนบัญชี LINE) */}
-            {editing && (
+            {/* บัญชี LINE: เฉพาะตอนแก้ไขคนที่ผูกแล้ว (ยกเลิกการผูกเมื่อพนักงานเปลี่ยนบัญชี LINE) */}
+            {editing?.line_linked && (
               <FormSection icon={Link2Icon} title="บัญชี LINE (ใช้ log in)">
                 <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
-                  {editing.line_linked ? (
-                    <>
-                      <span className="font-medium text-[#06A846]">ผูกแล้ว</span>
-                      <button
-                        type="button"
-                        onClick={() => openUnlink(editing)}
-                        className="h-8 rounded-lg border border-rose-500/40 px-3 font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
-                      >
-                        ยกเลิกการผูก LINE
-                      </button>
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground">
-                      ยังไม่ผูก (พนักงานผูกเองตอนเข้าสู่ระบบด้วย LINE ครั้งแรก)
-                    </span>
-                  )}
+                  <span className="text-muted-foreground">
+                    ใช้เมื่อพนักงานเปลี่ยนบัญชี LINE
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openUnlink(editing)}
+                    className="h-8 rounded-lg border border-rose-500/40 px-3 font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                  >
+                    ยกเลิกการผูก LINE
+                  </button>
                 </div>
               </FormSection>
             )}

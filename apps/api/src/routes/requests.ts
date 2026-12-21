@@ -442,7 +442,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
   app.post<{ Body: RequestBody }>(
     '/',
     {
-      config: { anyEmployee: true },
+      config: { anyEmployee: true, rateLimit: { max: 20, windowSec: 600 } },
       schema: {
         body: createBody(bodyProps, ['request_type']),
       },
