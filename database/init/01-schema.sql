@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS employees (
   department    VARCHAR(100) NULL,
   location      VARCHAR(100) NULL,
   email         VARCHAR(255) NULL,
-  phone         VARCHAR(20)  NULL,
+  phone         VARCHAR(512) NULL, -- เข้ารหัส (apps/api/src/lib/crypto.ts)
   status        ENUM('ACTIVE','INACTIVE') NOT NULL DEFAULT 'ACTIVE',
   -- บัญชี LINE ที่ใช้ log in (ผูกตอนเข้าใช้ครั้งแรกด้วยรหัสพนักงาน + เบอร์โทร)
   -- API เพิ่มคอลัมน์เหล่านี้ให้เองใน DB เดิม (it_support_api/src/migrate.ts) แก้โครงสร้างต้องแก้ทั้งสองที่
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS devices (
   brand           VARCHAR(100) NULL,
   model           VARCHAR(100) NULL,
   serial_number   VARCHAR(100) NULL UNIQUE,
-  teamview_id     VARCHAR(50)  NULL,
+  teamview_id     VARCHAR(512) NULL, -- เข้ารหัส
   color           VARCHAR(50)  NULL,
   cpu             VARCHAR(100) NULL,
   vga             VARCHAR(100) NULL,
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS devices (
   purchase_date   DATE NULL,
   warranty_expiry DATE NULL,
   status          ENUM('AVAILABLE','REPAIR','RETIRED') NOT NULL DEFAULT 'AVAILABLE',
-  notes           TEXT NULL,
+  notes           MEDIUMTEXT NULL, -- เข้ารหัส
   created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
@@ -170,7 +170,7 @@ CREATE TABLE IF NOT EXISTS device_requests (
   department     VARCHAR(100) NULL,
   position       VARCHAR(100) NULL,                      -- ตำแหน่ง (ผู้ขอกรอกเองในใบ)
   location       VARCHAR(100) NULL,
-  phone          VARCHAR(20)  NULL,
+  phone          VARCHAR(512) NULL, -- เข้ารหัส
   email          VARCHAR(255) NULL,
   request_type   ENUM('WITHDRAW','UPGRADE','BORROW','RETURN','TRANSFER') NOT NULL DEFAULT 'WITHDRAW',
   device_type    VARCHAR(100) NOT NULL,                  -- ขออัพเกรด = ประเภทของอุปกรณ์ที่เลือก

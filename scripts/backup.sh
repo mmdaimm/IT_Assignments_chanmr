@@ -2,6 +2,9 @@
 # สำรองฐานข้อมูลและไฟล์อัปโหลดของชุด Docker แบบเข้ารหัส (AES-256)
 # ข้อมูลถูกเข้ารหัสก่อนเขียนลงดิสก์ ไม่มีไฟล์ที่อ่านได้ค้างไว้
 #
+# ไฟล์สำรองไม่มี DATA_ENCRYPTION_KEY: กู้คืนแล้วต้องใช้กุญแจเดิมถึงอ่านเบอร์โทร/TeamViewer/หมายเหตุ/เอกสารได้
+# จดกุญแจนี้และ BACKUP_PASSWORD เก็บไว้นอก server
+#
 # ใช้ในโฟลเดอร์ที่มี docker compose และ .env (ต้องตั้ง BACKUP_PASSWORD):
 #   bash backup.sh                                             ชุด standalone (ในโฟลเดอร์ที่ build ได้)
 #   COMPOSE_FILE=docker-compose.prod.yml bash scripts/backup.sh  ชุด Docker production

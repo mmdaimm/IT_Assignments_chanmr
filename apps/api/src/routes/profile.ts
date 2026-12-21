@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db';
+import { decryptRow } from '../lib/crypto';
 import { HttpError } from '../lib/http';
 import { nullableText, patchBody, text } from '../lib/schema';
 import { updateRow } from '../lib/sql';
@@ -78,8 +79,8 @@ async function loadProfile(employeeId: number) {
   }
 
   return {
-    ...employee,
-    devices: devices.map((d) => ({ ...d, pictures: pictures[d.id] ?? [] })),
+    ...decryptRow('employees', employee),
+    devices: devices.map((d) => ({ ...decryptRow('devices', d), pictures: pictures[d.id] ?? [] })),
   };
 }
 

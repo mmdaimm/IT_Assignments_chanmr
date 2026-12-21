@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   /* config options here */
   experimental: {
     agentFeedback: true,
+    // ค่าเริ่มต้น 10 MB ตัดข้อมูลส่วนเกินทิ้ง ทำให้อัปโหลดรูปอุปกรณ์หลายรูปพร้อมกันไม่ผ่าน
+    // (5 รูป รูปละ 5 MB + เผื่อหัวข้อมูล) ขนาดต่อไฟล์ API ตรวจเองอยู่แล้ว
+    proxyClientMaxBodySize: "32mb",
   },
   cacheComponents: true,
   // build สำหรับ production (dockerfile.prod) ได้ .next/standalone รันด้วย node server.js

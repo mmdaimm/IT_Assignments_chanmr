@@ -147,6 +147,8 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       SETUP_CODE: ${SETUP_CODE:-}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?ตั้ง DATA_ENCRYPTION_KEY ใน .env (openssl rand -base64 32)}
+      DATA_ENCRYPTION_OLD_KEYS: ${DATA_ENCRYPTION_OLD_KEYS:-}
       ACTIVITY_LOG_RETENTION_DAYS: ${ACTIVITY_LOG_RETENTION_DAYS:-365}
     depends_on:
       db:
@@ -211,6 +213,12 @@ SETUP_CODE=
 # รหัสเข้ารหัสไฟล์สำรอง (scripts/backup.sh) อย่างน้อย 16 ตัว สุ่มได้ด้วย: openssl rand -hex 24
 # จดเก็บไว้นอก server ด้วย: ถ้ารหัสหาย ไฟล์สำรองจะเปิดไม่ได้เลย
 BACKUP_PASSWORD=
+# กุญแจเข้ารหัสเบอร์โทร TeamViewer ID หมายเหตุ และไฟล์เอกสารที่เซ็น (production ต้องตั้ง)
+# สร้างด้วย: openssl rand -base64 32 · ใช้คนละกุญแจกับ dev
+# กุญแจหาย = ข้อมูลนี้กู้ไม่ได้ จดเก็บไว้นอก server แยกจากไฟล์สำรอง
+# เปลี่ยนกุญแจ: ย้ายกุญแจเดิมไป DATA_ENCRYPTION_OLD_KEYS ใส่กุญแจใหม่ แล้วเปิด API ใหม่
+DATA_ENCRYPTION_KEY=
+# DATA_ENCRYPTION_OLD_KEYS=
 # port ของหน้าเว็บบนเครื่องนี้
 WEB_PORT=3000
 EOF
@@ -244,6 +252,7 @@ build เมื่อ: $STAMP · API_URL ที่ฝังในหน้าเ
 - CORS_ORIGIN=https://โดเมนของหน้าเว็บ
 - LINE_CHANNEL_ID, LINE_CHANNEL_SECRET
 - LINE_CALLBACK_URL=https://โดเมนของหน้าเว็บ/api/auth/line/callback
+- DATA_ENCRYPTION_KEY=กุญแจเข้ารหัสข้อมูล (ต้องตั้ง สร้างด้วย openssl rand -base64 32 จดเก็บไว้นอก server กุญแจหาย = กู้ข้อมูลไม่ได้)
 - SETUP_CODE=รหัสติดตั้ง (ใช้ครั้งแรกครั้งเดียว ดูข้อ 1)
 - (ไม่ต้องตั้ง) AUTH_ENABLED, COOKIE_SECURE: production เปิดให้เอง
 - ACTIVITY_LOG_RETENTION_DAYS=365 (ไม่ตั้งก็ได้)
@@ -261,7 +270,7 @@ build เมื่อ: $STAMP · API_URL ที่ฝังในหน้าเ
 - NODE_ENV=production
 
 ## 4. reverse proxy (HTTPS)
-ส่งทุก request ของโดเมนไปที่ http://127.0.0.1:3000 และตั้ง client_max_body_size 10m
+ส่งทุก request ของโดเมนไปที่ http://127.0.0.1:3000 และตั้ง client_max_body_size 32m
 เปิดเฉพาะ https และให้ http (port 80) redirect ไป https เสมอ
 ห้ามเปิด port 4000 (API) และ 3306 (DB) ออกนอกเครื่อง
 ให้ proxy ส่ง IP จริงของผู้ใช้ต่อมา (nginx: proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for)

@@ -395,6 +395,27 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
         last_at      DATETIME NOT NULL                          -- ครั้งล่าสุดที่นับ (ครบแล้วไม่ขยับ = เริ่มนับเวลาพัก)
       )`,
   },
+  {
+    // ข้อความที่เข้ารหัสยาวกว่าเดิม (lib/crypto.ts) ขยายคอลัมน์ก่อนเข้ารหัสข้อมูลเดิม
+    // ชื่ออัตโนมัติที่เป็น TeamViewer ID เปลี่ยนเป็นประเภทอุปกรณ์ ไม่ให้เลขนั้นค้างแบบไม่เข้ารหัส
+    name: 'encrypted_columns',
+    run: async () => {
+      for (const [table, column, type] of [
+        ['employees', 'phone', 'varchar(512)'],
+        ['device_requests', 'phone', 'varchar(512)'],
+        ['devices', 'teamview_id', 'varchar(512)'],
+        ['devices', 'notes', 'mediumtext'],
+      ]) {
+        const info = await columnInfo(table, column);
+        if (info && info.COLUMN_TYPE.toLowerCase() !== type) {
+          await pool.query(`ALTER TABLE ${table} MODIFY COLUMN ${column} ${type} NULL`);
+        }
+      }
+      await pool.query(
+        'UPDATE devices SET device_name = device_type, updated_at = updated_at WHERE device_name = teamview_id',
+      );
+    },
+  },
 ];
 
 /**

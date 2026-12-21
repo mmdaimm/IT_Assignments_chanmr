@@ -104,14 +104,13 @@ const toForm = (d: Device, settings: SettingOption[]): DeviceForm => ({
   notes: d.notes ?? "",
 });
 
-// ชื่ออัตโนมัติจาก ยี่ห้อ/รุ่น/Serial/TeamViewer เมื่อไม่ได้กรอกชื่อเอง
+// ชื่ออัตโนมัติจาก ยี่ห้อ/รุ่น/Serial เมื่อไม่ได้กรอกชื่อเอง
 const autoName = (f: DeviceForm) =>
   getDeviceDisplayName({
     device_type: f.device_type,
     brand: nz(f.brand),
     model: nz(f.model),
     serial_number: nz(f.serial_number),
-    teamview_id: nz(f.teamview_id),
   });
 
 const SPEC_LABEL: Record<SpecField, string> = {

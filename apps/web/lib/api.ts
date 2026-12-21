@@ -148,23 +148,21 @@ async function send<T>(
  * ชื่ออุปกรณ์อัตโนมัติ
  * 1. มีทั้งยี่ห้อและรุ่น   → "ยี่ห้อ รุ่น" (ทุกประเภท รวม DESKTOP)
  * 2. มีไม่ครบ           → Serial
- * 3. ไม่มี Serial        → TeamViewer ID (กรณี DESKTOP คอมประกอบ)
- * ถ้าไม่มีค่าเลย ใช้ยี่ห้อหรือรุ่นที่มี แล้วค่อยใช้ชื่อประเภท
+ * 3. ไม่มี Serial        → ยี่ห้อหรือรุ่นที่มี แล้วค่อยใช้ชื่อประเภท
+ * ไม่ใช้ TeamViewer ID เป็นชื่อ: ชื่อเก็บแบบไม่เข้ารหัสและทุกแผนกเห็น
  */
 export function getDeviceDisplayName(d: {
   device_type: Device["device_type"];
   brand?: string | null;
   model?: string | null;
   serial_number?: string | null;
-  teamview_id?: string | null;
 }): string {
   const brand = d.brand?.trim() ?? "";
   const model = d.model?.trim() ?? "";
   const serial = d.serial_number?.trim() ?? "";
-  const tv = d.teamview_id?.trim() ?? "";
 
   if (brand && model) return `${brand} ${model}`;
-  return serial || tv || brand || model || d.device_type;
+  return serial || brand || model || d.device_type;
 }
 
 export const createDevice = (input: DeviceInput) =>

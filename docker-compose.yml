@@ -49,6 +49,8 @@ services:
       # รหัสสร้างพนักงาน IT คนแรกที่ /setup (ไม่ตั้ง = ปิด)
       SETUP_CODE: ${SETUP_CODE:-}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-false}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
+      DATA_ENCRYPTION_OLD_KEYS: ${DATA_ENCRYPTION_OLD_KEYS:-}
       ACTIVITY_LOG_RETENTION_DAYS: ${ACTIVITY_LOG_RETENTION_DAYS:-365}
       TZ: Asia/Bangkok
     depends_on:

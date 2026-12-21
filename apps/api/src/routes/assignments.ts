@@ -3,9 +3,11 @@ import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db';
 import type { PoolConnection } from 'mysql2/promise';
 import { dayThai, todayThai } from '../lib/date';
+import { decryptRow } from '../lib/crypto';
 import { hideDeviceInternal } from '../lib/device-privacy';
 import { DB_ERR, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
 import {
+  ID_MAX,
   createBody,
   date,
   idParams,
@@ -85,7 +87,7 @@ const DEVICE_BLOCKED_MSG: Record<string, string> = {
 
 const findAssignment = async (id: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(`${SELECT_SQL} WHERE da.id = ?`, [id]);
-  return rows[0];
+  return rows[0] && decryptRow('devices', rows[0]);
 };
 
 // ตรวจซ้ำฝั่ง API โดยไม่พึ่งการกรองของหน้าเว็บ
@@ -227,7 +229,7 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
     const [rows] = await pool.query<RowDataPacket[]>(
       `${SELECT_SQL} ORDER BY da.returned_at IS NOT NULL, da.assigned_at DESC, da.id DESC`,
     );
-    return rows.map((row) => hideDeviceInternal(row, req.user));
+    return rows.map((row) => hideDeviceInternal(decryptRow('devices', row), req.user));
   });
 
   app.post<{ Body: AssignmentBody }>(
@@ -237,7 +239,7 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
         body: createBody(
           {
             ...bodyProps,
-            request_id: { type: ['integer', 'null'], minimum: 1 },
+            request_id: { type: ['integer', 'null'], minimum: 1, maximum: ID_MAX },
             due_date: nullableDate,
           },
           ['device_id', 'employee_id', 'assigned_at'],

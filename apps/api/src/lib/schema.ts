@@ -1,9 +1,12 @@
 // ชิ้นส่วน JSON schema ที่ใช้ซ้ำทุก route
 
+// สูงสุดของ INT UNSIGNED
+export const ID_MAX = 4_294_967_295;
+
 export const idParams = {
   type: 'object',
   required: ['id'],
-  properties: { id: { type: 'integer', minimum: 1 } },
+  properties: { id: { type: 'integer', minimum: 1, maximum: ID_MAX } },
 } as const;
 
 // ปีเริ่มที่ 1000 (ค่าต่ำสุดที่ MySQL DATE รองรับ)

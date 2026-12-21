@@ -17,6 +17,7 @@ import { authorizeUrl, fetchLineProfile, lineConfig } from '../lib/line';
 import { createBody, text } from '../lib/schema';
 import { withTransaction } from '../lib/sql';
 import { logActivity } from '../lib/activity';
+import { decryptRow } from '../lib/crypto';
 import { cleanBody } from '../lib/text';
 import {
   SETUP_SESSION_TTL_SEC,
@@ -217,7 +218,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
         'SELECT id, employee_code, first_name, last_name, phone, status, line_user_id FROM employees WHERE employee_code = ?',
         [req.body.employee_code.trim()],
       );
-      const employee = rows[0];
+      const employee = rows[0] && decryptRow('employees', rows[0]);
       const phone = normalizePhone(req.body.phone);
 
       // ไม่บอกว่าผิดที่รหัสหรือเบอร์ ไม่ให้ใช้หน้านี้เช็กว่ามีรหัสพนักงานนี้ไหม

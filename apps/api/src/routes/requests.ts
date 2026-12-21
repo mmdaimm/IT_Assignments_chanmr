@@ -1,5 +1,4 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
@@ -7,11 +6,12 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { PoolConnection } from 'mysql2/promise';
 import { pool } from '../db';
 import { canManage } from '../lib/auth';
+import { decryptFile, decryptRow, encryptFile } from '../lib/crypto';
 import { todayThai } from '../lib/date';
 import { docName } from '../lib/request-doc';
 import { requireReason, stripText } from '../lib/text';
 import { DB_ERR, HttpError, badRequest, conflict, notFound } from '../lib/http';
-import { createBody, idParams, nullableDate, nullableText, text } from '../lib/schema';
+import { ID_MAX, createBody, idParams, nullableDate, nullableText, text } from '../lib/schema';
 import { PAIRED_SQL } from '../lib/request-sql';
 import { insertRow, withTransaction } from '../lib/sql';
 import {
@@ -138,7 +138,7 @@ const bodyProps = {
   // (ขออัพเกรด: เลือกจากรายการ = ใช้ประเภทของเครื่องนั้น, กรอกเอง = ไม่บังคับ ส่งค่าว่างได้)
   device_type: { type: 'string', maxLength: 100 },
   // ขออัพเกรด: อุปกรณ์ที่ผู้ขอถืออยู่ (ต้องจับคู่กับผู้ขออยู่ ณ ตอนส่ง)
-  upgrade_device_id: { type: ['integer', 'null'], minimum: 1 },
+  upgrade_device_id: { type: ['integer', 'null'], minimum: 1, maximum: ID_MAX },
   // ขออัพเกรดอุปกรณ์ที่ไม่มีในรายชื่ออุปกรณ์ (อุปกรณ์นอก/ตกหล่นจากการลงทะเบียน): ผู้ขอกรอกเอง
   // ใช้คู่กับ device_type ที่ผู้ขอเลือก (ไม่บังคับทั้งหมด ช่องว่าง = เขียนเองในใบ)
   upgrade_device_name: nullableText(150),
@@ -330,7 +330,9 @@ const newRequestNo = () => {
 // receipt_accessories (SET ใน MySQL) ได้มาเป็น "ADAPTER,MOUSE" ส่งเป็น array
 const toClient = (row: RowDataPacket): RowDataPacket =>
   ({
-    ...row,
+    ...decryptRow('device_requests', row),
+    // ข้อมูลอุปกรณ์ในใบมาจากตาราง devices
+    upgrade_device: row.upgrade_device && decryptRow('devices', row.upgrade_device),
     has_signed: row.has_signed === 1,
     has_receipt: row.has_receipt === 1,
     docs_locked: row.docs_locked === 1,
@@ -499,7 +501,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         'SELECT first_name, last_name, employee_code, department, location, phone, email FROM employees WHERE id = ?',
         [user.id],
       );
-      const e = emp[0];
+      const e = emp[0] && decryptRow('employees', emp[0]);
       if (!e) throw notFound('ไม่พบข้อมูลพนักงาน');
 
       // ช่องที่ผู้ขอเลือกเว้นว่าง = ไม่ใส่ค่าในใบ (เขียนเองบนกระดาษ)
@@ -581,7 +583,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         body: createBody(
           {
             ...receiptProps,
-            receipt_device_id: { type: ['integer', 'null'], minimum: 1 },
+            receipt_device_id: { type: ['integer', 'null'], minimum: 1, maximum: ID_MAX },
             receipt_accessories: {
               type: 'array',
               items: { type: 'string', enum: ACCESSORIES },
@@ -866,27 +868,33 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
 
     // ชื่อไฟล์สุ่ม เดาไม่ได้
     const fileName = `${k.prefix}-${id}-${randomBytes(12).toString('hex')}${ext}`;
-    await fs.writeFile(signedPath(fileName), data);
+    await fs.writeFile(signedPath(fileName), encryptFile(data, fileName));
 
     // บันทึก DB ก่อน แล้วค่อยลบไฟล์เก่า: ถ้า DB ล้มเหลวไฟล์เดิมยังอยู่ครบ
     // เงื่อนไขซ้ำใน UPDATE กันกรณีสถานะเปลี่ยนหรือ IT จับคู่ระหว่างอัปโหลด
-    let res: ResultSetHeader;
+    // ล็อกแถวแล้วอ่านชื่อไฟล์เดิมล่าสุด: อัปโหลดซ้อนกัน (2 แท็บ) ไฟล์ที่ถูกแทนที่ต้องถูกลบครบ ไม่ค้างบนดิสก์
+    let oldFile: string | null;
     try {
-      [res] = await pool.execute<ResultSetHeader>(
-        `UPDATE device_requests SET ${k.file} = ?, ${k.mime} = ?, ${k.at} = NOW()
-         WHERE id = ? AND status IN (${k.statuses.map(() => '?').join(', ')})
-           AND (${k.file} IS NULL OR NOT ${DOCS_LOCKED_SQL})`,
-        [fileName, part.mimetype, id, ...k.statuses],
-      );
+      oldFile = await withTransaction(async (conn) => {
+        const [current] = await conn.query<RowDataPacket[]>(
+          `SELECT ${k.file} AS file FROM device_requests WHERE id = ? FOR UPDATE`,
+          [id],
+        );
+        const [res] = await conn.execute<ResultSetHeader>(
+          `UPDATE device_requests SET ${k.file} = ?, ${k.mime} = ?, ${k.at} = NOW()
+           WHERE id = ? AND status IN (${k.statuses.map(() => '?').join(', ')})
+             AND (${k.file} IS NULL OR NOT ${DOCS_LOCKED_SQL})`,
+          [fileName, part.mimetype, id, ...k.statuses],
+        );
+        if (res.affectedRows === 0) {
+          throw conflict('สถานะของใบนี้เปลี่ยนไประหว่างอัปโหลด กรุณาโหลดหน้าใหม่');
+        }
+        return current[0]?.file ?? null;
+      });
     } catch (err) {
       await fs.rm(signedPath(fileName), { force: true });
       throw err;
     }
-    if (res.affectedRows === 0) {
-      await fs.rm(signedPath(fileName), { force: true });
-      throw conflict('สถานะของใบนี้เปลี่ยนไประหว่างอัปโหลด กรุณาโหลดหน้าใหม่');
-    }
-    const oldFile = row[k.file] as string | null;
     if (oldFile) await fs.rm(signedPath(oldFile), { force: true });
     return findRequest(id);
   };
@@ -908,19 +916,19 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     }
     if (!row.file) throw notFound(k.missing);
 
-    const file = signedPath(row.file);
-    try {
-      await fs.access(file);
-    } catch {
-      throw notFound('ไม่พบไฟล์เอกสาร');
-    }
+    // ไฟล์ไม่เกิน 8 MB: อ่านทั้งไฟล์เพื่อตรวจว่าไม่ถูกแก้ไขก่อนส่ง
+    const stored = await fs.readFile(signedPath(row.file)).catch((err) => {
+      if ((err as { code?: string }).code === 'ENOENT') throw notFound('ไม่พบไฟล์เอกสาร');
+      throw err;
+    });
+    const data = decryptFile(stored, path.basename(row.file));
     const ext = path.extname(row.file);
     return reply
       .type(row.mime)
       .header('Content-Disposition', `inline; filename="${row.request_no}-${k.suffix}${ext}"`)
       .header('X-Content-Type-Options', 'nosniff')
       .header('Cache-Control', 'private, no-store')
-      .send(createReadStream(file));
+      .send(data);
   };
 
   const fileRoute = { schema: { params: idParams } };

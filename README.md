@@ -56,6 +56,8 @@ import ภายใน frontend ใช้ `@/` เสมอ (เช่น `@/com
 
 การเข้ารหัส (production): browser → เว็บ ใช้ https ที่ reverse proxy · เว็บ → API ใช้ https · API → DB ใช้ TLS โดย service `certs` สร้างใบรับรองภายในให้เองตอนเปิดครั้งแรก (`scripts/make-certs.sh`)
 
+ข้อมูลที่เข้ารหัสก่อนเก็บ (AES-256-GCM): เบอร์โทร, TeamViewer ID, หมายเหตุอุปกรณ์, ไฟล์เอกสารที่เซ็น ด้วย `DATA_ENCRYPTION_KEY` (production ต้องตั้ง) วิธีเปลี่ยนกุญแจอยู่ใน `apps/api/src/lib/crypto.ts`
+
 สำรองข้อมูล production แบบเข้ารหัส: ตั้ง `BACKUP_PASSWORD` ใน `.env` แล้วรัน `COMPOSE_FILE=docker-compose.prod.yml bash scripts/backup.sh` (วิธีเปิดไฟล์และกู้คืนอยู่ในหัวไฟล์สคริปต์)
 
 แก้โครงสร้าง DB: แก้ทั้ง `database/init/01-schema.sql` และเพิ่มใน `MIGRATIONS` ของ `apps/api/src/db/migrate.ts`

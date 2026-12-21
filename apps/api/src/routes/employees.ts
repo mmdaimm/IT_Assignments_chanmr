@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { PoolConnection } from 'mysql2/promise';
 import { pool } from '../db';
+import { decryptRow } from '../lib/crypto';
 import { hideDeviceInternal } from '../lib/device-privacy';
 import { DB_ERR, conflict, notFound, rethrowDbError } from '../lib/http';
 import { createBody, idParams, nullableText, patchBody, text } from '../lib/schema';
@@ -80,7 +81,7 @@ const findEmployee = async (id: number) => {
     `SELECT ${SELECT_COLUMNS} FROM employees WHERE id = ?`,
     [id],
   );
-  return rows[0] && withLineFlag(rows[0]);
+  return rows[0] && withLineFlag(decryptRow('employees', rows[0]));
 };
 
 const employeesRoutes: FastifyPluginAsync = async (app) => {
@@ -121,7 +122,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
          ORDER BY e.employee_code`,
         params,
       );
-      return rows.map((row) => hidePrivate(withLineFlag(row), req.user));
+      return rows.map((row) => hidePrivate(withLineFlag(decryptRow('employees', row)), req.user));
     },
   );
 
@@ -145,7 +146,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
       );
       return {
         ...hidePrivate(employee, req.user),
-        devices: devices.map((d) => hideDeviceInternal(d, req.user)),
+        devices: devices.map((d) => hideDeviceInternal(decryptRow('devices', d), req.user)),
       };
     },
   );

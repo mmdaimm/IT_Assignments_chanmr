@@ -18,6 +18,7 @@ import activityRoutes from './routes/activity';
 import { AUTH_ENABLED, canManage, findSessionUser } from './lib/auth';
 import { activityOnSend } from './lib/activity';
 import { scheduleCleanup } from './lib/cleanup';
+import { encryptExisting } from './lib/encrypt-existing';
 import { warnSetupCode } from './lib/setup';
 import { RATE_LIMIT_ENABLED, assertRateLimit } from './lib/rate-limit';
 
@@ -34,11 +35,19 @@ const https =
     ? { cert: readFileSync(TLS_CERT_FILE), key: readFileSync(TLS_KEY_FILE) }
     : null;
 
-const app = Fastify({ logger: true, trustProxy: (_addr, hop) => hop === 0, https });
+const app = Fastify({
+  logger: true,
+  trustProxy: (_addr, hop) => hop === 0,
+  https,
+  // ajv แปลง "1e9999" เป็น Infinity แล้วข้าม maximum ถ้าเปิด strictNumbers (ค่าเริ่มต้น)
+  // ปิดไว้ให้ตรวจ maximum เสมอ ช่องตัวเลขทุกช่องจึงต้องกำหนด maximum
+  ajv: { customOptions: { strictNumbers: false } },
+});
 
 
 const start = async () => {
   await runMigrations(app.log);
+  await encryptExisting(app.log);
   // ลบ log เก่า / session หมดอายุ ตอนเริ่มและทุก 24 ชั่วโมง
   const stopCleanup = scheduleCleanup(app.log);
 
@@ -54,6 +63,10 @@ const start = async () => {
   // error 4xx (เช่น HttpError, schema ไม่ผ่าน) ส่งข้อความกลับได้
   // error อื่น (เช่น SQL) ไม่ส่งรายละเอียดภายในกลับไปให้ client
   app.setErrorHandler((err: FastifyError, req, reply) => {
+    // ผู้ใช้ปิดหน้า/เน็ตหลุดระหว่างอัปโหลด: ไม่ใช่ความผิดของระบบ
+    if (err.code === 'ECONNRESET' && req.raw.destroyed) {
+      return reply.code(400).send({ message: 'ส่งข้อมูลไม่ครบ กรุณาลองใหม่อีกครั้ง' });
+    }
     const status = err.statusCode ?? 500;
     if (status < 500) return reply.code(status).send({ message: err.message });
     req.log.error(err);
