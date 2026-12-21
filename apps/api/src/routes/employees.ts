@@ -5,6 +5,7 @@ import { pool } from '../db';
 import { decryptRow } from '../lib/crypto';
 import { hideDeviceInternal } from '../lib/device-privacy';
 import { DB_ERR, conflict, notFound, rethrowDbError } from '../lib/http';
+import { importRoute, importRows } from '../lib/import';
 import { createBody, idParams, nullableText, patchBody, text } from '../lib/schema';
 import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
 import { cleanBody } from '../lib/text';
@@ -161,6 +162,14 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
       );
       return reply.code(201).send(await findEmployee(id));
     },
+  );
+
+  // นำเข้าหลายคนจาก Excel (รหัสที่มีอยู่แล้วข้าม)
+  app.post<{ Body: { rows: EmployeeInput[] } }>(
+    '/import',
+    importRoute(bodyProps, ['employee_code', 'first_name', 'last_name']),
+    async (req, reply) =>
+      reply.code(201).send(await importRows('employees', req.body.rows, COLUMNS, REQUIRED)),
   );
 
   // แก้ไขข้อมูล (ส่งมาเฉพาะช่องที่ต้องการแก้) / ลาออกให้ตั้ง status เป็น INACTIVE

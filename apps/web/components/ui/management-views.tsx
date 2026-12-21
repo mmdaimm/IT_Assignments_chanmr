@@ -8,6 +8,7 @@ import {
   PlusIcon,
   SearchIcon,
   Trash2Icon,
+  UploadIcon,
   XIcon,
 } from "@/components/ui/icons";
 import { PICTURE_ACCEPT, PICTURE_MAX_BYTES } from "@/lib/api";
@@ -29,6 +30,7 @@ export function FilterToolbarCard({
   filter2Options,
   onSearchSubmit,
   onOpenAdd,
+  onImport,
   onExport,
 }: {
   query: string;
@@ -45,18 +47,22 @@ export function FilterToolbarCard({
   filter2Options?: SelectOption[];
   onSearchSubmit: (e: React.FormEvent) => void;
   onOpenAdd?: () => void;
+  /** เปิดหน้าต่างนำเข้าจาก Excel (ไม่ส่ง = ไม่มีปุ่ม) */
+  onImport?: () => void;
   /** ส่งออกรายการที่กรองอยู่เป็น Excel (ไม่ส่ง = ไม่มีปุ่ม) */
   onExport?: () => void;
 }) {
   // ไม่มีตัวกรองที่ 2: ขยายช่องค้นหาและพื้นที่ปุ่มแทน
   const hasFilter2 = filter2Options !== undefined;
+  // มีปุ่มนำเข้าด้วย (4 ปุ่ม): แยกปุ่มไปอยู่แถวของตัวเอง ไม่งั้นซ้อนกันในช่องแคบ
+  const buttonRow = hasFilter2 && onImport !== undefined;
   return (
     <section className="rounded-xl border border-border bg-card p-5 shadow-card">
       <h2 className="mb-3.5 text-sm font-semibold text-foreground">
         เครื่องมือค้นหา
       </h2>
       <form onSubmit={onSearchSubmit} className="grid gap-3 md:grid-cols-12">
-        <div className={hasFilter2 ? "md:col-span-4" : "md:col-span-6"}>
+        <div className={hasFilter2 && !buttonRow ? "md:col-span-4" : "md:col-span-6"}>
           <input
             type="text"
             value={query}
@@ -99,7 +105,7 @@ export function FilterToolbarCard({
         )}
 
         <div
-          className={`flex flex-wrap items-center gap-2 md:justify-end ${hasFilter2 ? "md:col-span-2" : "md:col-span-3"}`}
+          className={`flex flex-wrap items-center gap-2 md:justify-end ${buttonRow ? "md:col-span-12" : hasFilter2 ? "md:col-span-2" : "md:col-span-3"}`}
         >
           <button
             type="submit"
@@ -117,6 +123,18 @@ export function FilterToolbarCard({
             >
               <PlusIcon size={14} />
               <span>เพิ่มข้อมูล</span>
+            </button>
+          )}
+
+          {onImport && (
+            <button
+              type="button"
+              onClick={onImport}
+              title="เพิ่มหลายรายการจากไฟล์ Excel"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-emerald-600/40 bg-background px-3.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-500/10 dark:text-emerald-400"
+            >
+              <UploadIcon size={14} />
+              <span>Import Excel</span>
             </button>
           )}
 

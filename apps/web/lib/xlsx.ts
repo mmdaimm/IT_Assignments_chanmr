@@ -54,7 +54,7 @@ function cellXml(ref: string, value: XlsxCell, style = 0) {
   return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${text}</t></is></c>`;
 }
 
-function sheetXml<T>(columns: XlsxColumn<T>[], rows: T[]) {
+function sheetXml<T>(columns: XlsxColumn<T>[], rows: T[], textColumns: boolean) {
   const values = rows.map((row) => columns.map((c) => c.value(row)));
   const widths = columns.map((c, i) => {
     if (c.width) return c.width;
@@ -92,7 +92,7 @@ function sheetXml<T>(columns: XlsxColumn<T>[], rows: T[]) {
     `<cols>${widths
       .map(
         (w, i) =>
-          `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`,
+          `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"${textColumns ? ' style="2"' : ""}/>`,
       )
       .join("")}</cols>` +
     `<sheetData>${header}${body}</sheetData>` +
@@ -124,7 +124,7 @@ const WORKBOOK_RELS =
   `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
   `</Relationships>`;
 
-// style 0 = ปกติ, 1 = หัวตาราง (ตัวหนา พื้นเทา)
+// style 0 = ปกติ, 1 = หัวตาราง (ตัวหนา พื้นเทา), 2 = ข้อความ (Text)
 const STYLES =
   `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
   `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
@@ -135,8 +135,9 @@ const STYLES =
   `<fill><patternFill patternType="solid"><fgColor rgb="FFE5E7EB"/></patternFill></fill></fills>` +
   `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
   `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-  `<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
-  `<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>` +
+  `<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
+  `<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>` +
+  `<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>` +
   `</styleSheet>`;
 
 const workbookXml = (sheetName: string) =>
@@ -218,11 +219,17 @@ function zip(files: { name: string; data: Uint8Array }[]) {
   );
 }
 
+type XlsxOptions = {
+  /** ช่องใต้หัวตารางเป็นแบบ Text: พิมพ์เลขที่ขึ้นต้นด้วย 0 แล้วไม่หาย (ใช้กับไฟล์ต้นแบบ) */
+  textColumns?: boolean;
+};
+
 /** สร้างไฟล์ .xlsx (sheet เดียว) เป็น Blob */
 export function buildXlsx<T>(
   sheetName: string,
   columns: XlsxColumn<T>[],
   rows: T[],
+  { textColumns = false }: XlsxOptions = {},
 ): Blob {
   const files: [string, string][] = [
     ["[Content_Types].xml", CONTENT_TYPES],
@@ -230,7 +237,7 @@ export function buildXlsx<T>(
     ["xl/workbook.xml", workbookXml(sheetTitle(sheetName))],
     ["xl/_rels/workbook.xml.rels", WORKBOOK_RELS],
     ["xl/styles.xml", STYLES],
-    ["xl/worksheets/sheet1.xml", sheetXml(columns, rows)],
+    ["xl/worksheets/sheet1.xml", sheetXml(columns, rows, textColumns)],
   ];
   return zip(files.map(([name, xml]) => ({ name, data: enc.encode(xml) })));
 }
@@ -243,8 +250,9 @@ export function downloadXlsx<T>(
   name: string,
   columns: XlsxColumn<T>[],
   rows: T[],
+  options?: XlsxOptions,
 ) {
-  const blob = buildXlsx(name, columns, rows);
+  const blob = buildXlsx(name, columns, rows, options);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

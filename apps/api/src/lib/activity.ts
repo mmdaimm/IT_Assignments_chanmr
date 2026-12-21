@@ -21,10 +21,12 @@ type Described = { action: ActivityAction; text: string };
  */
 const ROUTES: Record<string, Described> = {
   'POST /employees': { action: 'CREATE', text: 'เพิ่มพนักงาน' },
+  'POST /employees/import': { action: 'CREATE', text: 'นำเข้าพนักงานจาก Excel' },
   'PATCH /employees/:id': { action: 'UPDATE', text: 'แก้ไขพนักงาน' },
   'DELETE /employees/:id': { action: 'DELETE', text: 'ลบพนักงาน' },
   'DELETE /employees/:id/line': { action: 'UPDATE', text: 'ยกเลิกการผูก LINE ของพนักงาน' },
   'POST /devices': { action: 'CREATE', text: 'เพิ่มอุปกรณ์' },
+  'POST /devices/import': { action: 'CREATE', text: 'นำเข้าอุปกรณ์จาก Excel' },
   'PATCH /devices/:id': { action: 'UPDATE', text: 'แก้ไขอุปกรณ์' },
   'DELETE /devices/:id': { action: 'DELETE', text: 'ลบอุปกรณ์' },
   'POST /devices/:id/pictures': { action: 'UPDATE', text: 'อัปโหลดรูปอุปกรณ์' },
@@ -128,9 +130,12 @@ export async function activityOnSend(req: FastifyRequest, reply: FastifyReply, p
   if (!described) return payload;
 
   let createdId: unknown;
+  let imported = '';
   if (described.action === 'CREATE' && typeof payload === 'string' && reply.statusCode < 300) {
     try {
-      createdId = (JSON.parse(payload) as { id?: unknown }).id;
+      const body = JSON.parse(payload) as { id?: unknown; created?: unknown };
+      createdId = body.id;
+      if (typeof body.created === 'number') imported = ` ${body.created} รายการ`;
     } catch {
       // payload ไม่ใช่ JSON ก็ไม่ต้องใส่ id
     }
@@ -140,7 +145,7 @@ export async function activityOnSend(req: FastifyRequest, reply: FastifyReply, p
     req,
     req.user,
     described.action,
-    `${described.text}${targetOf(req, createdId)}${failed}`,
+    `${described.text}${targetOf(req, createdId)}${imported}${failed}`,
     reply.statusCode,
   );
   return payload;

@@ -298,6 +298,12 @@ export type AssignmentInput = {
 // API คืนข้อมูลพนักงานโดยไม่มี device_count
 export const createEmployee = (input: EmployeeInput) =>
   send<Omit<Employee, "device_count">>("POST", "/employees", input);
+/** ผลการนำเข้าจาก Excel: skipped = มีในระบบแล้ว ไม่ได้เพิ่ม */
+export type ImportSummary = { created: number; skipped: number };
+export const importEmployees = (rows: EmployeeInput[]) =>
+  send<ImportSummary>("POST", "/employees/import", { rows });
+export const importDevices = (rows: DeviceInput[]) =>
+  send<ImportSummary>("POST", "/devices/import", { rows });
 export const updateEmployee = (id: number, input: EmployeeInput) =>
   send<Omit<Employee, "device_count">>("PATCH", `/employees/${id}`, input);
 // อุปกรณ์ที่พนักงานถืออยู่ตอนนี้ (จาก GET /employees/:id)

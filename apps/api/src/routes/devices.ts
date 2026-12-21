@@ -8,6 +8,7 @@ import { canManage } from '../lib/auth';
 import { decryptRow } from '../lib/crypto';
 import { hideDeviceInternal } from '../lib/device-privacy';
 import { DB_ERR, HttpError, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
+import { importRoute, importRows } from '../lib/import';
 import {
   createBody,
   idParams,
@@ -18,7 +19,7 @@ import {
 } from '../lib/schema';
 import { PAIRED_SQL } from '../lib/request-sql';
 import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
-import { cleanBody } from '../lib/text';
+import { cleanBody, stripText } from '../lib/text';
 import {
   DEVICE_UPLOAD_DIR,
   IMAGE_EXT,
@@ -113,6 +114,19 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
         rethrowDbError(err, DB_MESSAGES),
       );
       return reply.code(201).send(await findDevice(id));
+    },
+  );
+
+  // นำเข้าหลายเครื่องจาก Excel (Serial ที่มีอยู่แล้วข้าม)
+  app.post<{ Body: { rows: DeviceBody[] } }>(
+    '/import',
+    importRoute(bodyProps, ['device_type']),
+    async (req, reply) => {
+      const { rows } = req.body;
+      for (const type of new Set(rows.map((r) => stripText(r.device_type ?? '')))) {
+        await assertKnownDeviceType(type);
+      }
+      return reply.code(201).send(await importRows('devices', rows, COLUMNS, REQUIRED));
     },
   );
 

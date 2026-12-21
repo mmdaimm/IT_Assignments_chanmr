@@ -9,6 +9,8 @@ import {
   createEmployee,
   deleteEmployee,
   getEmployee,
+  getEmployees,
+  importEmployees,
   unlinkEmployeeLine,
   updateEmployee,
 } from "@/lib/api";
@@ -45,6 +47,8 @@ import {
 import { useLoader, useServerState, useTableList } from "@/hooks";
 import { downloadXlsx } from "@/lib/xlsx";
 import { EMPLOYEE_EXPORT_COLUMNS } from "@/lib/export-columns";
+import { EMPLOYEE_IMPORT_COLUMNS, parseEmployees } from "@/lib/import";
+import { ImportDialog } from "@/components/ui/import-dialog";
 import {
   EMPLOYEE_STATUS_DOT,
   EMPLOYEE_STATUS_LABEL,
@@ -164,6 +168,8 @@ export function EmployeesView({
   };
   const closeForm = () => setFormOpen(false);
 
+  const [importing, setImporting] = useState(false);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload = toPayload(form);
@@ -275,6 +281,7 @@ export function EmployeesView({
           { value: "INACTIVE", label: "ลาออก" },
         ]}
         onOpenAdd={canManage ? () => openForm(null) : undefined}
+        onImport={canManage ? () => setImporting(true) : undefined}
         // ส่งออกได้เฉพาะ IT (มีเบอร์โทร/อีเมลของทุกคน)
         onExport={
           canManage
@@ -287,6 +294,23 @@ export function EmployeesView({
             : undefined
         }
       />
+
+      {importing && (
+        <ImportDialog
+          noun="พนักงาน"
+          unit="คน"
+          columns={EMPLOYEE_IMPORT_COLUMNS}
+          parse={(sheet) => parseEmployees(sheet, settings, list)}
+          save={async (rows) => {
+            const done = await importEmployees(rows);
+            // บันทึกแล้ว: โหลดรายการใหม่ไม่ได้ ไม่ถือว่านำเข้าล้มเหลว
+            await getEmployees().then(setList, () => undefined);
+            table.resetPage();
+            return done;
+          }}
+          onClose={() => setImporting(false)}
+        />
+      )}
 
       <TableCardShell {...table.table}>
         <table className="w-full border-collapse text-left">

@@ -20,6 +20,7 @@ import {
   getDeviceDisplayName,
   getDevices,
   createDevice,
+  importDevices,
   deleteDevice,
   updateDevice,
 } from "@/lib/api";
@@ -67,6 +68,8 @@ import {
 import { useLoader, useServerState, useTableList } from "@/hooks";
 import { downloadXlsx } from "@/lib/xlsx";
 import { DEVICE_EXPORT_COLUMNS } from "@/lib/export-columns";
+import { DEVICE_IMPORT_COLUMNS, parseDevices } from "@/lib/import";
+import { ImportDialog } from "@/components/ui/import-dialog";
 import {
   DEVICE_STATUS_DOT,
   DEVICE_STATUS_LABEL,
@@ -177,6 +180,8 @@ export function DevicesView({
     loadUpgrades(() => getDeviceUpgrades(dev.id));
     loadHistory(async () => historyOf(await getAssignments(), dev.id));
   };
+
+  const [importing, setImporting] = useState(false);
 
   // ฟอร์มเพิ่ม/แก้ไข
   const [formMode, setFormMode] = useState<"list" | "add" | "edit">("list");
@@ -627,6 +632,7 @@ export function DevicesView({
           label: DEVICE_STATUS_LABEL[s],
         }))}
         onOpenAdd={canManage ? openAddForm : undefined}
+        onImport={canManage ? () => setImporting(true) : undefined}
         // ส่งออกได้เฉพาะ IT (ข้อมูลทั้งชุดออกไปนอกระบบ)
         onExport={
           canManage
@@ -635,6 +641,22 @@ export function DevicesView({
             : undefined
         }
       />
+
+      {importing && (
+        <ImportDialog
+          noun="อุปกรณ์"
+          unit="เครื่อง"
+          columns={DEVICE_IMPORT_COLUMNS}
+          parse={(sheet) => parseDevices(sheet, settings, list)}
+          save={async (rows) => {
+            const done = await importDevices(rows);
+            await reloadDevices();
+            table.resetPage();
+            return done;
+          }}
+          onClose={() => setImporting(false)}
+        />
+      )}
 
       <TableCardShell {...table.table}>
         <table className="w-full border-collapse text-left">
