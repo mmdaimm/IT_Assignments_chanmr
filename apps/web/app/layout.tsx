@@ -15,15 +15,14 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DropX Admin — Dashboard",
-  description:
-    "Modern multi-department admin dashboard template built with Next.js and Tailwind CSS.",
+  title: "Chan M&R Management",
+  description: "ระบบจัดการอุปกรณ์ IT ของ Chan MR Group",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
+      lang="th"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
