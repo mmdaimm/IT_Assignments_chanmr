@@ -142,9 +142,16 @@ CREATE TABLE IF NOT EXISTS line_link_requests (
   line_user_id VARCHAR(64) NOT NULL,
   display_name VARCHAR(255) NULL,
   picture_url  VARCHAR(500) NULL,
-  attempts     TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  attempts     TINYINT UNSIGNED NOT NULL DEFAULT 0, -- ไม่ใช้แล้ว (นับที่ line_link_attempts)
   expires_at   DATETIME NOT NULL,
   created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- จำนวนครั้งที่กรอกผิดตอนผูก LINE นับต่อบัญชี LINE (เข้าสู่ระบบใหม่ไม่เริ่มนับใหม่)
+CREATE TABLE IF NOT EXISTS line_link_attempts (
+  line_user_id VARCHAR(64) PRIMARY KEY,
+  attempts     TINYINT UNSIGNED NOT NULL,
+  last_at      DATETIME NOT NULL                          -- ครั้งล่าสุดที่นับ (ครบแล้วไม่ขยับ = เริ่มนับเวลาพัก)
 );
 
 -- ======================================================================
@@ -218,6 +225,20 @@ CREATE TABLE IF NOT EXISTS device_requests (
 -- log การใช้งาน: ใคร log in/log out เมื่อไร และเพิ่ม/แก้ไข/ลบ/เปิดดูเอกสารอะไร
 -- API เป็นคนเขียน (it_support_api/src/lib/activity.ts) ดูข้อมูลการใช้งานทั่วไป (GET) ไม่เก็บ
 -- ======================================================================
+-- ประวัติการเปลี่ยนกำหนดคืนของการยืม (IT เลื่อนวันคืนให้ ต้องมีเหตุผล)
+CREATE TABLE IF NOT EXISTS assignment_due_changes (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  assignment_id   INT UNSIGNED NOT NULL,
+  old_due         DATE NOT NULL,
+  new_due         DATE NOT NULL,
+  reason          VARCHAR(255) NOT NULL,
+  changed_by      INT UNSIGNED NULL,                     -- IT ที่เปลี่ยน (ไม่ทำ FK ลบพนักงานได้โดยประวัติยังอยู่)
+  changed_by_name VARCHAR(201) NULL,
+  changed_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_due_changes_assignment (assignment_id, id),
+  CONSTRAINT fk_due_change_assignment FOREIGN KEY (assignment_id) REFERENCES device_assignments(id) ON DELETE CASCADE
+);
+
 -- ประวัติการเปลี่ยนสเปคอุปกรณ์จากการอนุมัติใบขออัพเกรด (1 แถว = 1 ช่องที่เปลี่ยน)
 CREATE TABLE IF NOT EXISTS device_upgrades (
   id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

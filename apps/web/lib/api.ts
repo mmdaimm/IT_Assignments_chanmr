@@ -69,6 +69,8 @@ export type DeviceAssignmentRow = {
   request_type: RequestType | null;
   /** กำหนดคืน (เฉพาะการยืม) YYYY-MM-DD */
   due_date: string | null;
+  /** สถานะของผู้ถือครอง (ออกแล้ว + ยังไม่คืน = IT ต้องตามเครื่อง) */
+  employee_status: Employee["status"];
 };
 
 // ประเภทอุปกรณ์เพิ่ม/แก้ได้จากหน้า Setting จึงเป็น string ไม่ใช่รายการตายตัว
@@ -261,6 +263,27 @@ export type EmployeeInput = Partial<
   Omit<Employee, "id" | "device_count" | "line_linked">
 >;
 
+/** ประวัติการเปลี่ยนกำหนดคืนของการยืม */
+export type DueChange = {
+  id: number;
+  old_due: string;
+  new_due: string;
+  reason: string;
+  changed_by_name: string | null;
+  /** YYYY-MM-DD HH:mm */
+  changed_at: string;
+};
+
+export const getDueChanges = (assignmentId: number) =>
+  request<DueChange[]>(`/assignments/${assignmentId}/due-changes`);
+
+/** IT เปลี่ยนกำหนดคืนของการยืมที่ยังไม่คืน (ต้องมีเหตุผล) */
+export const updateDueDate = (assignmentId: number, dueDate: string, reason: string) =>
+  send<DeviceAssignmentRow>("PATCH", `/assignments/${assignmentId}/due-date`, {
+    due_date: dueDate,
+    reason,
+  });
+
 export type AssignmentInput = {
   device_id?: number;
   employee_id?: number;
@@ -407,6 +430,8 @@ export type ProfileDevice = Device & {
   assignment_note: string | null;
   /** ใบขอคืนที่ยังไม่จบของเครื่องนี้ (รออนุมัติ/รอ IT บันทึกคืน) ขอคืนซ้ำไม่ได้ */
   open_return_no: string | null;
+  /** สถานะของใบขอคืนนั้น: PENDING = รออนุมัติ, APPROVED = รอ IT บันทึกคืน */
+  open_return_status: "PENDING" | "APPROVED" | null;
   /** ใบขออัพเกรดเครื่องนี้ที่รออนุมัติ (ขอคืนไม่ได้จนกว่าจะยกเลิก) */
   open_upgrade_no: string | null;
   /** กำหนดคืน (เฉพาะการยืม) */
@@ -520,6 +545,8 @@ export type DeviceRequest = {
   has_receipt: boolean;
   /** IT จับคู่/ดำเนินการเสร็จแล้ว เปลี่ยนไฟล์ที่เซ็นไม่ได้ */
   docs_locked: boolean;
+  /** ผู้ขอ (IT) อนุมัติใบของตัวเอง */
+  self_approved: boolean;
   /** IT ปิดใบเก่าที่เอกสารที่เซ็นไม่ครบ (ยกเว้นเอกสาร) เมื่อ YYYY-MM-DD HH:mm (null = ไม่ได้ยกเว้น) */
   docs_waived_at: string | null;
   docs_waived_by_name: string | null;

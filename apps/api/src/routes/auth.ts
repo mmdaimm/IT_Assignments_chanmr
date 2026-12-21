@@ -15,6 +15,7 @@ import {
 } from '../lib/auth';
 import { authorizeUrl, fetchLineProfile, lineConfig } from '../lib/line';
 import { text } from '../lib/schema';
+import { withTransaction } from '../lib/sql';
 import { logActivity } from '../lib/activity';
 
 type LogUser = Parameters<typeof logActivity>[1];
@@ -26,7 +27,9 @@ const LINE_AUTH_TTL_SEC = 10 * 60;
 // cookie ระหว่างรอผูก LINE กับพนักงาน (LINE ยืนยันตัวแล้ว แต่ยังไม่รู้ว่าเป็นใคร)
 const LINE_LINK_COOKIE = 'line_link';
 const LINE_LINK_TTL_SEC = 15 * 60;
+// กรอกผิดได้กี่ครั้งต่อบัญชี LINE ก่อนต้องพัก (เข้าสู่ระบบด้วย LINE ใหม่ไม่เริ่มนับใหม่)
 const LINE_LINK_MAX_ATTEMPTS = 5;
+const LINE_LINK_LOCK_MIN = 15;
 
 // หน้าเว็บอยู่คนละที่กับ API ได้ (ปกติเรียกผ่าน /api ของหน้าเว็บ จึงใช้ path ตรง ๆ ได้)
 const APP_URL = process.env.APP_URL ?? '';
@@ -39,20 +42,40 @@ type LinkRequest = {
   line_user_id: string;
   display_name: string | null;
   picture_url: string | null;
-  attempts: number;
 };
 
 async function findLinkRequest(req: FastifyRequest): Promise<LinkRequest | null> {
   const token = readCookie(req, LINE_LINK_COOKIE);
   if (!token) return null;
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT id, line_user_id, display_name, picture_url, attempts
+    `SELECT id, line_user_id, display_name, picture_url
      FROM line_link_requests
      WHERE token_hash = ? AND expires_at > NOW()`,
     [hashToken(token)],
   );
   return (rows[0] as LinkRequest | undefined) ?? null;
 }
+
+/**
+ * นับการกรอก 1 ครั้งของบัญชี LINE นี้ คืนจำนวนครั้งที่ใช้ไป และเวลาพักที่เหลือ (นาที)
+ * ครั้งล่าสุดเก่ากว่าเวลาพัก = เริ่มนับใหม่ / ครบแล้วไม่ขยับเวลา ลองซ้ำระหว่างพักจึงไม่ต่อเวลา
+ */
+const countLinkAttempt = (lineUserId: string) =>
+  withTransaction(async (conn) => {
+    await conn.execute(
+      `INSERT INTO line_link_attempts (line_user_id, attempts, last_at) VALUES (?, 1, NOW())
+       ON DUPLICATE KEY UPDATE
+         attempts = IF(last_at <= NOW() - INTERVAL ? MINUTE, 1, LEAST(attempts + 1, 100)),
+         last_at = IF(attempts > ?, last_at, NOW())`,
+      [lineUserId, LINE_LINK_LOCK_MIN, LINE_LINK_MAX_ATTEMPTS],
+    );
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT attempts, CEIL((? * 60 - TIMESTAMPDIFF(SECOND, last_at, NOW())) / 60) AS wait_min
+         FROM line_link_attempts WHERE line_user_id = ?`,
+      [LINE_LINK_LOCK_MIN, lineUserId],
+    );
+    return { attempts: Number(rows[0].attempts), waitMin: Math.max(1, Number(rows[0].wait_min)) };
+  });
 
 const linkExpired = () =>
   new HttpError(401, 'หมดเวลาผูกบัญชี กรุณาเข้าสู่ระบบด้วย LINE ใหม่อีกครั้ง');
@@ -145,10 +168,14 @@ const authRoutes: FastifyPluginAsync = async (app) => {
   app.get('/link', async (req) => {
     const link = await findLinkRequest(req);
     if (!link) throw linkExpired();
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT attempts FROM line_link_attempts WHERE line_user_id = ? AND last_at > NOW() - INTERVAL ? MINUTE',
+      [link.line_user_id, LINE_LINK_LOCK_MIN],
+    );
     return {
       display_name: link.display_name,
       picture_url: link.picture_url,
-      attempts_left: LINE_LINK_MAX_ATTEMPTS - link.attempts,
+      attempts_left: Math.max(0, LINE_LINK_MAX_ATTEMPTS - Number(rows[0]?.attempts ?? 0)),
     };
   });
 
@@ -169,16 +196,13 @@ const authRoutes: FastifyPluginAsync = async (app) => {
       if (!link) throw linkExpired();
 
       // นับครั้งก่อนตรวจ กันการเดารหัส/เบอร์ไปเรื่อย ๆ
-      const attempts = link.attempts + 1;
+      const { attempts, waitMin } = await countLinkAttempt(link.line_user_id);
       if (attempts > LINE_LINK_MAX_ATTEMPTS) {
-        await pool.execute('DELETE FROM line_link_requests WHERE id = ?', [link.id]);
-        clearCookie(reply, LINE_LINK_COOKIE);
-        throw new HttpError(429, 'กรอกผิดเกินจำนวนครั้งที่กำหนด กรุณาเข้าสู่ระบบด้วย LINE ใหม่อีกครั้ง');
+        throw new HttpError(
+          429,
+          `กรอกผิดครบ ${LINE_LINK_MAX_ATTEMPTS} ครั้งแล้ว กรุณารออีก ${waitMin} นาทีแล้วลองใหม่ หรือติดต่อ IT`,
+        );
       }
-      await pool.execute('UPDATE line_link_requests SET attempts = ? WHERE id = ?', [
-        attempts,
-        link.id,
-      ]);
 
       const [rows] = await pool.query<RowDataPacket[]>(
         'SELECT id, employee_code, first_name, last_name, phone, status, line_user_id FROM employees WHERE employee_code = ?',
@@ -197,7 +221,9 @@ const authRoutes: FastifyPluginAsync = async (app) => {
       ) {
         const left = LINE_LINK_MAX_ATTEMPTS - attempts;
         throw badRequest(
-          `รหัสพนักงานหรือเบอร์โทรไม่ถูกต้อง (หรือยังไม่มีเบอร์โทรในระบบ กรุณาติดต่อ IT) เหลืออีก ${left} ครั้ง`,
+          `รหัสพนักงานหรือเบอร์โทรไม่ถูกต้อง (หรือยังไม่มีเบอร์โทรในระบบ กรุณาติดต่อ IT) ${
+            left > 0 ? `เหลืออีก ${left} ครั้ง` : `ครบจำนวนครั้งแล้ว ลองใหม่ได้ในอีก ${LINE_LINK_LOCK_MIN} นาที`
+          }`,
         );
       }
       if (employee.line_user_id) {
@@ -224,6 +250,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
       }
 
       await pool.execute('DELETE FROM line_link_requests WHERE id = ?', [link.id]);
+      await pool.execute('DELETE FROM line_link_attempts WHERE line_user_id = ?', [link.line_user_id]);
       clearCookie(reply, LINE_LINK_COOKIE);
       await startSession(reply, employee.id);
       await logActivity(req, employee as LogUser, 'LOGIN', 'ผูกบัญชี LINE และเข้าสู่ระบบครั้งแรก');

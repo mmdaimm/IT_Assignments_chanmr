@@ -31,19 +31,20 @@ const ROUTES: Record<string, Described> = {
   'DELETE /devices/:id/pictures/:slotKey': { action: 'UPDATE', text: 'ลบรูปอุปกรณ์' },
   'POST /assignments': { action: 'CREATE', text: 'จับคู่อุปกรณ์กับพนักงาน' },
   'PATCH /assignments/:id': { action: 'UPDATE', text: 'แก้ไขการจับคู่อุปกรณ์' },
+  'PATCH /assignments/:id/due-date': { action: 'UPDATE', text: 'เปลี่ยนกำหนดคืนของการยืม' },
   'POST /settings': { action: 'CREATE', text: 'เพิ่มตัวเลือกในหน้าตั้งค่า' },
   'PATCH /settings/:id': { action: 'UPDATE', text: 'แก้ไขตัวเลือกในหน้าตั้งค่า' },
   'DELETE /settings/:id': { action: 'DELETE', text: 'ลบตัวเลือกในหน้าตั้งค่า' },
   'PATCH /profile': { action: 'UPDATE', text: 'แก้ไขข้อมูลส่วนตัว' },
-  'POST /requests': { action: 'CREATE', text: 'ส่งใบขอเบิกอุปกรณ์' },
-  'POST /requests/:id/cancel': { action: 'UPDATE', text: 'ยกเลิกใบขอเบิก' },
-  'PATCH /requests/:id/issue': { action: 'UPDATE', text: 'ออกใบเบิก' },
-  'PATCH /requests/:id/review': { action: 'UPDATE', text: 'ตรวจใบขอเบิก' },
+  'POST /requests': { action: 'CREATE', text: 'ส่งใบขออุปกรณ์' },
+  'POST /requests/:id/cancel': { action: 'UPDATE', text: 'ยกเลิกใบขอ' },
+  'PATCH /requests/:id/issue': { action: 'UPDATE', text: 'ออกใบให้ผู้ขอ' },
+  'PATCH /requests/:id/review': { action: 'UPDATE', text: 'ตรวจใบขอ' },
   'PATCH /requests/:id/revoke': { action: 'UPDATE', text: 'ยกเลิกใบที่อนุมัติแล้ว' },
   'PATCH /requests/:id/waive-docs': { action: 'UPDATE', text: 'ปิดใบเก่าที่เอกสารไม่ครบ (ยกเว้นเอกสาร)' },
-  'POST /requests/:id/signed': { action: 'UPDATE', text: 'อัปโหลดใบเบิกที่เซ็นแล้ว' },
+  'POST /requests/:id/signed': { action: 'UPDATE', text: 'อัปโหลดใบขอที่เซ็นแล้ว' },
   'POST /requests/:id/receipt': { action: 'UPDATE', text: 'อัปโหลดใบรับที่เซ็นแล้ว' },
-  'GET /requests/:id/signed': { action: 'VIEW', text: 'เปิดดูใบเบิกที่เซ็นแล้ว' },
+  'GET /requests/:id/signed': { action: 'VIEW', text: 'เปิดดูใบขอที่เซ็นแล้ว' },
   'GET /requests/:id/receipt': { action: 'VIEW', text: 'เปิดดูใบรับที่เซ็นแล้ว' },
 };
 
@@ -55,8 +56,8 @@ const BY_METHOD: Record<string, ActivityAction> = {
 };
 
 const REVIEW_TEXT: Record<string, string> = {
-  APPROVED: 'อนุมัติใบขอเบิก',
-  REJECTED: 'ไม่อนุมัติใบขอเบิก',
+  APPROVED: 'อนุมัติใบขอ',
+  REJECTED: 'ไม่อนุมัติใบขอ',
 };
 
 /** หา action + คำอธิบายของ request นี้ (null = ไม่ต้องเก็บ log) */

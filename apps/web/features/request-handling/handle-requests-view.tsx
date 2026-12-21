@@ -31,6 +31,7 @@ import {
   REQUEST_STATUS_LABEL,
   REQUEST_TYPE_LABEL,
   approvalDisplay,
+  docName,
   docStatusOf,
   docsAllowPairing,
   hasMonitor,
@@ -247,10 +248,6 @@ const requestSummary = (r: DeviceRequest) =>
 const isHeldDeviceRequest = (r: Pick<DeviceRequest, "request_type">) =>
   r.request_type === "UPGRADE" || r.request_type === "RETURN";
 
-/** ชื่อเอกสารตามประเภทคำขอ เช่น "ใบเบิก" "ใบอัพเกรด" (ใช้กับปุ่ม/หัวข้อออกใบ) */
-const docName = (r: Pick<DeviceRequest, "request_type">) =>
-  `ใบ${REQUEST_TYPE_LABEL[r.request_type]}`;
-
 export function HandleRequestsView({
   requests,
   freeDevices,
@@ -421,7 +418,7 @@ export function HandleRequestsView({
       );
       setIssuing(null);
     } catch (err) {
-      setError(errorMessage(err, "ออกใบเบิกไม่สำเร็จ"));
+      setError(errorMessage(err, "ออกใบไม่สำเร็จ"));
       router.refresh();
     } finally {
       setBusy(false);
@@ -534,7 +531,7 @@ export function HandleRequestsView({
         filter3DefaultLabel="- ประเภทใบ -"
         filter3Options={REQUEST_TYPE_FILTER}
         onExport={() =>
-          downloadXlsx("ใบเบิกอุปกรณ์", REQUEST_EXPORT_COLUMNS, list.allRows)
+          downloadXlsx("ใบขออุปกรณ์", REQUEST_EXPORT_COLUMNS, list.allRows)
         }
       />
 
@@ -558,7 +555,7 @@ export function HandleRequestsView({
                   colSpan={7}
                   className="px-4 py-10 text-center text-xs text-muted-foreground"
                 >
-                  ไม่พบใบขอเบิกที่ตรงกับเงื่อนไขการค้นหา
+                  ไม่พบใบขอที่ตรงกับเงื่อนไขการค้นหา
                 </td>
               </tr>
             ) : (
@@ -637,7 +634,7 @@ export function HandleRequestsView({
                               <br />
                             </>
                           )}
-                          ใบเบิก:{" "}
+                          {docName(r)}:{" "}
                           {r.has_signed
                             ? `แนบ ${formatDate(r.signed_uploaded_at)}`
                             : "ยังไม่แนบ"}
@@ -680,13 +677,13 @@ export function HandleRequestsView({
                                 className={
                                   r.issued_at
                                     ? "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 text-2xs font-medium text-foreground transition-colors hover:bg-muted"
-                                    : "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md bg-primary px-2 text-2xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                                    : "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md bg-primary px-1.5 text-2xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
                                 }
                               >
                                 {r.issued_at ? (
-                                  <PencilIcon size={12} />
+                                  <PencilIcon size={12} className="shrink-0" />
                                 ) : (
-                                  <FileTextIcon size={12} />
+                                  <FileTextIcon size={12} className="shrink-0" />
                                 )}
                                 {r.issued_at
                                   ? `แก้ไข${docName(r)}`
@@ -802,7 +799,7 @@ export function HandleRequestsView({
               onChange={(e) => setNote(e.target.value)}
               placeholder={
                 REVIEW[reviewing.status].noteRequired
-                  ? "ผู้ขอจะเห็นเหตุผลนี้ในรายการใบขอเบิกของตัวเอง"
+                  ? "ผู้ขอจะเห็นเหตุผลนี้ในรายการใบขอของตัวเอง"
                   : "เช่น ส่งมอบอุปกรณ์แล้ว"
               }
               className={`${inputClass("sm")} h-auto py-2 leading-relaxed`}

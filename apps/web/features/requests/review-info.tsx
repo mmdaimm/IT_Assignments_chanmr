@@ -28,6 +28,11 @@ export function ReviewInfo({ request: r }: { request: DeviceRequest }) {
   const when = r.reviewed_at ?? r.cancelled_at;
   return (
     <span className="mt-1 block text-2xs leading-snug text-muted-foreground">
+      {r.self_approved && (
+        <span className="mb-0.5 block w-fit rounded bg-amber-500/10 px-1.5 py-0.5 font-medium text-amber-700 dark:text-amber-300">
+          อนุมัติโดยผู้ขอเอง
+        </span>
+      )}
       {[by, when && formatDate(when)].filter(Boolean).join(" · ")}
       {r.review_note && <span className="mt-0.5 block text-foreground/80">เหตุผล: {r.review_note}</span>}
     </span>

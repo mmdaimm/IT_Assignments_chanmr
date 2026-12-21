@@ -46,7 +46,8 @@ const activityRoutes: FastifyPluginAsync = async (app) => {
             from: date,
             to: date,
             failed: { type: 'boolean' },
-            page: { type: 'integer', minimum: 1, default: 1 },
+            // เพดานกัน offset ใหญ่เกินที่ MySQL รับได้ (error 500)
+            page: { type: 'integer', minimum: 1, maximum: 1_000_000, default: 1 },
             page_size: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
             // true = ทุกแถวที่ตรงเงื่อนไข (ใช้ export) ไม่เกิน ACTIVITY_EXPORT_MAX
             all: { type: 'boolean' },

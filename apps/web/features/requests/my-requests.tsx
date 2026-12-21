@@ -20,6 +20,7 @@ import {
   REQUEST_TYPE_LABEL,
   approvalDisplay,
   canUploadSigned,
+  docName,
   docStatusOf,
   hasReceipt,
 } from "@/lib/constants";
@@ -30,10 +31,7 @@ import { formatDate } from "@/features/requests/format";
 import { DocsWaivedInfo, ReviewInfo } from "@/features/requests/review-info";
 import { RequestDocModal } from "@/features/requests/request-doc-modal";
 
-const KIND_LABEL: Record<SignedKind, string> = {
-  signed: "ใบเบิก",
-  receipt: "ใบรับ",
-};
+const kindLabel = (r: DeviceRequest, kind: SignedKind) => (kind === "signed" ? docName(r) : "ใบรับ");
 
 const btnPrimary =
   "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md bg-primary px-2 text-2xs font-medium text-primary-foreground transition-colors hover:bg-primary/90";
@@ -100,7 +98,7 @@ export function MyRequests({
       setCancelling(null);
       router.refresh();
     } catch (err) {
-      setError(errorMessage(err, "ยกเลิกใบขอเบิกไม่สำเร็จ"));
+      setError(errorMessage(err, "ยกเลิกใบขอไม่สำเร็จ"));
     } finally {
       setBusy(false);
     }
@@ -153,15 +151,15 @@ export function MyRequests({
   return (
     <section className="rounded-2xl border border-border bg-card shadow-card">
       <div className="border-b border-border px-6 py-4">
-        <h2 className="text-sm font-semibold text-foreground">ใบขอเบิกของฉัน</h2>
+        <h2 className="text-sm font-semibold text-foreground">ใบขอของฉัน</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          รอฝ่าย IT ออกใบเบิก แล้วพิมพ์ใบเบิกไปเซ็น อัปโหลดใบที่เซ็นแล้ว
+          รอฝ่าย IT ออกใบ แล้วพิมพ์ไปเซ็น อัปโหลดใบที่เซ็นแล้ว
           จากนั้นรอฝ่าย IT อนุมัติ
         </p>
       </div>
       {list.length === 0 ? (
         <p className="px-6 py-8 text-center text-xs text-muted-foreground">
-          ยังไม่เคยส่งใบขอเบิก
+          ยังไม่เคยส่งใบขอ
         </p>
       ) : (
         <div className="overflow-x-auto">
@@ -198,7 +196,7 @@ export function MyRequests({
                       <button
                         type="button"
                         onClick={() => setViewing(r)}
-                        title="กดเพื่อดูใบเบิก"
+                        title={`กดเพื่อดู${docName(r)}`}
                         className={`font-medium hover:underline ${
                           cancelled
                             ? "text-muted-foreground line-through"
@@ -230,7 +228,7 @@ export function MyRequests({
                       </span>
                       {doc !== "CANCELLED" && (
                         <span className="mt-0.5 block whitespace-nowrap text-2xs text-muted-foreground">
-                          ใบเบิก:{" "}
+                          {docName(r)}:{" "}
                           {r.has_signed
                             ? `แนบ ${formatDate(r.signed_uploaded_at)}`
                             : "ยังไม่แนบ"}
@@ -267,13 +265,13 @@ export function MyRequests({
                           className={btnOutline}
                         >
                           <FileTextIcon size={12} />
-                          ดูใบเบิก
+                          ดู{docName(r)}
                         </button>
                         {/* ใบเบิก */}
                         {(uploadable || r.has_signed) && (
                           <div className="flex items-center gap-1.5">
-                            <span className="w-9 shrink-0 text-2xs text-muted-foreground">
-                              ใบเบิก
+                            <span className="min-w-9 shrink-0 whitespace-nowrap text-2xs text-muted-foreground">
+                              {docName(r)}
                             </span>
                             {uploadable && (
                               <button
@@ -325,11 +323,11 @@ export function MyRequests({
                             className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 px-2 text-2xs font-medium text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-400 dark:hover:bg-rose-500/10"
                           >
                             <XIcon size={12} />
-                            ยกเลิกใบขอเบิก
+                            ยกเลิกใบขอ
                           </button>
                         )}
                         {!uploadable && !r.has_signed && doc === "WAIT_ISSUE" && (
-                          <span className="block text-2xs text-muted-foreground">รอ IT ออกใบเบิก</span>
+                          <span className="block text-2xs text-muted-foreground">รอ IT ออก{docName(r)}</span>
                         )}
                       </div>
                     </td>
@@ -345,7 +343,7 @@ export function MyRequests({
         <ConfirmDialog
           tone="info"
           icon={UploadIcon}
-          title={`อัปโหลด${KIND_LABEL[uploading.kind]}ที่เซ็นแล้ว${
+          title={`อัปโหลด${kindLabel(uploading.request, uploading.kind)}ที่เซ็นแล้ว${
             (
               uploading.kind === "signed"
                 ? uploading.request.has_signed
@@ -356,7 +354,7 @@ export function MyRequests({
           }`}
           description={
             uploading.kind === "signed"
-              ? "อัปโหลดใบเบิกที่ลงลายมือชื่อแล้ว ส่งให้ฝ่าย IT ตรวจสอบ เซ็นส่งมอบ และอนุมัติ"
+              ? "อัปโหลดใบที่ลงลายมือชื่อแล้ว ส่งให้ฝ่าย IT ตรวจสอบ เซ็นส่งมอบ และอนุมัติ"
               : "อัปโหลดใบรับที่ลงลายมือชื่อแล้ว เมื่อได้รับอุปกรณ์เรียบร้อย"
           }
           subject={subjectOf(uploading.request)}
@@ -391,11 +389,11 @@ export function MyRequests({
       {cancelling && (
         <ConfirmDialog
           tone="danger"
-          title="ยกเลิกใบขอเบิกนี้?"
-          description="ใบขอเบิกจะถูกยกเลิกและส่งต่อให้ IT ไม่ได้อีก แต่ยังเก็บไว้ในรายการเป็นประวัติ ยกเลิกแล้วเปลี่ยนกลับไม่ได้"
+          title="ยกเลิกใบขอนี้?"
+          description="ใบขอจะถูกยกเลิกและส่งต่อให้ IT ไม่ได้อีก แต่ยังเก็บไว้ในรายการเป็นประวัติ ยกเลิกแล้วเปลี่ยนกลับไม่ได้"
           subject={subjectOf(cancelling)}
           error={error}
-          confirmLabel="ยกเลิกใบขอเบิก"
+          confirmLabel="ยกเลิกใบขอ"
           busyLabel="กำลังยกเลิก..."
           cancelLabel="ไม่ยกเลิก"
           busy={busy}
@@ -414,7 +412,7 @@ function ViewFile({ id, kind }: { id: number; kind: SignedKind }) {
       href={signedDocumentUrl(id, kind)}
       target="_blank"
       rel="noopener noreferrer"
-      title={`เปิด${KIND_LABEL[kind]}ที่เซ็นแล้ว`}
+      title={`เปิด${kind === "signed" ? "ใบ" : "ใบรับ"}ที่เซ็นแล้ว`}
       className={btnOutline}
     >
       <EyeIcon size={12} />

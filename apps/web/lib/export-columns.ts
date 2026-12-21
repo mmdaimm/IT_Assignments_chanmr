@@ -98,6 +98,10 @@ export const ASSIGNMENT_EXPORT_COLUMNS: XlsxColumn<DeviceAssignmentRow>[] = [
     value: (a) =>
       borrowDue(a.due_date, a.returned_at)?.overdue ? "เกินกำหนด" : "",
   },
+  {
+    header: "ออกแล้วยังไม่คืน",
+    value: (a) => (!a.returned_at && a.employee_status === "INACTIVE" ? "ใช่" : ""),
+  },
   { header: "จากใบขอ", value: (a) => a.request_no },
   { header: "หมายเหตุ", value: (a) => a.note, width: 30 },
 ];
@@ -108,7 +112,7 @@ const accessoryText = (r: DeviceRequest) =>
     .join(", ");
 
 export const REQUEST_EXPORT_COLUMNS: XlsxColumn<DeviceRequest>[] = [
-  { header: "เลขที่ใบเบิก", value: (r) => r.request_no },
+  { header: "เลขที่ใบ", value: (r) => r.request_no },
   { header: "วันที่ขอ", value: (r) => r.created_at, width: 17 },
   { header: "รหัสพนักงาน", value: (r) => r.employee_code },
   { header: "ผู้ขอ", value: (r) => r.requester_name },
@@ -149,6 +153,7 @@ export const REQUEST_EXPORT_COLUMNS: XlsxColumn<DeviceRequest>[] = [
   },
   { header: "อัปโหลดใบที่เซ็นเมื่อ", value: (r) => r.signed_uploaded_at, width: 17 },
   { header: "ตรวจโดย", value: (r) => r.reviewed_by_name },
+  { header: "อนุมัติโดยผู้ขอเอง", value: (r) => (r.self_approved ? "ใช่" : "") },
   { header: "ตรวจเมื่อ", value: (r) => r.reviewed_at, width: 17 },
   { header: "หมายเหตุ IT", value: (r) => r.review_note, width: 30 },
   { header: "ปิดใบโดยยกเว้นเอกสาร", value: (r) => r.docs_waived_by_name, width: 20 },

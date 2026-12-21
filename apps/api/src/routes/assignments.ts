@@ -1,7 +1,9 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db';
-import { DB_ERR, badRequest, notFound, rethrowDbError } from '../lib/http';
+import type { PoolConnection } from 'mysql2/promise';
+import { dayThai, todayThai } from '../lib/date';
+import { DB_ERR, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
 import {
   createBody,
   date,
@@ -9,8 +11,11 @@ import {
   nullableDate,
   nullableText,
   patchBody,
+  text,
 } from '../lib/schema';
-import { insertRow, updateRow } from '../lib/sql';
+import { docName } from '../lib/request-doc';
+import { insertRow, updateRow, withTransaction } from '../lib/sql';
+import { requireReason } from '../lib/text';
 
 const SELECT_SQL = `
   SELECT
@@ -33,7 +38,8 @@ const SELECT_SQL = `
     e.employee_code,
     e.first_name,
     e.last_name,
-    e.department
+    e.department,
+    e.status AS employee_status
   FROM device_assignments da
   JOIN devices d ON d.id = da.device_id
   JOIN employees e ON e.id = da.employee_id
@@ -49,7 +55,7 @@ const bodyProps = {
   note: nullableText(255),
 } as const;
 
-// แก้ไขได้เฉพาะช่องเหล่านี้ (request_id/due_date ตั้งตอนสร้างจากใบขอเท่านั้น)
+// แก้ไขได้เฉพาะช่องเหล่านี้ (request_id ตั้งตอนสร้างจากใบขอเท่านั้น due_date แก้ผ่าน PATCH /:id/due-date)
 const COLUMNS = Object.keys(bodyProps);
 // ตอนสร้าง: + ใบขอที่มา และกำหนดคืน (ระบบตั้งจากใบยืม ไม่รับจาก client)
 const INSERT_COLUMNS = [...COLUMNS, 'request_id', 'due_date'];
@@ -83,19 +89,22 @@ const findAssignment = async (id: number) => {
 
 // ตรวจซ้ำฝั่ง API โดยไม่พึ่งการกรองของหน้าเว็บ
 // (หน้าอาจเปิดค้างไว้กับข้อมูลเก่า หรือมีการเรียก API ตรง) ตรวจเฉพาะค่าที่ส่งมา
-const assertAssignable = async (deviceId?: number, employeeId?: number) => {
+// ล็อกแถวอุปกรณ์/พนักงานไว้ กันปลดระวาง ลาออก หรืออนุมัติใบอื่นพร้อมกับจับคู่ (ล็อกอุปกรณ์ก่อนเสมอ กัน deadlock)
+const assertAssignable = async (conn: PoolConnection, deviceId?: number, employeeId?: number) => {
   if (deviceId !== undefined) {
-    const [rows] = await pool.query<RowDataPacket[]>('SELECT status FROM devices WHERE id = ?', [
-      deviceId,
-    ]);
+    const [rows] = await conn.query<RowDataPacket[]>(
+      'SELECT status FROM devices WHERE id = ? FOR UPDATE',
+      [deviceId],
+    );
     if (rows.length === 0) throw badRequest('ไม่พบอุปกรณ์ที่เลือก');
     const msg = DEVICE_BLOCKED_MSG[rows[0].status];
     if (msg) throw badRequest(msg);
   }
   if (employeeId !== undefined) {
-    const [rows] = await pool.query<RowDataPacket[]>('SELECT status FROM employees WHERE id = ?', [
-      employeeId,
-    ]);
+    const [rows] = await conn.query<RowDataPacket[]>(
+      'SELECT status FROM employees WHERE id = ? FOR UPDATE',
+      [employeeId],
+    );
     if (rows.length === 0) throw badRequest('ไม่พบพนักงานที่เลือก');
     if (rows[0].status !== 'ACTIVE') {
       throw badRequest('พนักงานคนนี้ลาออกแล้ว ไม่สามารถเบิกอุปกรณ์ได้');
@@ -105,10 +114,14 @@ const assertAssignable = async (deviceId?: number, employeeId?: number) => {
 
 // อุปกรณ์ที่ IT เลือกไว้ตอนอนุมัติใบเบิกของพนักงานคนนี้ จะจับคู่ได้เมื่อเอกสารครบแล้ว
 // (ผู้ขออัปโหลดทั้งใบเบิกและใบรับที่เซ็นแล้ว) หรือ IT ปิดใบเก่าโดยยกเว้นเอกสารแล้ว (docs_waived_at)
-const assertRequestDocsComplete = async (deviceId: number, employeeId: number) => {
-  const [rows] = await pool.query<RowDataPacket[]>(
+const assertRequestDocsComplete = async (
+  conn: PoolConnection,
+  deviceId: number,
+  employeeId: number,
+) => {
+  const [rows] = await conn.query<RowDataPacket[]>(
     // ใบเบิกแบบใหม่ (issued_at) ต้องมีแค่ใบเบิกที่เซ็น ใบเก่าต้องมีใบรับที่เซ็นด้วย
-    `SELECT request_no, signed_file IS NOT NULL AS has_signed,
+    `SELECT request_no, request_type, signed_file IS NOT NULL AS has_signed,
             (issued_at IS NOT NULL OR receipt_file IS NOT NULL) AS has_receipt
        FROM device_requests
       WHERE status = 'APPROVED' AND receipt_device_id = ? AND employee_id = ?
@@ -118,11 +131,12 @@ const assertRequestDocsComplete = async (deviceId: number, employeeId: number) =
     [deviceId, employeeId],
   );
   if (rows.length === 0) return;
-  const missing = [!rows[0].has_signed && 'ใบเบิก', !rows[0].has_receipt && 'ใบรับ']
+  const doc = docName(rows[0].request_type);
+  const missing = [!rows[0].has_signed && doc, !rows[0].has_receipt && 'ใบรับ']
     .filter(Boolean)
     .join('และ');
   throw badRequest(
-    `ใบเบิก ${rows[0].request_no} เอกสารยังไม่ครบ (ยังไม่ได้อัปโหลด${missing}ที่เซ็นแล้ว) จึงยังจับคู่ไม่ได้ ถ้าไม่มีเอกสารแล้ว ให้กดปิดใบเก่าที่หน้าจัดการใบเบิกอุปกรณ์`,
+    `${doc} ${rows[0].request_no} เอกสารยังไม่ครบ (ยังไม่ได้อัปโหลด${missing}ที่เซ็นแล้ว) จึงยังจับคู่ไม่ได้ ถ้าไม่มีเอกสารแล้ว ให้กดปิดใบเก่าที่หน้าจัดการใบขออุปกรณ์`,
   );
 };
 
@@ -131,8 +145,8 @@ const assertRequestDocsComplete = async (deviceId: number, employeeId: number) =
  * ที่ IT เลือกเครื่องนี้ให้พนักงานคนนี้และยังไม่เคยจับคู่ แล้วผูกให้เอง กำหนดคืนของใบยืมจะได้ไม่หาย
  * ยังไม่เคยจับคู่ = ไม่มีการจับคู่ที่อ้างใบนี้ และ (ใบก่อนมี request_id) ไม่มีการจับคู่ของเครื่อง+คนนี้ตั้งแต่วันอนุมัติ
  */
-const findUnpairedRequest = async (deviceId: number, employeeId: number) => {
-  const [rows] = await pool.query<RowDataPacket[]>(
+const findUnpairedRequest = async (conn: PoolConnection, deviceId: number, employeeId: number) => {
+  const [rows] = await conn.query<RowDataPacket[]>(
     `SELECT r.id
        FROM device_requests r
       WHERE r.status = 'APPROVED' AND r.receipt_device_id = ? AND r.employee_id = ?
@@ -154,17 +168,20 @@ const findUnpairedRequest = async (deviceId: number, employeeId: number) => {
  * คืนกำหนดคืนของการจับคู่: ใบยืม = ค่าที่ IT แก้ตอนจับคู่ หรือกำหนดคืนตามใบ ใบอื่น = null
  */
 const requestDueDate = async (
+  conn: PoolConnection,
   requestId: number,
   deviceId: number,
   employeeId: number,
   assignedAt: string,
   dueOverride: string | null | undefined,
 ) => {
-  const [rows] = await pool.query<RowDataPacket[]>(
+  // ล็อกใบไว้ กัน IT อีกคนยกเลิกใบนี้พร้อมกับจับคู่
+  const [rows] = await conn.query<RowDataPacket[]>(
     `SELECT request_no, request_type, DATE_FORMAT(return_due, '%Y-%m-%d') AS return_due,
             EXISTS (SELECT 1 FROM device_assignments a WHERE a.request_id = r.id) AS paired
        FROM device_requests r
-      WHERE id = ? AND status = 'APPROVED' AND receipt_device_id = ? AND employee_id = ?`,
+      WHERE id = ? AND status = 'APPROVED' AND receipt_device_id = ? AND employee_id = ?
+        FOR UPDATE`,
     [requestId, deviceId, employeeId],
   );
   const r = rows[0];
@@ -174,7 +191,7 @@ const requestDueDate = async (
     throw badRequest(
       isBorrow
         ? `ใบยืม ${r.request_no} จับคู่ไปแล้ว ยืมใหม่ต้องส่งใบยืมใหม่`
-        : `ใบเบิก ${r.request_no} จับคู่ไปแล้ว`,
+        : `${docName(r.request_type)} ${r.request_no} จับคู่ไปแล้ว`,
     );
   }
   if (!isBorrow) return null;
@@ -184,10 +201,23 @@ const requestDueDate = async (
   return due;
 };
 
-// วันที่คืนต้องไม่ก่อนวันที่เบิก (รูปแบบ YYYY-MM-DD เทียบแบบข้อความได้)
-const assertDates = (assignedAt?: string | null, returnedAt?: string | null) => {
-  if (assignedAt && returnedAt && returnedAt < assignedAt) {
-    throw badRequest('วันที่คืนต้องไม่ก่อนวันที่เบิก');
+/** จับคู่ล่วงหน้าได้ไม่เกินกี่วัน (เช่น เตรียมเครื่องให้พนักงานที่กำลังจะเริ่มงาน) */
+const MAX_ADVANCE_DAYS = 30;
+/** เลื่อนกำหนดคืนได้ไม่เกินกี่วันจากวันนี้ */
+const MAX_EXTEND_DAYS = 365;
+
+const assertAssignedAt = (assignedAt: string) => {
+  if (assignedAt > dayThai(MAX_ADVANCE_DAYS)) {
+    throw badRequest(`วันที่เบิกล่วงหน้าได้ไม่เกิน ${MAX_ADVANCE_DAYS} วัน`);
+  }
+};
+
+// วันที่คืนต้องไม่ก่อนวันที่เบิก และไม่เกินวันนี้ (รูปแบบ YYYY-MM-DD เทียบแบบข้อความได้)
+// ยกเว้นจับคู่ล่วงหน้าแล้วคืนก่อนถึงวันเบิก: ใช้วันที่เบิกเป็นวันที่คืนได้
+const assertReturnedAt = (assignedAt: string, returnedAt: string) => {
+  if (returnedAt < assignedAt) throw badRequest('วันที่คืนต้องไม่ก่อนวันที่เบิก');
+  if (returnedAt > todayThai() && returnedAt !== assignedAt) {
+    throw badRequest('วันที่คืนต้องไม่เกินวันนี้');
   }
 };
 
@@ -215,18 +245,23 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
     },
     async (req, reply) => {
       const { device_id: deviceId, employee_id: employeeId } = req.body as Required<AssignmentBody>;
-      await assertAssignable(deviceId, employeeId);
-      await assertRequestDocsComplete(deviceId, employeeId);
-      assertDates(req.body.assigned_at, req.body.returned_at);
-      // ไม่ได้อ้างใบมา: ผูกกับใบเบิก/ยืมที่รอจับคู่เครื่องนี้ให้คนนี้อยู่ (ถ้ามี)
-      const requestId = req.body.request_id ?? (await findUnpairedRequest(deviceId, employeeId));
-      const dueDate = requestId
-        ? await requestDueDate(requestId, deviceId, employeeId, req.body.assigned_at!, req.body.due_date)
-        : null;
-      const row = { ...req.body, request_id: requestId, due_date: dueDate };
-      const id = await insertRow('device_assignments', row, INSERT_COLUMNS).catch((err) =>
-        rethrowDbError(err, DB_MESSAGES),
-      );
+      const assignedAt = req.body.assigned_at!;
+      assertAssignedAt(assignedAt);
+      if (req.body.returned_at) assertReturnedAt(assignedAt, req.body.returned_at);
+      const id = await withTransaction(async (conn) => {
+        await assertAssignable(conn, deviceId, employeeId);
+        await assertRequestDocsComplete(conn, deviceId, employeeId);
+        // ไม่ได้อ้างใบมา: ผูกกับใบเบิก/ยืมที่รอจับคู่เครื่องนี้ให้คนนี้อยู่ (ถ้ามี)
+        const requestId =
+          req.body.request_id ?? (await findUnpairedRequest(conn, deviceId, employeeId));
+        const dueDate = requestId
+          ? await requestDueDate(conn, requestId, deviceId, employeeId, assignedAt, req.body.due_date)
+          : null;
+        const row = { ...req.body, request_id: requestId, due_date: dueDate };
+        return insertRow('device_assignments', row, INSERT_COLUMNS, conn).catch((err) =>
+          rethrowDbError(err, DB_MESSAGES),
+        );
+      });
       return reply.code(201).send(await findAssignment(id));
     },
   );
@@ -249,17 +284,90 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
       if (current.due_date && req.body.assigned_at && req.body.assigned_at > current.due_date) {
         throw badRequest('วันที่เบิกต้องไม่หลังกำหนดคืน');
       }
+      // ตรวจวันที่เฉพาะตอนที่เปลี่ยน (ข้อมูลเดิมที่ลงวันอนาคตไว้ยังแก้ช่องอื่นได้)
+      const assignedAt = req.body.assigned_at ?? current.assigned_at;
+      const returnedAt =
+        req.body.returned_at === undefined ? current.returned_at : req.body.returned_at;
+      if (req.body.assigned_at) assertAssignedAt(req.body.assigned_at);
+      if (returnedAt && (req.body.assigned_at || req.body.returned_at)) {
+        assertReturnedAt(assignedAt, returnedAt);
+      }
       // ตรวจเฉพาะตอนเปลี่ยนอุปกรณ์หรือพนักงาน ส่วนการบันทึกคืน (returned_at) ต้องทำได้เสมอ
       // แม้พนักงานจะลาออกหรืออุปกรณ์ส่งซ่อมไปแล้ว
-      await assertAssignable(req.body.device_id, req.body.employee_id);
-      assertDates(
-        req.body.assigned_at ?? current.assigned_at,
-        req.body.returned_at === undefined ? current.returned_at : req.body.returned_at,
-      );
-      await updateRow('device_assignments', req.params.id, req.body, COLUMNS).catch((err) =>
-        rethrowDbError(err, DB_MESSAGES),
-      );
+      await withTransaction(async (conn) => {
+        await assertAssignable(conn, req.body.device_id, req.body.employee_id);
+        await updateRow('device_assignments', req.params.id, req.body, COLUMNS, conn).catch((err) =>
+          rethrowDbError(err, DB_MESSAGES),
+        );
+      });
       return findAssignment(req.params.id);
+    },
+  );
+
+  // ประวัติการเปลี่ยนกำหนดคืน (ใหม่สุดก่อน) ทุกแผนกดูได้เหมือนรายการจับคู่
+  app.get<{ Params: { id: number } }>(
+    '/:id/due-changes',
+    { schema: { params: idParams } },
+    async (req) => {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, DATE_FORMAT(old_due, '%Y-%m-%d') AS old_due, DATE_FORMAT(new_due, '%Y-%m-%d') AS new_due,
+                reason, changed_by_name, DATE_FORMAT(changed_at, '%Y-%m-%d %H:%i') AS changed_at
+           FROM assignment_due_changes WHERE assignment_id = ? ORDER BY id DESC`,
+        [req.params.id],
+      );
+      return rows;
+    },
+  );
+
+  // IT เปลี่ยนกำหนดคืนของการยืมที่ยังไม่คืน (เช่น ผู้ยืมโทรขอยืมต่อ) ไม่ต้องส่งใบยืมใหม่
+  // ต้องมีเหตุผล เก็บวันเดิม/วันใหม่/คนที่เปลี่ยนไว้ในประวัติ
+  app.patch<{ Params: { id: number }; Body: { due_date: string; reason: string } }>(
+    '/:id/due-date',
+    {
+      schema: {
+        params: idParams,
+        body: createBody({ due_date: date, reason: text(255) }, ['due_date', 'reason']),
+      },
+    },
+    async (req) => {
+      const { id } = req.params;
+      const due = req.body.due_date;
+      const reason = requireReason(req.body.reason);
+      await withTransaction(async (conn) => {
+        // ล็อกแถวไว้ วันเดิมในประวัติจะถูกต้องแม้แก้พร้อมกัน 2 คน
+        const [rows] = await conn.query<RowDataPacket[]>(
+          `SELECT DATE_FORMAT(assigned_at, '%Y-%m-%d') AS assigned_at, returned_at,
+                  DATE_FORMAT(due_date, '%Y-%m-%d') AS due_date
+             FROM device_assignments WHERE id = ? FOR UPDATE`,
+          [id],
+        );
+        const row = rows[0];
+        if (!row) throw notFound('ไม่พบรายการเบิก-จ่าย');
+        if (!row.due_date) throw conflict('รายการนี้ไม่ใช่การยืม จึงไม่มีกำหนดคืน');
+        if (row.returned_at) throw conflict('อุปกรณ์นี้คืนแล้ว เปลี่ยนกำหนดคืนไม่ได้');
+        if (due === row.due_date) throw badRequest('กำหนดคืนใหม่ต้องไม่ใช่วันเดิม');
+        if (due < todayThai()) throw badRequest('กำหนดคืนต้องไม่ก่อนวันนี้');
+        if (due < row.assigned_at) throw badRequest('กำหนดคืนต้องไม่ก่อนวันที่เบิก');
+        // ใบยืมที่กำหนดคืนไกลกว่านี้อยู่แล้ว ร่นเข้ามาได้ทุกวัน
+        if (due > dayThai(MAX_EXTEND_DAYS) && due > row.due_date) {
+          throw badRequest('เลื่อนกำหนดคืนได้ไม่เกิน 1 ปีจากวันนี้');
+        }
+        await conn.execute('UPDATE device_assignments SET due_date = ? WHERE id = ?', [due, id]);
+        await conn.execute(
+          `INSERT INTO assignment_due_changes
+             (assignment_id, old_due, new_due, reason, changed_by, changed_by_name)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            row.due_date,
+            due,
+            reason,
+            req.user?.id ?? null,
+            req.user ? `${req.user.first_name} ${req.user.last_name}` : null,
+          ],
+        );
+      });
+      return findAssignment(id);
     },
   );
 };

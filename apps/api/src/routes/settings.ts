@@ -5,6 +5,7 @@ import { MANAGER_DEPARTMENT } from '../lib/auth';
 import { DB_ERR, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
 import { createBody, idParams, patchBody } from '../lib/schema';
 import { count, withTransaction } from '../lib/sql';
+import { stripText } from '../lib/text';
 
 // แต่ละหมวดตัวเลือกเก็บเป็นข้อความในคอลัมน์ไหน
 // ชื่อ table/column/scope ใน SQL มาจาก map นี้เท่านั้น ไม่รับจาก client
@@ -72,7 +73,7 @@ const countUsage = (category: Category, value: string) => {
 
 // ตัดช่องว่างหัวท้าย ถ้าเหลือแต่ช่องว่างถือว่าไม่ได้กรอก
 const cleanValue = (value: string) => {
-  const v = value.trim();
+  const v = stripText(value);
   if (!v) throw badRequest('กรุณากรอกชื่อตัวเลือก');
   return v;
 };

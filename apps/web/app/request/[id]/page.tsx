@@ -3,6 +3,7 @@ import Link from "next/link";
 import {
   DOC_STATUS_LABEL,
   canPrintRequest,
+  docName,
   docStatusOf,
   hasReceipt,
 } from "@/lib/constants";
@@ -22,7 +23,7 @@ async function DocumentData({ params }: { params: Promise<{ id: string }> }) {
   ]);
   if (!request)
     return (
-      <NoPermission title="ไม่พบใบขอเบิก">
+      <NoPermission title="ไม่พบใบขอ">
         ไม่พบเอกสารนี้ หรือคุณไม่มีสิทธิ์เปิดดู
       </NoPermission>
     );
@@ -39,7 +40,7 @@ async function DocumentData({ params }: { params: Promise<{ id: string }> }) {
           href={canManage ? "/handle-request" : "/request"}
           className="text-xs font-medium text-primary hover:underline"
         >
-          ← กลับไปหน้า{canManage ? "จัดการใบเบิกอุปกรณ์" : "ขอเบิกอุปกรณ์"}
+          ← กลับไปหน้า{canManage ? "จัดการใบขออุปกรณ์" : "ขอเบิกอุปกรณ์"}
         </Link>
         <div className="flex gap-2">
           {/* ใบเก่าที่อนุมัติก่อนมีขั้นตอนออกใบ ใช้ใบรับแยก */}
@@ -53,7 +54,7 @@ async function DocumentData({ params }: { params: Promise<{ id: string }> }) {
           )}
           {printable && (
             <PrintButton
-              label={itPrint ? "พิมพ์ใบเบิก (ใส่วันที่ส่งมอบ)" : "พิมพ์ใบเบิก"}
+              label={`พิมพ์${docName(request)}${itPrint ? " (ใส่วันที่ส่งมอบ)" : ""}`}
             />
           )}
         </div>
@@ -66,8 +67,8 @@ async function DocumentData({ params }: { params: Promise<{ id: string }> }) {
           </p>
           <p className="mt-0.5">
             {canManage
-              ? 'หาอุปกรณ์แล้วกด "ออกใบเบิก" ที่หน้าจัดการใบเบิกอุปกรณ์ ผู้ขอจึงพิมพ์ใบไปเซ็นได้'
-              : "ฝ่าย IT กำลังหาอุปกรณ์และออกใบเบิก ยังพิมพ์ไม่ได้ เมื่อออกใบแล้วจะพิมพ์ไปเซ็นได้ที่หน้านี้"}
+              ? `${request.request_type === "WITHDRAW" || request.request_type === "BORROW" ? "หาอุปกรณ์แล้ว" : ""}กด "ออก${docName(request)}" ที่หน้าจัดการใบขออุปกรณ์ ผู้ขอจึงพิมพ์ใบไปเซ็นได้`
+              : "ฝ่าย IT กำลังตรวจสอบและออกใบ ยังพิมพ์ไม่ได้ เมื่อออกใบแล้วจะพิมพ์ไปเซ็นได้ที่หน้านี้"}
           </p>
         </div>
       )}
@@ -82,14 +83,14 @@ async function DocumentData({ params }: { params: Promise<{ id: string }> }) {
           </p>
           <p className="mt-0.5">
             {doc === "WAIT_RECEIPT"
-              ? 'พิมพ์ใบรับ ลงลายมือชื่อ แล้วอัปโหลดใบรับที่ตาราง "ใบขอเบิกของฉัน"'
+              ? 'พิมพ์ใบรับ ลงลายมือชื่อ แล้วอัปโหลดใบรับที่ตาราง "ใบขอของฉัน"'
               : request.has_signed
                 ? canManage
-                  ? `ผู้ขอแนบใบที่เซ็นแล้วเมื่อ ${formatDate(request.signed_uploaded_at)} · พิมพ์ใบนี้ (ระบบใส่วันที่ส่งมอบเป็นวันที่พิมพ์) เซ็นส่งมอบ แล้วกดอนุมัติที่หน้าจัดการใบเบิกอุปกรณ์`
-                  : `แนบใบเบิกที่เซ็นแล้วเมื่อ ${formatDate(request.signed_uploaded_at)} รอฝ่าย IT อนุมัติ ถ้าต้องการแก้ไฟล์ อัปโหลดใหม่ได้ที่หน้าขอเบิกอุปกรณ์`
+                  ? `ผู้ขอแนบใบที่เซ็นแล้วเมื่อ ${formatDate(request.signed_uploaded_at)} · พิมพ์ใบนี้ (ระบบใส่วันที่ส่งมอบเป็นวันที่พิมพ์) เซ็นส่งมอบ แล้วกดอนุมัติที่หน้าจัดการใบขออุปกรณ์`
+                  : `แนบใบที่เซ็นแล้วเมื่อ ${formatDate(request.signed_uploaded_at)} รอฝ่าย IT อนุมัติ ถ้าต้องการแก้ไฟล์ อัปโหลดใหม่ได้ที่หน้าขอเบิกอุปกรณ์`
                 : canManage
-                  ? "รอผู้ขอพิมพ์ใบเบิกไปเซ็นแล้วอัปโหลดกลับ"
-                  : '1. พิมพ์ใบเบิก  2. ลงลายมือชื่อ  3. อัปโหลดใบที่เซ็นแล้วที่ตาราง "ใบขอเบิกของฉัน" หน้าขอเบิกอุปกรณ์  4. รอฝ่าย IT อนุมัติ'}
+                  ? `รอผู้ขอพิมพ์${docName(request)}ไปเซ็นแล้วอัปโหลดกลับ`
+                  : `1. พิมพ์${docName(request)}  2. ลงลายมือชื่อ  3. อัปโหลดใบที่เซ็นแล้วที่ตาราง "ใบขอของฉัน" หน้าขอเบิกอุปกรณ์  4. รอฝ่าย IT อนุมัติ`}
           </p>
         </div>
       )}

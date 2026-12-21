@@ -368,6 +368,33 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       await addColumnIfMissing('device_requests', 'docs_waived_note', 'VARCHAR(255) NULL');
     },
   },
+  {
+    // ประวัติการเปลี่ยนกำหนดคืนของการยืม (ตรงกับ database/init/01-schema.sql)
+    name: 'assignment_due_changes',
+    sql: `
+      CREATE TABLE IF NOT EXISTS assignment_due_changes (
+        id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        assignment_id   INT UNSIGNED NOT NULL,
+        old_due         DATE NOT NULL,
+        new_due         DATE NOT NULL,
+        reason          VARCHAR(255) NOT NULL,
+        changed_by      INT UNSIGNED NULL,                     -- IT ที่เปลี่ยน (ไม่ทำ FK ลบพนักงานได้โดยประวัติยังอยู่)
+        changed_by_name VARCHAR(201) NULL,
+        changed_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_due_changes_assignment (assignment_id, id),
+        CONSTRAINT fk_due_change_assignment FOREIGN KEY (assignment_id) REFERENCES device_assignments(id) ON DELETE CASCADE
+      )`,
+  },
+  {
+    // จำนวนครั้งที่กรอกผิดตอนผูก LINE นับต่อบัญชี LINE (ตรงกับ database/init/01-schema.sql)
+    name: 'line_link_attempts',
+    sql: `
+      CREATE TABLE IF NOT EXISTS line_link_attempts (
+        line_user_id VARCHAR(64) PRIMARY KEY,
+        attempts     TINYINT UNSIGNED NOT NULL,
+        last_at      DATETIME NOT NULL                          -- ครั้งล่าสุดที่นับ (ครบแล้วไม่ขยับ = เริ่มนับเวลาพัก)
+      )`,
+  },
 ];
 
 /**

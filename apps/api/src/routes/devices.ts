@@ -16,6 +16,7 @@ import {
 } from '../lib/schema';
 import { PAIRED_SQL } from '../lib/request-sql';
 import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
+import { cleanBody } from '../lib/text';
 import {
   DEVICE_UPLOAD_DIR,
   IMAGE_EXT,
@@ -46,6 +47,9 @@ const bodyProps = {
 } as const;
 
 const COLUMNS = Object.keys(bodyProps);
+
+/** ช่องที่เว้นว่างไม่ได้ (ชื่อที่แสดงใน error) */
+const REQUIRED = { device_name: 'ชื่ออุปกรณ์', device_type: 'ประเภทอุปกรณ์' };
 
 const DB_MESSAGES = { [DB_ERR.DUPLICATE]: 'Serial Number ซ้ำในระบบ' };
 
@@ -86,7 +90,7 @@ const assertNotAwaitingPairing = async (conn: PoolConnection, deviceId: number) 
   );
   if (rows.length > 0) {
     throw conflict(
-      `อุปกรณ์นี้อยู่ในใบที่อนุมัติแล้วรอจับคู่ (${rows.map((r) => r.request_no).join(', ')}) กรุณายกเลิกใบนั้นที่หน้าจัดการใบเบิกอุปกรณ์ก่อนปลดระวาง`,
+      `อุปกรณ์นี้อยู่ในใบที่อนุมัติแล้วรอจับคู่ (${rows.map((r) => r.request_no).join(', ')}) กรุณายกเลิกใบนั้นที่หน้าจัดการใบขออุปกรณ์ก่อนปลดระวาง`,
     );
   }
 };
@@ -101,8 +105,9 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
     '/',
     { schema: { body: createBody(bodyProps, ['device_type']) } },
     async (req, reply) => {
-      await assertKnownDeviceType(req.body.device_type);
-      const id = await insertRow('devices', req.body, COLUMNS).catch((err) =>
+      const body = cleanBody(req.body, REQUIRED);
+      await assertKnownDeviceType(body.device_type);
+      const id = await insertRow('devices', body, COLUMNS).catch((err) =>
         rethrowDbError(err, DB_MESSAGES),
       );
       return reply.code(201).send(await findDevice(id));
@@ -114,15 +119,16 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
     { schema: { params: idParams, body: patchBody(bodyProps) } },
     async (req) => {
       const { id } = req.params;
-      await assertKnownDeviceType(req.body.device_type);
+      const body = cleanBody(req.body, REQUIRED);
+      await assertKnownDeviceType(body.device_type);
       await withTransaction(async (conn) => {
-        if (req.body.status === 'RETIRED') await assertNotAwaitingPairing(conn, id);
-        const found = await updateRow('devices', id, req.body, COLUMNS, conn).catch((err) =>
+        if (body.status === 'RETIRED') await assertNotAwaitingPairing(conn, id);
+        const found = await updateRow('devices', id, body, COLUMNS, conn).catch((err) =>
           rethrowDbError(err, DB_MESSAGES),
         );
         if (found === 0) throw notFound('ไม่พบอุปกรณ์');
         // หากเปลี่ยนสถานะอุปกรณ์เป็น RETIRED ให้บันทึกคืนอุปกรณ์ที่ค้างอยู่ทันที
-        if (req.body.status === 'RETIRED') {
+        if (body.status === 'RETIRED') {
           await conn.execute(
             `UPDATE device_assignments
              SET returned_at = CURDATE(),

@@ -11,7 +11,7 @@ import {
   type Employee,
 } from "@/lib/api";
 import { inputClass } from "@/components/ui/form-fields";
-import { errorMessage, nullIfBlank, today } from "@/lib/utils";
+import { dayFromToday, errorMessage, nullIfBlank, today } from "@/lib/utils";
 import {
   ArrowRightIcon,
   Link2Icon,
@@ -838,6 +838,8 @@ export function PairingView({
               <input
                 type="date"
                 required
+                // จับคู่ล่วงหน้าได้ไม่เกิน 30 วัน (ตรงกับ API)
+                max={dayFromToday(30)}
                 value={assignedAt}
                 onChange={(e) => setAssignedAt(e.target.value)}
                 className={inputClass()}

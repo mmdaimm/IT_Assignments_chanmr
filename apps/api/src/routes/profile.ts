@@ -4,6 +4,7 @@ import { pool } from '../db';
 import { HttpError } from '../lib/http';
 import { nullableText, patchBody, text } from '../lib/schema';
 import { updateRow } from '../lib/sql';
+import { cleanBody } from '../lib/text';
 
 /* ========================================================================== */
 /* ข้อมูลของพนักงานที่ log in อยู่ (หน้า "ข้อมูลส่วนตัว")                          */
@@ -49,6 +50,10 @@ async function loadProfile(employeeId: number) {
               WHERE r.request_type = 'RETURN' AND r.return_assignment_id = a.id
                 AND r.status IN ('PENDING', 'APPROVED')
               ORDER BY r.id LIMIT 1) AS open_return_no,
+            (SELECT r.status FROM device_requests r
+              WHERE r.request_type = 'RETURN' AND r.return_assignment_id = a.id
+                AND r.status IN ('PENDING', 'APPROVED')
+              ORDER BY r.id LIMIT 1) AS open_return_status,
             (SELECT r.request_no FROM device_requests r
               WHERE r.request_type = 'UPGRADE' AND r.upgrade_device_id = a.device_id
                 AND r.employee_id = a.employee_id AND r.status = 'PENDING'
@@ -86,7 +91,8 @@ const profileRoutes: FastifyPluginAsync = async (app) => {
     { schema: { body: patchBody(editableProps) } },
     async (req) => {
       const user = requireUser(req);
-      await updateRow('employees', user.id, req.body, EDITABLE_COLUMNS);
+      const body = cleanBody(req.body, { first_name: 'ชื่อ', last_name: 'นามสกุล' });
+      await updateRow('employees', user.id, body, EDITABLE_COLUMNS);
       return loadProfile(user.id);
     },
   );

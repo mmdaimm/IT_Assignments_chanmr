@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { signedDocumentUrl, type DeviceRequest } from "@/lib/api";
-import { hasReceipt } from "@/lib/constants";
+import { docName, hasReceipt } from "@/lib/constants";
 import { EyeIcon, FileTextIcon, PrinterIcon } from "@/components/ui/icons";
 
 /**
@@ -15,7 +15,7 @@ export function RequestDocLinks({
   newTab,
   signedOnly,
 }: {
-  request: Pick<DeviceRequest, "id" | "status" | "issued_at" | "has_signed" | "has_receipt">;
+  request: Pick<DeviceRequest, "id" | "request_type" | "status" | "issued_at" | "has_signed" | "has_receipt">;
   newTab?: boolean;
   signedOnly?: boolean;
 }) {
@@ -24,16 +24,16 @@ export function RequestDocLinks({
     <>
       {!signedOnly && (
         <ActionLink href={`/request/${r.id}`} icon={FileTextIcon} external={newTab}>
-          ใบเบิก
+          {docName(r)}
         </ActionLink>
       )}
       <ActionLink
         href={r.has_signed ? signedDocumentUrl(r.id, "signed") : undefined}
         icon={EyeIcon}
         external
-        disabledTitle="ผู้ขอยังไม่ได้อัปโหลดใบเบิกที่เซ็นแล้ว"
+        disabledTitle="ผู้ขอยังไม่ได้อัปโหลดใบที่เซ็นแล้ว"
       >
-        ใบเบิกที่เซ็น
+        ใบที่เซ็นแล้ว
       </ActionLink>
       {legacyReceipt && !signedOnly && (
         <ActionLink href={`/request/${r.id}/receipt`} icon={PrinterIcon} external={newTab}>

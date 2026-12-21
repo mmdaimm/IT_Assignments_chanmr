@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import type { DeviceRequest } from "@/lib/api";
-import { canPrintRequest } from "@/lib/constants";
+import { canPrintRequest, docName } from "@/lib/constants";
 import { PrinterIcon, XIcon } from "@/components/ui/icons";
 import { RequestDocument } from "@/features/requests/documents/request-document";
 
@@ -48,7 +48,7 @@ export function RequestDocModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={`ใบเบิก ${request.request_no}`}
+        aria-label={`${docName(request)} ${request.request_no}`}
         className="animate-modal-in relative my-auto max-w-full rounded-lg bg-slate-200 p-3 pt-12 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >

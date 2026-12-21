@@ -140,6 +140,10 @@ export const REQUEST_TYPE_LABEL: Record<RequestType, string> = {
   TRANSFER: "โอนย้าย",
 };
 
+/** ชื่อเอกสารตามประเภทคำขอ เช่น "ใบเบิก" "ใบยืม" "ใบคืน" "ใบอัพเกรด" */
+export const docName = (r: Pick<DeviceRequest, "request_type">) =>
+  `ใบ${REQUEST_TYPE_LABEL[r.request_type]}`;
+
 export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {
   PENDING: "รออนุมัติ",
   APPROVED: "อนุมัติแล้ว",
@@ -220,8 +224,8 @@ export const DOC_STATUSES: DocStatus[] = [
 ];
 
 export const DOC_STATUS_LABEL: Record<DocStatus, string> = {
-  WAIT_ISSUE: "รอ IT ออกใบเบิก",
-  WAIT_REQUEST: "รอผู้ขอเซ็นใบเบิก",
+  WAIT_ISSUE: "รอ IT ออกใบ",
+  WAIT_REQUEST: "รอผู้ขอเซ็น",
   WAIT_APPROVAL: "รออนุมัติ",
   WAIT_RECEIPT: "รอใบรับ (แบบเดิม)",
   COMPLETE: "เอกสารครบถ้วน",

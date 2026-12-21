@@ -151,7 +151,7 @@ export function DevicePicker({
                   </div>
                   {taken && (
                     <div className="mt-0.5 text-2xs font-medium text-amber-700 dark:text-amber-300">
-                      เลือกใส่ใบเบิก {taken} แล้ว (ยังไม่ได้จับคู่)
+                      เลือกใส่ใบ {taken} แล้ว (ยังไม่ได้จับคู่)
                     </div>
                   )}
                 </li>

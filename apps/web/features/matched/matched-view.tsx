@@ -3,8 +3,11 @@
 import { useState } from "react";
 import {
   type DeviceAssignmentRow,
+  type DueChange,
   type SettingOption,
+  getDueChanges,
   updateAssignment,
+  updateDueDate,
 } from "@/lib/api";
 import {
   TableCardShell,
@@ -34,15 +37,30 @@ import {
   optionValues,
 } from "@/lib/constants";
 import { BorrowBadge } from "@/components/ui/borrow-badge";
-import { errorMessage, today } from "@/lib/utils";
+import { dayFromToday, errorMessage, today } from "@/lib/utils";
 
 const rowStatus = (d: DeviceAssignmentRow) =>
   d.returned_at === null ? "ACTIVE" : "RETURNED";
 
-/** ตัวกรองสถานะ: กำลังใช้งาน / คืนแล้ว / ยืมอยู่ / เกินกำหนดคืน */
+/** พนักงานออกแล้วแต่เครื่องยังไม่ถูกบันทึกคืน (IT ต้องตามเครื่อง) */
+const leftUnreturned = (d: DeviceAssignmentRow) =>
+  d.returned_at === null && d.employee_status === "INACTIVE";
+
+/** วันที่คืนได้ถึงวันนี้ (จับคู่ล่วงหน้าแล้วคืนก่อนถึงวันเบิก = ใช้วันที่เบิก) */
+const maxReturnDate = (d: DeviceAssignmentRow) =>
+  d.assigned_at > today() ? d.assigned_at : today();
+
+/** เลื่อนกำหนดคืนได้ไม่เกิน 1 ปีจากวันนี้ (กำหนดคืนเดิมไกลกว่านั้น = ถึงวันเดิม) */
+const maxDueDate = (d: DeviceAssignmentRow) => {
+  const limit = dayFromToday(365);
+  return d.due_date && d.due_date > limit ? d.due_date : limit;
+};
+
+/** ตัวกรองสถานะ: กำลังใช้งาน / คืนแล้ว / ยืมอยู่ / เกินกำหนดคืน / ออกแล้วยังไม่คืน */
 const matchStatus = (d: DeviceAssignmentRow, status: string) => {
   if (status === "BORROWED") return !!borrowDue(d.due_date, d.returned_at);
   if (status === "OVERDUE") return !!borrowDue(d.due_date, d.returned_at)?.overdue;
+  if (status === "LEFT") return leftUnreturned(d);
   return rowStatus(d) === status;
 };
 
@@ -87,8 +105,57 @@ export function MatchedView({
   const [returnBusy, setReturnBusy] = useState(false);
   const [returnError, setReturnError] = useState<string | null>(null);
 
+  // ประวัติการเปลี่ยนกำหนดคืนของรายการที่เปิดดู (key = id ของรายการ กันผลของรายการก่อนหน้ามาทับ)
+  const [dueChanges, setDueChanges] = useState<{
+    id: number;
+    rows: DueChange[] | "error";
+  } | null>(null);
+  const openView = (item: DeviceAssignmentRow) => {
+    setViewing(item);
+    if (!item.due_date) return;
+    getDueChanges(item.id)
+      .then((rows) => setDueChanges({ id: item.id, rows }))
+      .catch(() => setDueChanges({ id: item.id, rows: "error" }));
+  };
+  const viewChanges = dueChanges?.id === viewing?.id ? dueChanges?.rows : undefined;
+
+  // IT เปลี่ยนกำหนดคืนของการยืม (เช่น ผู้ยืมโทรขอยืมต่อ)
+  const [dueEditing, setDueEditing] = useState<DeviceAssignmentRow | null>(null);
+  const [newDue, setNewDue] = useState("");
+  const [dueReason, setDueReason] = useState("");
+  const [dueBusy, setDueBusy] = useState(false);
+  const [dueError, setDueError] = useState<string | null>(null);
+  const openDue = (item: DeviceAssignmentRow) => {
+    setNewDue(item.due_date ?? "");
+    setDueReason("");
+    setDueError(null);
+    setDueEditing(item);
+  };
+  const handleDue = async () => {
+    if (!dueEditing) return;
+    if (newDue === dueEditing.due_date) {
+      setDueError("กรุณาเลือกกำหนดคืนวันใหม่");
+      return;
+    }
+    if (!dueReason.trim()) {
+      setDueError("กรุณาระบุเหตุผล");
+      return;
+    }
+    setDueBusy(true);
+    setDueError(null);
+    try {
+      const saved = await updateDueDate(dueEditing.id, newDue, dueReason.trim());
+      setAssignments((prev) => prev.map((row) => (row.id === saved.id ? saved : row)));
+      setDueEditing(null);
+    } catch (err) {
+      setDueError(errorMessage(err, "เปลี่ยนกำหนดคืนไม่สำเร็จ"));
+    } finally {
+      setDueBusy(false);
+    }
+  };
+
   const openReturn = (item: DeviceAssignmentRow) => {
-    setReturnDate(today());
+    setReturnDate(maxReturnDate(item));
     setReturnError(null);
     setReturning(item);
   };
@@ -130,6 +197,7 @@ export function MatchedView({
           { value: "RETURNED", label: "คืนแล้ว" },
           { value: "BORROWED", label: "ยืมอยู่" },
           { value: "OVERDUE", label: "เกินกำหนดคืน" },
+          { value: "LEFT", label: "ออกแล้วยังไม่คืน" },
         ]}
         onExport={
           canManage
@@ -187,7 +255,10 @@ export function MatchedView({
                       {item.employee_code}
                     </td>
                     <td className="px-4 py-3 font-medium text-foreground">
-                      {employeeFullName}
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {employeeFullName}
+                        {leftUnreturned(item) && <LeftBadge />}
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {item.device_type}
@@ -207,7 +278,13 @@ export function MatchedView({
                     <td className="px-4 py-3 text-center">
                       <RowActions
                         label={`${deviceName} - ${employeeFullName}`}
-                        onView={() => setViewing(item)}
+                        onView={() => openView(item)}
+                        // แก้ได้เฉพาะกำหนดคืนของการยืมที่ยังไม่คืน
+                        onEdit={
+                          canManage && isActive && item.due_date
+                            ? () => openDue(item)
+                            : undefined
+                        }
                         // คืนแล้วไม่ต้องมีปุ่มลบ กันบันทึกวันที่คืนทับของเดิม
                         onDelete={canManage && isActive ? () => openReturn(item) : undefined}
                       />
@@ -273,6 +350,38 @@ export function MatchedView({
                 { label: "หมายเหตุ", value: viewing.note, icon: FileTextIcon, wide: true },
               ],
             },
+            ...(viewing.due_date && viewChanges && viewChanges.length > 0
+              ? [
+                  {
+                    title: "ประวัติการเปลี่ยนกำหนดคืน",
+                    content:
+                      viewChanges === "error" ? (
+                        <p className="text-xs text-muted-foreground">
+                          โหลดประวัติไม่สำเร็จ
+                        </p>
+                      ) : (
+                        <ul className="space-y-2">
+                          {viewChanges.map((c) => (
+                            <li
+                              key={c.id}
+                              className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground"
+                            >
+                              <p className="text-sm font-medium text-foreground">
+                                {c.old_due} → {c.new_due}
+                              </p>
+                              <p className="mt-0.5 break-words">เหตุผล: {c.reason}</p>
+                              <p className="mt-0.5">
+                                {[c.changed_by_name && `โดย ${c.changed_by_name}`, c.changed_at]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      ),
+                  },
+                ]
+              : []),
             {
               title: "อุปกรณ์",
               fields: [
@@ -297,7 +406,12 @@ export function MatchedView({
               fields: [
                 {
                   label: "ชื่อ-นามสกุล",
-                  value: `${viewing.first_name} ${viewing.last_name}`,
+                  value: (
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      {viewing.first_name} {viewing.last_name}
+                      {leftUnreturned(viewing) && <LeftBadge />}
+                    </span>
+                  ),
                   icon: UserIcon,
                 },
                 { label: "รหัสพนักงาน", value: viewing.employee_code, icon: HashIcon },
@@ -307,6 +421,55 @@ export function MatchedView({
           ]}
           onClose={() => setViewing(null)}
         />
+      )}
+      {dueEditing && (
+        <ConfirmDialog
+          tone="info"
+          icon={CalendarIcon}
+          title="เปลี่ยนกำหนดคืน?"
+          subject={
+            <DialogSubject
+              badge={dueEditing.device_type.slice(0, 2)}
+              title={dueEditing.device_name}
+              subtitle={`${dueEditing.first_name} ${dueEditing.last_name} · กำหนดคืนเดิม ${dueEditing.due_date}`}
+            />
+          }
+          note="ระบบเก็บวันเดิม วันใหม่ เหตุผล และชื่อคุณไว้ในประวัติ"
+          error={dueError}
+          busy={dueBusy}
+          busyLabel="กำลังบันทึก..."
+          confirmLabel="บันทึกกำหนดคืน"
+          onConfirm={handleDue}
+          onClose={() => setDueEditing(null)}
+        >
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-foreground">
+              กำหนดคืนใหม่
+            </span>
+            <input
+              type="date"
+              required
+              min={dueEditing.assigned_at > today() ? dueEditing.assigned_at : today()}
+              max={maxDueDate(dueEditing)}
+              value={newDue}
+              onChange={(e) => setNewDue(e.target.value)}
+              className={inputClass()}
+            />
+          </label>
+          <label className="mt-3 block">
+            <span className="mb-1.5 block text-xs font-semibold text-foreground">
+              เหตุผล<span className="ml-0.5 text-rose-500">*</span>
+            </span>
+            <textarea
+              rows={2}
+              maxLength={255}
+              value={dueReason}
+              onChange={(e) => setDueReason(e.target.value)}
+              placeholder="เช่น ผู้ยืมโทรขอยืมต่ออีก 1 สัปดาห์"
+              className={`${inputClass("sm")} h-auto py-2 leading-relaxed`}
+            />
+          </label>
+        </ConfirmDialog>
       )}
       {returning && (
         <ConfirmDialog
@@ -332,6 +495,11 @@ export function MatchedView({
               </div>
             </div>
           }
+          note={
+            leftUnreturned(returning)
+              ? "พนักงานคนนี้ออกแล้ว บันทึกคืนได้เลยเมื่อได้รับเครื่อง ไม่ต้องมีใบขอคืนหรือลายเซ็น"
+              : undefined
+          }
           error={returnError}
           busy={returnBusy}
           busyLabel="กำลังบันทึก..."
@@ -347,6 +515,7 @@ export function MatchedView({
               type="date"
               required
               min={returning.assigned_at}
+              max={maxReturnDate(returning)}
               value={returnDate}
               onChange={(e) => setReturnDate(e.target.value)}
               className={inputClass()}
@@ -355,5 +524,14 @@ export function MatchedView({
         </ConfirmDialog>
       )}
     </>
+  );
+}
+
+/** ป้ายพนักงานออกแล้วแต่ยังไม่คืนเครื่อง */
+function LeftBadge() {
+  return (
+    <span className="inline-block whitespace-nowrap rounded bg-rose-500/10 px-1.5 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+      ออกแล้วยังไม่คืน
+    </span>
   );
 }

@@ -244,7 +244,7 @@ export function RequestForm({
       // ไปหน้าเอกสาร พิมพ์หรือบันทึกเป็น PDF ได้จากหน้านั้น
       router.push(`/request/${created.id}`);
     } catch (err) {
-      setError(errorMessage(err, "ส่งใบขอเบิกไม่สำเร็จ"));
+      setError(errorMessage(err, "ส่งใบขอไม่สำเร็จ"));
       setSaving(false);
     }
   };
@@ -300,6 +300,7 @@ export function RequestForm({
       receipt_upgrade_items: null,
       has_receipt: false,
       docs_locked: false,
+      self_approved: false,
       docs_waived_at: null,
       docs_waived_by_name: null,
       docs_waived_note: null,
@@ -312,7 +313,7 @@ export function RequestForm({
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-50 px-5 py-3 dark:bg-amber-500/10">
           <div className="text-xs text-amber-800 dark:text-amber-300">
             <p className="text-sm font-semibold">ตัวอย่างเอกสาร (ยังไม่ได้บันทึก)</p>
-            <p className="mt-0.5">ตรวจสอบข้อมูลให้ถูกต้อง แล้วกดยืนยันเพื่อส่งใบขอเบิกและพิมพ์เอกสาร</p>
+            <p className="mt-0.5">ตรวจสอบข้อมูลให้ถูกต้อง แล้วกดยืนยันเพื่อส่งใบขอและพิมพ์เอกสาร</p>
           </div>
           <div className="flex gap-2">
             <button
@@ -329,7 +330,7 @@ export function RequestForm({
               disabled={saving}
               className="h-10 rounded-lg bg-primary px-5 text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-50"
             >
-              {saving ? "กำลังบันทึก..." : "ยืนยันส่งใบขอเบิก"}
+              {saving ? "กำลังบันทึก..." : "ยืนยันส่งใบขอ"}
             </button>
           </div>
         </div>
@@ -547,8 +548,9 @@ export function RequestForm({
             )}
             {!isReturn && (
               <>
-                <Field label="จำนวน">
-                  <TextInput type="number" min={1} max={999} step={1} {...field("quantity")} />
+                {/* ใบหนึ่งจับคู่ได้เครื่องเดียว จึงแก้จำนวนไม่ได้ */}
+                <Field label="จำนวน (ใบละ 1 เครื่อง ถ้าต้องการเพิ่มให้ส่งทีละใบ)">
+                  <TextInput type="number" value={form.quantity} disabled readOnly />
                 </Field>
                 <Field label="วันที่ต้องการใช้งาน">
                   <TextInput type="date" min={today()} {...field("needed_date")} />

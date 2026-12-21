@@ -200,7 +200,7 @@ export function ConfirmDialog({
               disabled={busy}
               // ปุ่มยกเลิกได้ focus ก่อน: กด Enter โดยไม่ตั้งใจจะไม่ยืนยันการกระทำ
               autoFocus
-              className="h-10 flex-1 rounded-xl border border-border bg-card px-4 text-[13px] font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+              className="h-10 shrink-0 rounded-xl border sm:flex-1 border-border bg-card px-4 text-[13px] font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
             >
               {cancelLabel}
             </button>
@@ -209,7 +209,7 @@ export function ConfirmDialog({
             type="submit"
             disabled={busy}
             autoFocus={cancelLabel === null}
-            className={`inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl px-4 text-[13px] font-semibold text-white shadow-lg outline-none transition-colors focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-70 ${t.button}`}
+            className={`inline-flex h-10 shrink-0 items-center sm:flex-1 justify-center gap-2 rounded-xl px-4 text-[13px] font-semibold text-white shadow-lg outline-none transition-colors focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-70 ${t.button}`}
           >
             {busy && (
               <span

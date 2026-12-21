@@ -1,10 +1,12 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import type { PoolConnection } from 'mysql2/promise';
 import { pool } from '../db';
 import { DB_ERR, conflict, notFound, rethrowDbError } from '../lib/http';
 import { createBody, idParams, nullableText, patchBody, text } from '../lib/schema';
-import { count, insertRow, updateRow } from '../lib/sql';
-import { canManage, endAllSessions, type SessionUser } from '../lib/auth';
+import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
+import { cleanBody } from '../lib/text';
+import { MANAGER_DEPARTMENT, canManage, endAllSessions, type SessionUser } from '../lib/auth';
 
 type EmployeeInput = {
   employee_code: string;
@@ -47,6 +49,25 @@ const bodyProps = {
 } as const;
 
 const COLUMNS = Object.keys(bodyProps);
+
+/** ช่องที่เว้นว่างไม่ได้ (ชื่อที่แสดงใน error) */
+const REQUIRED = { employee_code: 'รหัสพนักงาน', first_name: 'ชื่อ', last_name: 'นามสกุล' };
+
+/**
+ * ต้องเหลือพนักงานแผนก IT ที่ยังทำงานอยู่อย่างน้อย 1 คน ไม่งั้นไม่มีใครจัดการระบบได้และแก้กลับจากหน้าเว็บไม่ได้
+ * ล็อกรายชื่อ IT ไว้ กัน IT 2 คนย้ายกันออกพร้อมกัน
+ */
+const assertNotLastManager = async (conn: PoolConnection, id: number) => {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    "SELECT id FROM employees WHERE status = 'ACTIVE' AND UPPER(TRIM(department)) = ? FOR UPDATE",
+    [MANAGER_DEPARTMENT],
+  );
+  if (rows.length === 1 && rows[0].id === id) {
+    throw conflict(
+      `พนักงานคนนี้เป็นแผนก ${MANAGER_DEPARTMENT} คนสุดท้ายที่ยังทำงานอยู่ ย้ายแผนกหรือเปลี่ยนเป็นออกแล้วไม่ได้ ให้เพิ่มคนอื่นเข้าแผนก ${MANAGER_DEPARTMENT} ก่อน`,
+    );
+  }
+};
 
 const DB_MESSAGES = { [DB_ERR.DUPLICATE]: 'รหัสพนักงานนี้มีอยู่แล้ว' };
 
@@ -127,7 +148,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
     '/',
     { schema: { body: createBody(bodyProps, ['employee_code', 'first_name', 'last_name']) } },
     async (req, reply) => {
-      const id = await insertRow('employees', req.body, COLUMNS).catch((err) =>
+      const id = await insertRow('employees', cleanBody(req.body, REQUIRED), COLUMNS).catch((err) =>
         rethrowDbError(err, DB_MESSAGES),
       );
       return reply.code(201).send(await findEmployee(id));
@@ -139,11 +160,19 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
     '/:id',
     { schema: { params: idParams, body: patchBody(bodyProps) } },
     async (req) => {
-      const found = await updateRow('employees', req.params.id, req.body, COLUMNS).catch((err) =>
-        rethrowDbError(err, DB_MESSAGES),
-      );
-      if (found === 0) throw notFound('ไม่พบพนักงาน');
-      return findEmployee(req.params.id);
+      const { id } = req.params;
+      const body = cleanBody(req.body, REQUIRED);
+      const leavesManagers =
+        body.status === 'INACTIVE' ||
+        (body.department !== undefined && body.department?.toUpperCase() !== MANAGER_DEPARTMENT);
+      await withTransaction(async (conn) => {
+        if (leavesManagers) await assertNotLastManager(conn, id);
+        const found = await updateRow('employees', id, body, COLUMNS, conn).catch((err) =>
+          rethrowDbError(err, DB_MESSAGES),
+        );
+        if (found === 0) throw notFound('ไม่พบพนักงาน');
+      });
+      return findEmployee(id);
     },
   );
 
@@ -183,7 +212,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
       if (n > 0) throw conflict(historyMsg(n));
       const r = await count('SELECT COUNT(*) AS n FROM device_requests WHERE employee_id = ?', [id]);
       if (r > 0) {
-        throw conflict(`พนักงานคนนี้มีใบขอเบิกอุปกรณ์ ${r} รายการ ไม่สามารถลบได้ (เก็บไว้เป็นประวัติ)`);
+        throw conflict(`พนักงานคนนี้มีใบขออุปกรณ์ ${r} รายการ ไม่สามารถลบได้ (เก็บไว้เป็นประวัติ)`);
       }
 
       // มีการเบิกให้พนักงานคนนี้ระหว่างที่ตรวจกับลบ: foreign key กันไว้ให้

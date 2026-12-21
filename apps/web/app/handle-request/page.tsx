@@ -12,7 +12,7 @@ import { HandleRequestsView } from "@/features/request-handling/handle-requests-
 async function HandleRequestsData() {
   // เฉพาะแผนก IT (API ก็ไม่ให้แผนกอื่นเห็นใบของคนอื่นหรืออนุมัติอยู่แล้ว)
   if (!(await getCanManage())) {
-    return <NoPermission title="ไม่มีสิทธิ์เข้าหน้าจัดการใบเบิกอุปกรณ์" />;
+    return <NoPermission title="ไม่มีสิทธิ์เข้าหน้าจัดการใบขออุปกรณ์" />;
   }
   // แผนก IT ได้ใบขอเบิกของทุกคน
   const [requests, devices, assignments, settings] = await Promise.all([

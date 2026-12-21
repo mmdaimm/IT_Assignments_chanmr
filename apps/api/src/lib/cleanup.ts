@@ -6,7 +6,7 @@ import { pool } from '../db';
 /* ลบข้อมูลเก่าที่ไม่ใช้แล้ว: ทำตอน API เริ่มทำงาน แล้วทำซ้ำทุก 24 ชั่วโมง                */
 /* - activity_logs เก่ากว่า ACTIVITY_LOG_RETENTION_DAYS วัน (ค่าเริ่มต้น 365 วัน)    */
 /* - session ที่หมดอายุแล้ว (เดิมลบเฉพาะตอนมีคน log in)                              */
-/* - คำขอผูก LINE ที่หมดอายุแล้ว                                                    */
+/* - คำขอผูก LINE ที่หมดอายุแล้ว และจำนวนครั้งที่กรอกผิดที่พ้นเวลาพักแล้ว                                                    */
 /* ========================================================================== */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -33,6 +33,7 @@ export async function runCleanup(log: FastifyBaseLogger) {
     );
     const sessions = await deleteRows('DELETE FROM sessions WHERE expires_at < NOW()');
     const links = await deleteRows('DELETE FROM line_link_requests WHERE expires_at < NOW()');
+    await deleteRows('DELETE FROM line_link_attempts WHERE last_at < NOW() - INTERVAL 1 DAY');
     if (logs + sessions + links > 0) {
       log.info({ logs, sessions, links, retentionDays: days }, 'ลบข้อมูลเก่าแล้ว');
     }

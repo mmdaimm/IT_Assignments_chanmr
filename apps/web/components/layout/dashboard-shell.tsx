@@ -96,8 +96,8 @@ const PAGE_HEADINGS: Record<string, { title: string; breadcrumb: string }> = {
     breadcrumb: "ขอเบิกอุปกรณ์",
   },
   "handle-request": {
-    title: "จัดการใบเบิกอุปกรณ์",
-    breadcrumb: "จัดการใบเบิกอุปกรณ์",
+    title: "จัดการใบขออุปกรณ์",
+    breadcrumb: "จัดการใบขออุปกรณ์",
   },
   activity: {
     title: "บันทึกการใช้งาน",

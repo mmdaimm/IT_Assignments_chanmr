@@ -12,7 +12,7 @@ async function ReceiptData({ params }: { params: Promise<{ id: string }> }) {
   // ไม่พบ หรือเป็นใบของคนอื่น (API ตอบ 404 เหมือนกัน)
   const request = Number.isInteger(num) && num > 0 ? await getDeviceRequest(num) : null;
   if (!request) {
-    return <NoPermission title="ไม่พบใบขอเบิก">ไม่พบเอกสารนี้ หรือคุณไม่มีสิทธิ์เปิดดู</NoPermission>;
+    return <NoPermission title="ไม่พบใบขอ">ไม่พบเอกสารนี้ หรือคุณไม่มีสิทธิ์เปิดดู</NoPermission>;
   }
 
   const back = (
@@ -57,8 +57,8 @@ async function ReceiptData({ params }: { params: Promise<{ id: string }> }) {
         </p>
         <p className="mt-0.5">
           {request.has_receipt
-            ? "ถ้าต้องการแก้ไฟล์ อัปโหลดใหม่ได้ที่ตาราง \"ใบขอเบิกของฉัน\" หน้าขอเบิกอุปกรณ์"
-            : "1. พิมพ์ใบรับ  2. ลงลายมือชื่อเมื่อได้รับอุปกรณ์  3. อัปโหลดใบรับที่เซ็นแล้วที่ตาราง \"ใบขอเบิกของฉัน\" หน้าขอเบิกอุปกรณ์"}
+            ? "ถ้าต้องการแก้ไฟล์ อัปโหลดใหม่ได้ที่ตาราง \"ใบขอของฉัน\" หน้าขอเบิกอุปกรณ์"
+            : "1. พิมพ์ใบรับ  2. ลงลายมือชื่อเมื่อได้รับอุปกรณ์  3. อัปโหลดใบรับที่เซ็นแล้วที่ตาราง \"ใบขอของฉัน\" หน้าขอเบิกอุปกรณ์"}
         </p>
       </div>
       <ReceiptDocument request={request} />

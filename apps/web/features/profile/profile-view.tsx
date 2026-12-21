@@ -36,6 +36,7 @@ import {
   RichContent,
 } from "@/components/ui/detail-dialog";
 import { BorrowBadge } from "@/components/ui/borrow-badge";
+import { ReturnBadge } from "@/components/ui/return-badge";
 import {
   BriefcaseIcon,
   CalendarIcon,
@@ -396,9 +397,10 @@ function DeviceRow({
         <LaptopIcon size={18} />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <span className="truncate">{d.device_name}</span>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-foreground">
+          <span className="max-w-full truncate">{d.device_name}</span>
           <BorrowBadge dueDate={d.due_date} className="shrink-0" />
+          <ReturnBadge device={d} className="shrink-0" />
         </p>
         <p className="truncate text-xs text-muted-foreground">
           {[deviceSubtitle(d), d.serial_number && `S/N ${d.serial_number}`]
@@ -446,6 +448,20 @@ function DeviceDetailDialog({
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         {d.due_date}
                         <BorrowBadge dueDate={d.due_date} />
+                      </span>
+                    ),
+                    icon: CalendarIcon,
+                  },
+                ]
+              : []),
+            ...(d.open_return_no
+              ? [
+                  {
+                    label: "ใบขอคืน",
+                    value: (
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        {d.open_return_no}
+                        <ReturnBadge device={d} />
                       </span>
                     ),
                     icon: CalendarIcon,

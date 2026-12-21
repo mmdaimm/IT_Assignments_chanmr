@@ -9,7 +9,7 @@ async function RequestData() {
   // ผู้ขอคือคนที่ log in อยู่ ปิดระบบ log in อยู่จึงไม่รู้ว่าใครเป็นผู้ขอ
   if (!AUTH_ENABLED) {
     return (
-      <NoPermission title="ยังส่งใบขอเบิกไม่ได้">
+      <NoPermission title="ยังส่งใบขอไม่ได้">
         ต้องเปิดระบบ log in ก่อน ระบบจึงจะรู้ว่าใครเป็นผู้ขอ
       </NoPermission>
     );
