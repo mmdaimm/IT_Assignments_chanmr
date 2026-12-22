@@ -17,7 +17,6 @@ const PER_PAGE = 27;
  * link = QR เป็นลิงก์ไปหน้าเครื่องในเว็บ (ข้อมูลล่าสุด แยกสิทธิ์ตามคนสแกน) ใช้เมื่อมีโดเมนจริงแล้ว
  */
 type LabelMode = "text" | "link";
-const MODE_KEY = "mrm-label-mode";
 
 function Label({ code, qrText }: { code: string; qrText: string }) {
   const { d, size } = qrPath(qrText);
@@ -58,7 +57,6 @@ export function QrLabels({ siteUrl }: { siteUrl: string | null }) {
     getDevices().then(
       (all) => {
         setOrigin(siteUrl ?? window.location.origin);
-        if (localStorage.getItem(MODE_KEY) === "text") setMode("text");
         setDevices(all.filter((d) => wanted.has(d.id) && d.asset_code));
       },
       (err) => setError(errorMessage(err, "โหลดรายการอุปกรณ์ไม่สำเร็จ")),
@@ -76,11 +74,6 @@ export function QrLabels({ siteUrl }: { siteUrl: string | null }) {
   const slots: ((typeof labels)[number] | null)[] = labels.length ? [...Array(start - 1).fill(null), ...labels] : [];
   const pages: (typeof slots)[] = [];
   for (let i = 0; i < slots.length; i += PER_PAGE) pages.push(slots.slice(i, i + PER_PAGE));
-
-  const chooseMode = (next: LabelMode) => {
-    setMode(next);
-    localStorage.setItem(MODE_KEY, next);
-  };
 
   return (
     <div className="min-h-screen bg-muted/40 p-4 print:bg-white print:p-0">
@@ -130,7 +123,7 @@ export function QrLabels({ siteUrl }: { siteUrl: string | null }) {
                 name="label-mode"
                 value={value}
                 checked={mode === value}
-                onChange={() => chooseMode(value)}
+                onChange={() => setMode(value)}
                 className="accent-primary"
               />
               {label}

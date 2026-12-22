@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useState, type ChangeEvent } from "react";
 import { LABEL_IDS_KEY } from "@/features/devices/qr-labels";
+import { QrLightbox } from "@/features/devices/qr-lightbox";
 import {
   type Device,
   type DeviceAssignmentRow,
@@ -136,14 +137,12 @@ export function DevicesView({
   devices,
   settings,
   canManage,
-  openId = null,
-  openMode = "view",
+  siteUrl = null,
 }: {
   devices: Device[];
   settings: SettingOption[];
-  /** เปิดรายละเอียด/ฟอร์มแก้ไขของเครื่องนี้ทันที (มาจากหน้าสแกน QR) */
-  openId?: number | null;
-  openMode?: "view" | "edit";
+  /** ที่อยู่เว็บจริงที่ใส่ใน QR (PUBLIC_URL) null = ที่อยู่ที่เปิดอยู่ */
+  siteUrl?: string | null;
   /** แผนก IT เท่านั้น: แผนกอื่นไม่เห็นปุ่มเพิ่ม/แก้ไข/ลบ (ดูรายละเอียดได้อย่างเดียว) */
   canManage: boolean;
 }) {
@@ -197,6 +196,8 @@ export function DevicesView({
     localStorage.setItem(LABEL_IDS_KEY, JSON.stringify(ids));
     window.open("/devices/labels", "_blank");
   };
+  // QR ของเครื่องเดียว (lightbox) กดจากปุ่มในแถว
+  const [qrDevice, setQrDevice] = useState<Device | null>(null);
 
   // ฟอร์มเพิ่ม/แก้ไข
   const [formMode, setFormMode] = useState<"list" | "add" | "edit">("list");
@@ -247,21 +248,6 @@ export function DevicesView({
     setFormMode("edit");
     loadSavedPictures(() => getDevicePictures(d.id));
   };
-
-  // มาจากหน้าสแกน QR (?view=id / ?edit=id): เปิดครั้งเดียวตอนเข้าหน้า
-  const opened = useRef(false);
-  useEffect(() => {
-    if (opened.current || openId === null) return;
-    opened.current = true;
-    const device = devices.find((d) => d.id === openId);
-    if (!device) return;
-    // เปิดหน้าต่างจาก URL ครั้งเดียว (เหมือนผู้ใช้กดเปิดเอง) ไม่ใช่ state ที่คำนวณจาก props
-    /* eslint-disable react-hooks/set-state-in-effect */
-    if (openMode === "edit" && canManage) openEditForm(device);
-    else openView(device);
-    /* eslint-enable react-hooks/set-state-in-effect */
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- เปิดครั้งเดียวตอนเข้าหน้า
-  }, []);
 
   // ชื่อไฟล์ที่แสดงในแต่ละช่อง: ไฟล์ที่เลือกใหม่ก่อน ถ้าไม่มีใช้ชื่อไฟล์เดิมที่บันทึกไว้
   const pictureFileName = (slot: PictureSlot) => {
@@ -708,6 +694,15 @@ export function DevicesView({
         />
       )}
 
+      {qrDevice && (
+        <QrLightbox
+          device={qrDevice}
+          siteUrl={siteUrl}
+          onPrint={() => printLabels([qrDevice.id])}
+          onClose={() => setQrDevice(null)}
+        />
+      )}
+
       <TableCardShell
         {...table.table}
         actions={
@@ -783,8 +778,8 @@ export function DevicesView({
                       <RowActions
                         label={displayName}
                         onView={() => openView(item)}
-                        onPrint={
-                          canManage && item.asset_code ? () => printLabels([item.id]) : undefined
+                        onQr={
+                          canManage && item.asset_code ? () => setQrDevice(item) : undefined
                         }
                         onEdit={
                           canManage ? () => openEditForm(item) : undefined

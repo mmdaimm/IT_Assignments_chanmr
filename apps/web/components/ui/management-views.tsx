@@ -329,14 +329,14 @@ export function TableCardShell({
 export function RowActions({
   label,
   onView,
-  onPrint,
+  onQr,
   onEdit,
   onDelete,
 }: {
   label: string;
   onView: () => void;
-  /** ไม่ส่งมา = ไม่แสดงปุ่มพิมพ์สติกเกอร์ QR */
-  onPrint?: () => void;
+  /** ไม่ส่งมา = ไม่แสดงปุ่มดู QR code */
+  onQr?: () => void;
   onEdit?: () => void;
   /** ไม่ส่งมา = ไม่แสดงปุ่มลบ */
   onDelete?: () => void;
@@ -352,12 +352,12 @@ export function RowActions({
       >
         <SearchIcon size={14} />
       </button>
-      {onPrint && (
+      {onQr && (
         <button
           type="button"
-          onClick={onPrint}
-          title="พิมพ์สติกเกอร์ QR"
-          aria-label={`พิมพ์สติกเกอร์ QR ${label}`}
+          onClick={onQr}
+          title="ดู QR code"
+          aria-label={`ดู QR code ${label}`}
           className="flex h-7 w-7 items-center justify-center rounded-md text-violet-500 transition-colors hover:bg-violet-500/10"
         >
           <QrCodeIcon size={14} />

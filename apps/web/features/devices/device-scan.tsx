@@ -139,23 +139,6 @@ export function ScanDevice({ scan }: { scan: DeviceScan }) {
         </div>
       )}
 
-      {role === "it" && (
-        <div className="grid grid-cols-2 gap-2">
-          <Link
-            href={`/devices?view=${d.id}`}
-            className={`${button} border border-border bg-card text-foreground hover:bg-muted`}
-          >
-            ดูประวัติ
-          </Link>
-          <Link
-            href={`/devices?edit=${d.id}`}
-            className={`${button} bg-primary text-primary-foreground hover:bg-primary/90`}
-          >
-            แก้ไขข้อมูล
-          </Link>
-        </div>
-      )}
-
       {role === "holder" && (
         <div className="grid grid-cols-2 gap-2">
           <Link

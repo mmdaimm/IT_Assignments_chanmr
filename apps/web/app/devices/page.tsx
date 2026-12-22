@@ -1,11 +1,10 @@
 import { Suspense } from "react";
 import { getCanManage, getDevices, getSettings } from "@/lib/server-api";
 import { DevicesView } from "@/features/devices/devices-view";
+import { publicUrl } from "@/lib/public-url";
 
 // 1. แยกส่วนดึงข้อมูลออกมาเป็น Component ย่อย
-async function DevicesContent({ searchParams }: { searchParams: PageProps<"/devices">["searchParams"] }) {
-  // ?view=id / ?edit=id มาจากหน้าสแกน QR: เปิดรายละเอียด/ฟอร์มแก้ไขของเครื่องนั้นเลย
-  const { view, edit } = await searchParams;
+async function DevicesContent() {
   const [devices, settings, canManage] = await Promise.all([
     getDevices(),
     getSettings(),
@@ -16,19 +15,18 @@ async function DevicesContent({ searchParams }: { searchParams: PageProps<"/devi
       devices={devices}
       settings={settings}
       canManage={canManage}
-      openId={Number(edit ?? view) || null}
-      openMode={edit ? "edit" : "view"}
+      siteUrl={publicUrl()}
     />
   );
 }
 
 // 2. หน้าหลักห่อด้วย <Suspense>
-export default function DevicesPage({ searchParams }: PageProps<"/devices">) {
+export default function DevicesPage() {
   return (
     <Suspense
       fallback={<p className="text-sm text-muted-foreground">กำลังโหลด...</p>}
     >
-      <DevicesContent searchParams={searchParams} />
+      <DevicesContent />
     </Suspense>
   );
 }
