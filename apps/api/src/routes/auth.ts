@@ -44,6 +44,13 @@ const LINE_LINK_LOCK_MIN = 15;
 // หน้าเว็บอยู่คนละที่กับ API ได้ (ปกติเรียกผ่าน /api ของหน้าเว็บ จึงใช้ path ตรง ๆ ได้)
 const APP_URL = process.env.APP_URL ?? '';
 const toApp = (reply: FastifyReply, path: string) => reply.redirect(`${APP_URL}${path}`);
+/**
+ * หน้าที่จะกลับไปหลัง log in (เช่น สแกน QR ก่อน log in) รับเฉพาะ path ภายในเว็บนี้
+ * ไม่รับ // หรือ \ ที่เบราว์เซอร์ตีความเป็นเว็บอื่นได้
+ */
+const safeNext = (next: unknown) =>
+  typeof next === 'string' && /^\/(?![/\\])[A-Za-z0-9/_.-]{0,200}$/.test(next) ? next : null;
+
 const loginError = (reply: FastifyReply, code: string) =>
   toApp(reply, `/login?error=${encodeURIComponent(code)}`);
 
@@ -92,13 +99,15 @@ const linkExpired = () =>
 
 const authRoutes: FastifyPluginAsync = async (app) => {
   /* ---------------------------- 1. ไปหน้า LINE ---------------------------- */
-  app.get('/line/login', async (_req, reply) => {
+  app.get<{ Querystring: { next?: string } }>('/line/login', async (req, reply) => {
     const cfg = lineConfig();
     if (!cfg) return loginError(reply, 'not_configured');
 
     const state = newToken();
     const nonce = newToken();
-    setCookie(reply, LINE_AUTH_COOKIE, `${state}.${nonce}`, LINE_AUTH_TTL_SEC);
+    const next = safeNext(req.query.next);
+    const back = next ? `.${Buffer.from(next).toString('base64url')}` : '';
+    setCookie(reply, LINE_AUTH_COOKIE, `${state}.${nonce}${back}`, LINE_AUTH_TTL_SEC);
     return reply.redirect(authorizeUrl(cfg, state, nonce));
   });
 
@@ -128,7 +137,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
       // ผู้ใช้กดยกเลิกที่หน้า LINE
       if (req.query.error) return loginError(reply, 'cancelled');
 
-      const [state, nonce] = saved.split('.');
+      const [state, nonce, back] = saved.split('.');
       if (!state || !nonce || !req.query.code || req.query.state !== state) {
         return loginError(reply, 'invalid_state');
       }
@@ -157,7 +166,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
         );
         await startSession(reply, employee.id);
         await logActivity(req, employee as LogUser, 'LOGIN', 'เข้าสู่ระบบด้วย LINE');
-        return toApp(reply, '/');
+        return toApp(reply, safeNext(back && Buffer.from(back, 'base64url').toString()) ?? '/');
       }
 
       // ยังไม่ผูก → ไปหน้าสมัคร (เก็บ LINE user ID ไว้ฝั่ง server ไม่ส่งให้หน้าเว็บ)

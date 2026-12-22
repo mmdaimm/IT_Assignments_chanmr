@@ -20,6 +20,8 @@ export type Employee = {
 
 export type Device = {
   id: number;
+  /** รหัสทรัพย์สินบนสติกเกอร์ QR (API สร้างให้ตอนเพิ่ม ถ้าไม่ได้กรอก) */
+  asset_code: string | null;
   device_name: string;
   device_type: DeviceType;
   brand: string | null;
@@ -49,6 +51,7 @@ export type Device_assignments = {
 
 export type DeviceAssignmentRow = {
   id: number;
+  asset_code: string | null;
   device_id: number;
   employee_id: number;
   assigned_at: string;
@@ -309,6 +312,7 @@ export const updateEmployee = (id: number, input: EmployeeInput) =>
 // อุปกรณ์ที่พนักงานถืออยู่ตอนนี้ (จาก GET /employees/:id)
 export type HeldDevice = {
   assignment_id: number;
+  asset_code: string | null;
   assigned_at: string;
   /** กำหนดคืน (เฉพาะการยืม) */
   due_date: string | null;
@@ -376,6 +380,25 @@ export type CurrentUser = {
 
 /** เริ่ม log in: ไปที่ URL นี้ทั้งหน้า (ไม่ใช่ fetch) API จะพาไปหน้า LINE */
 export const LINE_LOGIN_URL = `${API_BASE}/auth/line/login`;
+
+/** log in ด้วย LINE แล้วกลับไปหน้า next (เช่น หน้าที่สแกน QR ไว้) API รับเฉพาะ path ในเว็บนี้ */
+export const lineLoginUrl = (next: string | null) =>
+  next ? `${LINE_LOGIN_URL}?next=${encodeURIComponent(next)}` : LINE_LOGIN_URL;
+
+/** ผลการสแกน QR ของเครื่อง (GET /devices/by-code/:code) ข้อมูลตามสิทธิ์ของคนสแกน */
+export type DeviceScan = {
+  /** it = แผนก IT, holder = คนที่ถือเครื่องนี้อยู่, other = พนักงานคนอื่น */
+  role: "it" | "holder" | "other";
+  device: Device;
+  holder: {
+    employee_code: string;
+    first_name: string;
+    last_name: string;
+    department: string | null;
+    assigned_at: string;
+    due_date: string | null;
+  } | null;
+};
 
 /** null = ยังไม่ log in (ไม่ redirect เอง ให้หน้าที่เรียกตัดสินใจ) */
 export async function getCurrentUser(): Promise<CurrentUser | null> {

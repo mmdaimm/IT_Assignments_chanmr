@@ -8,6 +8,12 @@ import { canManage } from '../lib/auth';
 import { decryptRow } from '../lib/crypto';
 import { hideDeviceInternal } from '../lib/device-privacy';
 import { DB_ERR, HttpError, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
+import {
+  ASSET_CODE_PATTERN,
+  isAssetCodeDuplicate,
+  nextAssetCode,
+  withAssetCodeLock,
+} from '../lib/asset-code';
 import { importRoute, importRows } from '../lib/import';
 import {
   createBody,
@@ -30,6 +36,8 @@ import {
 // ใช้เป็น schema ตรวจ input และเป็น whitelist ชื่อคอลัมน์ที่อนุญาตให้บันทึก
 // ความยาวตรงกับคอลัมน์ในตาราง devices
 const bodyProps = {
+  // ไม่ส่ง/ว่างตอนเพิ่ม = สร้างให้ (lib/asset-code.ts)
+  asset_code: nullableText(30),
   device_name: text(100),
   // ค่าที่ใช้ได้ตรวจกับตาราง setting_options ใน assertKnownDeviceType
   device_type: text(100),
@@ -55,6 +63,28 @@ const COLUMNS = Object.keys(bodyProps);
 const REQUIRED = { device_name: 'ชื่ออุปกรณ์', device_type: 'ประเภทอุปกรณ์' };
 
 const DB_MESSAGES = { [DB_ERR.DUPLICATE]: 'Serial Number ซ้ำในระบบ' };
+
+/** แปลง error ซ้ำของ MySQL: รหัสทรัพย์สิน หรือ Serial */
+const rethrowDeviceDbError = (err: unknown): never => {
+  if (isAssetCodeDuplicate(err)) throw conflict('รหัสทรัพย์สินนี้มีอยู่แล้ว');
+  return rethrowDbError(err, DB_MESSAGES);
+};
+
+const ASSET_CODE = new RegExp(ASSET_CODE_PATTERN);
+
+/** รหัสทรัพย์สินที่กรอกเอง: อยู่ใน URL ของ QR จึงรับเฉพาะตัวอักษรอังกฤษ ตัวเลข . _ - */
+const assertAssetCode = (code: string | null | undefined) => {
+  if (code && !ASSET_CODE.test(code)) {
+    throw badRequest('รหัสทรัพย์สินใช้ได้เฉพาะตัวอักษรอังกฤษ ตัวเลข และ . _ - (ไม่เกิน 30 ตัว ไม่มีช่องว่าง)');
+  }
+};
+
+/** เพิ่มเครื่อง: ไม่มีรหัสทรัพย์สิน = สร้างให้ (เรียกภายใน withAssetCodeLock) */
+const insertDevice = async (conn: PoolConnection, body: DeviceBody) => {
+  assertAssetCode(body.asset_code);
+  const code = body.asset_code || (await nextAssetCode(conn, body.device_type ?? ''));
+  return insertRow('devices', { ...body, asset_code: code }, COLUMNS, conn);
+};
 
 // ชื่อช่องรูป (เช่น devicePhoto1) ใช้เป็นส่วนหนึ่งของชื่อไฟล์ จึงรับเฉพาะตัวอักษร/ตัวเลข/_/-
 const SLOT_PATTERN = /^[A-Za-z0-9_-]{1,50}$/;
@@ -110,10 +140,52 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const body = cleanBody(req.body, REQUIRED);
       await assertKnownDeviceType(body.device_type);
-      const id = await insertRow('devices', body, COLUMNS).catch((err) =>
-        rethrowDbError(err, DB_MESSAGES),
+      const id = await withAssetCodeLock((conn) => insertDevice(conn, body)).catch(
+        rethrowDeviceDbError,
       );
       return reply.code(201).send(await findDevice(id));
+    },
+  );
+
+  // หน้าสแกน QR (/d/รหัส): ข้อมูลตามสิทธิ์ของคนสแกน
+  // IT เห็นทั้งหมดและคนที่ถือ / คนถือเห็นเครื่องของตัวเอง / คนอื่นเห็นเท่าที่หน้ารายชื่ออุปกรณ์แสดง
+  app.get<{ Params: { code: string } }>(
+    '/by-code/:code',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['code'],
+          properties: { code: { type: 'string', pattern: ASSET_CODE_PATTERN } },
+        },
+      },
+    },
+    async (req) => {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        'SELECT * FROM devices WHERE asset_code = ?',
+        [req.params.code],
+      );
+      if (!rows[0]) throw notFound('ไม่พบอุปกรณ์รหัสนี้');
+      const device = decryptRow('devices', rows[0]);
+      const [held] = await pool.query<RowDataPacket[]>(
+        `SELECT a.employee_id, DATE_FORMAT(a.assigned_at, '%Y-%m-%d') AS assigned_at,
+                DATE_FORMAT(a.due_date, '%Y-%m-%d') AS due_date,
+                e.employee_code, e.first_name, e.last_name, e.department
+         FROM device_assignments a JOIN employees e ON e.id = a.employee_id
+         WHERE a.device_id = ? AND a.returned_at IS NULL`,
+        [device.id],
+      );
+      const holder = held[0];
+      const role = canManage(req.user ?? null)
+        ? 'it'
+        : holder && holder.employee_id === req.user?.id
+          ? 'holder'
+          : 'other';
+      return {
+        role,
+        device: role === 'other' ? hideDeviceInternal(device, req.user) : device,
+        holder: role === 'other' || !holder ? null : holder,
+      };
     },
   );
 
@@ -126,7 +198,8 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       for (const type of new Set(rows.map((r) => stripText(r.device_type ?? '')))) {
         await assertKnownDeviceType(type);
       }
-      return reply.code(201).send(await importRows('devices', rows, COLUMNS, REQUIRED));
+      const result = await importRows(rows, REQUIRED, insertDevice, withAssetCodeLock);
+      return reply.code(201).send(result);
     },
   );
 
@@ -137,11 +210,12 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       const { id } = req.params;
       const body = cleanBody(req.body, REQUIRED);
       await assertKnownDeviceType(body.device_type);
+      // ลบรหัสทรัพย์สินไม่ได้ สติกเกอร์ที่ติดไว้จะสแกนไม่เจอ
+      if (body.asset_code === null) throw badRequest('กรุณากรอกรหัสทรัพย์สิน');
+      assertAssetCode(body.asset_code);
       await withTransaction(async (conn) => {
         if (body.status === 'RETIRED') await assertNotAwaitingPairing(conn, id);
-        const found = await updateRow('devices', id, body, COLUMNS, conn).catch((err) =>
-          rethrowDbError(err, DB_MESSAGES),
-        );
+        const found = await updateRow('devices', id, body, COLUMNS, conn).catch(rethrowDeviceDbError);
         if (found === 0) throw notFound('ไม่พบอุปกรณ์');
         // หากเปลี่ยนสถานะอุปกรณ์เป็น RETIRED ให้บันทึกคืนอุปกรณ์ที่ค้างอยู่ทันที
         if (body.status === 'RETIRED') {

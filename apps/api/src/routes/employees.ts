@@ -137,7 +137,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
 
       const [devices] = await pool.query<RowDataPacket[]>(
         `SELECT a.id AS assignment_id, a.assigned_at, a.due_date,
-                d.id AS device_id, d.device_name, d.device_type, d.brand, d.model,
+                d.id AS device_id, d.asset_code, d.device_name, d.device_type, d.brand, d.model,
                 d.serial_number, d.teamview_id
          FROM device_assignments a
          JOIN devices d ON d.id = a.device_id
@@ -169,7 +169,9 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
     '/import',
     importRoute(bodyProps, ['employee_code', 'first_name', 'last_name']),
     async (req, reply) =>
-      reply.code(201).send(await importRows('employees', req.body.rows, COLUMNS, REQUIRED)),
+      reply.code(201).send(
+        await importRows(req.body.rows, REQUIRED, (conn, row) => insertRow('employees', row, COLUMNS, conn)),
+      ),
   );
 
   // แก้ไขข้อมูล (ส่งมาเฉพาะช่องที่ต้องการแก้) / ลาออกให้ตั้ง status เป็น INACTIVE

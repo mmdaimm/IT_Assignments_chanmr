@@ -71,6 +71,7 @@ export const EMPLOYEE_IMPORT_COLUMNS: Column[] = [
 
 export const DEVICE_IMPORT_COLUMNS: Column[] = [
   { key: "device_type", header: "ประเภท", required: true, aliases: ["ประเภทอุปกรณ์"] },
+  { key: "asset_code", header: "รหัสทรัพย์สิน", aliases: ["asset code", "รหัสครุภัณฑ์"], max: 30 },
   { key: "device_name", header: "ชื่ออุปกรณ์", aliases: ["ชื่อโปรแกรม"] },
   { key: "brand", header: "ยี่ห้อ", max: 100 },
   { key: "model", header: "รุ่น", max: 100 },
@@ -331,6 +332,7 @@ export function parseDevices(
 ): ImportResult<DeviceInput> {
   const types = optionValues(settings, "DEVICE_TYPE");
   const programs = optionValues(settings, "SOFTWARE");
+  const assetCodes = new Set(current.flatMap((d) => (d.asset_code ? [fold(d.asset_code)] : [])));
   const { rows, ignored } = parseRows<DeviceInput>(
     sheet,
     DEVICE_IMPORT_COLUMNS,
@@ -361,6 +363,14 @@ export function parseDevices(
       if (purchase && warranty && warranty < purchase) {
         read.errors.push("วันหมดประกันอยู่ก่อนวันที่ซื้อ");
       }
+      // ว่าง = ระบบออกรหัสให้ / กรอกเอง: อยู่ใน URL ของ QR (ตรงกับ ASSET_CODE_PATTERN ของ API)
+      const assetCode = read.text("asset_code");
+      if (assetCode && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,29}$/.test(assetCode)) {
+        read.errors.push(`รหัสทรัพย์สิน "${assetCode}" ใช้ได้เฉพาะตัวอักษรอังกฤษ ตัวเลข . _ - ไม่มีช่องว่าง`);
+      }
+      if (assetCode && assetCodes.has(fold(assetCode))) {
+        read.notes.push(`รหัสทรัพย์สิน ${assetCode} มีในระบบแล้ว แถวนี้จะถูกข้าม`);
+      }
       const notes = read.text("notes");
       return {
         label: name || type,
@@ -369,6 +379,7 @@ export function parseDevices(
           .join(" · "),
         data: {
           ...spec,
+          asset_code: assetCode,
           device_name: name,
           teamview_id: read.text("teamview_id"),
           color: hardware("color"),

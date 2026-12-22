@@ -6,6 +6,7 @@ import {
   DownloadIcon,
   PencilIcon,
   PlusIcon,
+  QrCodeIcon,
   SearchIcon,
   Trash2Icon,
   UploadIcon,
@@ -328,11 +329,14 @@ export function TableCardShell({
 export function RowActions({
   label,
   onView,
+  onPrint,
   onEdit,
   onDelete,
 }: {
   label: string;
   onView: () => void;
+  /** ไม่ส่งมา = ไม่แสดงปุ่มพิมพ์สติกเกอร์ QR */
+  onPrint?: () => void;
   onEdit?: () => void;
   /** ไม่ส่งมา = ไม่แสดงปุ่มลบ */
   onDelete?: () => void;
@@ -348,6 +352,17 @@ export function RowActions({
       >
         <SearchIcon size={14} />
       </button>
+      {onPrint && (
+        <button
+          type="button"
+          onClick={onPrint}
+          title="พิมพ์สติกเกอร์ QR"
+          aria-label={`พิมพ์สติกเกอร์ QR ${label}`}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-violet-500 transition-colors hover:bg-violet-500/10"
+        >
+          <QrCodeIcon size={14} />
+        </button>
+      )}
       {onEdit && (
         <button
           type="button"

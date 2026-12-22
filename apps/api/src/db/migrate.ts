@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '.';
+import { assetPrefix } from '../lib/asset-code';
 
 // MySQL ไม่มี ADD COLUMN IF NOT EXISTS จึงเช็กจาก information_schema ก่อน
 /** ข้อมูลคอลัมน์จาก information_schema (undefined = ยังไม่มีคอลัมน์นี้) */
@@ -414,6 +415,31 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       await pool.query(
         'UPDATE devices SET device_name = device_type, updated_at = updated_at WHERE device_name = teamview_id',
       );
+    },
+  },
+  {
+    // รหัสทรัพย์สิน (สติกเกอร์ QR) เครื่องเดิมได้รหัสตามลำดับที่เพิ่มเข้าระบบ
+    name: 'devices_asset_code',
+    run: async () => {
+      await addColumnIfMissing('devices', 'asset_code', 'VARCHAR(30) NULL UNIQUE AFTER id');
+      const [rows] = await pool.query<RowDataPacket[]>(
+        'SELECT id, device_type FROM devices WHERE asset_code IS NULL ORDER BY id',
+      );
+      if (rows.length === 0) return;
+      const [codes] = await pool.query<RowDataPacket[]>(
+        'SELECT asset_code FROM devices WHERE asset_code IS NOT NULL',
+      );
+      const used = new Set(codes.map((r) => String(r.asset_code).toUpperCase()));
+      const next = new Map<string, number>();
+      for (const { id, device_type } of rows) {
+        const prefix = assetPrefix(device_type);
+        let n = next.get(prefix) ?? 0;
+        let code: string;
+        do code = `${prefix}-${String(++n).padStart(4, '0')}`;
+        while (used.has(code));
+        next.set(prefix, n);
+        await pool.query('UPDATE devices SET asset_code = ?, updated_at = updated_at WHERE id = ?', [code, id]);
+      }
     },
   },
 ];

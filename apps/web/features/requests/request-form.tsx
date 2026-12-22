@@ -83,13 +83,24 @@ export function RequestForm({
   profile,
   settings,
   defaultPosition,
+  initialType,
+  initialDeviceId,
 }: {
   profile: Profile;
   settings: SettingOption[];
   /** ตำแหน่งจากใบขอเบิกล่าสุดของผู้ใช้ (ไม่ต้องพิมพ์ซ้ำทุกครั้ง) */
   defaultPosition?: string | null;
+  /** มาจากหน้าสแกน QR: ขอคืน/ขออัพเกรดเครื่องที่สแกน */
+  initialType?: "RETURN" | "UPGRADE";
+  initialDeviceId?: string;
 }) {
-  const initialForm: Form = { ...EMPTY, position: defaultPosition ?? "" };
+  // เครื่องที่ส่งมาต้องเป็นเครื่องที่ผู้ใช้ถืออยู่ ไม่งั้นใช้ฟอร์มปกติ
+  const preset = initialType && profile.devices.some((d) => String(d.id) === initialDeviceId);
+  const initialForm: Form = {
+    ...EMPTY,
+    position: defaultPosition ?? "",
+    ...(preset && { request_type: initialType, upgrade_device_id: initialDeviceId }),
+  };
   const router = useRouter();
   const deviceTypes = optionValues(settings, "DEVICE_TYPE");
   const [form, setForm] = useState<Form>(initialForm);

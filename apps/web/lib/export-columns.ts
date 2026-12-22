@@ -37,6 +37,7 @@ const fullName = (r: { first_name: string; last_name: string }) =>
 
 export const DEVICE_EXPORT_COLUMNS: XlsxColumn<Device>[] = [
   { header: "ID", value: (d) => d.id, width: 6 },
+  { header: "รหัสทรัพย์สิน", value: (d) => d.asset_code },
   { header: "ชื่ออุปกรณ์", value: (d) => getDeviceDisplayName(d) },
   { header: "ประเภท", value: (d) => d.device_type },
   { header: "ยี่ห้อ", value: (d) => d.brand },
@@ -78,6 +79,7 @@ export const ASSIGNMENT_EXPORT_COLUMNS: XlsxColumn<DeviceAssignmentRow>[] = [
   { header: "รหัสพนักงาน", value: (a) => a.employee_code },
   { header: "ชื่อ-นามสกุล", value: (a) => fullName(a) },
   { header: "แผนก", value: (a) => a.department },
+  { header: "รหัสทรัพย์สิน", value: (a) => a.asset_code },
   { header: "อุปกรณ์", value: (a) => getDeviceDisplayName(a) },
   { header: "ประเภท", value: (a) => a.device_type },
   { header: "ยี่ห้อ", value: (a) => a.brand },

@@ -108,6 +108,8 @@ services:
       - ./frontend:/app
     environment:
       API_URL: http://127.0.0.1:4000
+      # ที่อยู่เว็บจริงที่ใส่ใน QR ของสติกเกอร์ (ใช้ค่าเดียวกับ CORS_ORIGIN)
+      PUBLIC_URL: ${CORS_ORIGIN:-}
       PORT: 3000
       HOSTNAME: 0.0.0.0
       NODE_ENV: production
@@ -266,6 +268,7 @@ build เมื่อ: $STAMP · API_URL ที่ฝังในหน้าเ
 
 ตัวแปร env ที่ต้องตั้ง:
 - API_URL=$API_URL (หน้าฝั่ง server เรียก API ด้วยค่านี้ตอนรัน ต้องตรงกับตอน build)
+- PUBLIC_URL=https://โดเมนของหน้าเว็บ (ใส่ใน QR ของสติกเกอร์อุปกรณ์)
 - PORT=3000, HOSTNAME=127.0.0.1 (ให้ reverse proxy ของ Plesk/nginx ส่งต่อมา)
 - NODE_ENV=production
 

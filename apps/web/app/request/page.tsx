@@ -5,7 +5,9 @@ import { RequestForm } from "@/features/requests/request-form";
 import { MyRequests } from "@/features/requests/my-requests";
 import { AUTH_ENABLED } from "@/lib/auth-flag";
 
-async function RequestData() {
+async function RequestData({ searchParams }: { searchParams: PageProps<"/request">["searchParams"] }) {
+  // ?type=RETURN&device=id มาจากหน้าสแกน QR: เลือกประเภทและเครื่องไว้ให้
+  const { type, device } = await searchParams;
   // ผู้ขอคือคนที่ log in อยู่ ปิดระบบ log in อยู่จึงไม่รู้ว่าใครเป็นผู้ขอ
   if (!AUTH_ENABLED) {
     return (
@@ -30,18 +32,20 @@ async function RequestData() {
         settings={settings}
         // ใบล่าสุดที่มีตำแหน่ง (เรียงใหม่สุดก่อนจาก API)
         defaultPosition={mine.find((r) => r.position)?.position}
+        initialType={type === "RETURN" || type === "UPGRADE" ? type : undefined}
+        initialDeviceId={typeof device === "string" ? device : undefined}
       />
       <MyRequests requests={mine} userId={profile.id} />
     </div>
   );
 }
 
-export default function RequestPage() {
+export default function RequestPage({ searchParams }: PageProps<"/request">) {
   return (
     <Suspense
       fallback={<p className="text-sm text-muted-foreground">กำลังโหลด...</p>}
     >
-      <RequestData />
+      <RequestData searchParams={searchParams} />
     </Suspense>
   );
 }

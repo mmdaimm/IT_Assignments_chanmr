@@ -83,6 +83,7 @@ export const DEVICE_STATUS_LABEL: Record<Device["status"], string> = {
 };
 
 export type DeviceForm = {
+  asset_code: string;
   device_name: string;
   device_type: "" | Device["device_type"];
   brand: string;
@@ -102,6 +103,7 @@ export type DeviceForm = {
 };
 
 export const DEVICE_EMPTY_FORM: DeviceForm = {
+  asset_code: "",
   device_name: "",
   device_type: "",
   brand: "",

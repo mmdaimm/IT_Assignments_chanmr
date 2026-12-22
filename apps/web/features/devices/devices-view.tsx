@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { LABEL_IDS_KEY } from "@/features/devices/qr-labels";
 import {
   type Device,
   type DeviceAssignmentRow,
@@ -88,6 +89,7 @@ import { BorrowBadge } from "@/components/ui/borrow-badge";
 import { errorMessage, nullIfBlank as nz } from "@/lib/utils";
 
 const toForm = (d: Device, settings: SettingOption[]): DeviceForm => ({
+  asset_code: d.asset_code ?? "",
   // ใช้เฉพาะ SOFTWARE (ชื่อโปรแกรมที่เลือก) ประเภทอื่นตั้งชื่ออัตโนมัติตอนบันทึก
   device_name: isSoftware(settings, d.device_type) ? (d.device_name ?? "") : "",
   device_type: d.device_type,
@@ -134,9 +136,14 @@ export function DevicesView({
   devices,
   settings,
   canManage,
+  openId = null,
+  openMode = "view",
 }: {
   devices: Device[];
   settings: SettingOption[];
+  /** เปิดรายละเอียด/ฟอร์มแก้ไขของเครื่องนี้ทันที (มาจากหน้าสแกน QR) */
+  openId?: number | null;
+  openMode?: "view" | "edit";
   /** แผนก IT เท่านั้น: แผนกอื่นไม่เห็นปุ่มเพิ่ม/แก้ไข/ลบ (ดูรายละเอียดได้อย่างเดียว) */
   canManage: boolean;
 }) {
@@ -145,6 +152,7 @@ export function DevicesView({
   const [reloadFailed, setReloadFailed] = useState(false);
   const table = useTableList(list, {
     searchText: (d) => [
+      d.asset_code,
       d.device_name,
       d.serial_number,
       d.brand,
@@ -182,6 +190,13 @@ export function DevicesView({
   };
 
   const [importing, setImporting] = useState(false);
+
+  // สติกเกอร์ QR เปิดหน้าพิมพ์ในแท็บใหม่ (ส่ง id ผ่าน localStorage)
+  // ปุ่มบนตาราง = ทุกรายการที่กรองอยู่, ปุ่มในแถว = เครื่องเดียว
+  const printLabels = (ids: number[]) => {
+    localStorage.setItem(LABEL_IDS_KEY, JSON.stringify(ids));
+    window.open("/devices/labels", "_blank");
+  };
 
   // ฟอร์มเพิ่ม/แก้ไข
   const [formMode, setFormMode] = useState<"list" | "add" | "edit">("list");
@@ -233,6 +248,21 @@ export function DevicesView({
     loadSavedPictures(() => getDevicePictures(d.id));
   };
 
+  // มาจากหน้าสแกน QR (?view=id / ?edit=id): เปิดครั้งเดียวตอนเข้าหน้า
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || openId === null) return;
+    opened.current = true;
+    const device = devices.find((d) => d.id === openId);
+    if (!device) return;
+    // เปิดหน้าต่างจาก URL ครั้งเดียว (เหมือนผู้ใช้กดเปิดเอง) ไม่ใช่ state ที่คำนวณจาก props
+    /* eslint-disable react-hooks/set-state-in-effect */
+    if (openMode === "edit" && canManage) openEditForm(device);
+    else openView(device);
+    /* eslint-enable react-hooks/set-state-in-effect */
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- เปิดครั้งเดียวตอนเข้าหน้า
+  }, []);
+
   // ชื่อไฟล์ที่แสดงในแต่ละช่อง: ไฟล์ที่เลือกใหม่ก่อน ถ้าไม่มีใช้ชื่อไฟล์เดิมที่บันทึกไว้
   const pictureFileName = (slot: PictureSlot) => {
     const picked = newPictures[slot];
@@ -265,6 +295,8 @@ export function DevicesView({
     setSaving(true);
     setFormError(null);
     const payload = {
+      // ว่างตอนเพิ่ม = API สร้างรหัสให้ / ตอนแก้ว่างไม่ได้ (API แจ้งเอง)
+      asset_code: nz(form.asset_code),
       // ตั้งชื่อใหม่ทุกครั้งที่บันทึก ให้ตรงกับข้อมูลล่าสุดเสมอ
       // SOFTWARE ใช้ชื่อโปรแกรมที่เลือก ประเภทอื่นตั้งชื่อใหม่ทุกครั้ง ให้ตรงกับข้อมูลล่าสุดเสมอ
       device_name: software ? form.device_name : autoName(form),
@@ -384,6 +416,24 @@ export function DevicesView({
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               {/* ชื่อตั้งอัตโนมัติจากข้อมูลในฟอร์ม เปลี่ยนตามทันทีที่แก้ยี่ห้อ/รุ่น/Serial/TeamViewer */}
+              <Field
+                label="รหัสทรัพย์สิน"
+                required={formMode === "edit"}
+                hint={
+                  formMode === "edit"
+                    ? "แก้แล้วต้องพิมพ์สติกเกอร์ QR ใหม่ ดวงเดิมจะสแกนไม่เจอ"
+                    : "เว้นว่าง = ระบบสร้างให้ เช่น NB-0001"
+                }
+              >
+                <TextInput
+                  maxLength={30}
+                  pattern="[A-Za-z0-9][A-Za-z0-9._\-]*"
+                  title="ตัวอักษรอังกฤษ ตัวเลข และ . _ - ไม่มีช่องว่าง"
+                  placeholder="สร้างอัตโนมัติ"
+                  className="font-mono"
+                  {...field("asset_code")}
+                />
+              </Field>
               {software ? (
                 // SOFTWARE: เลือกชื่อโปรแกรมจากรายการในหน้า Setting (หมวด Software)
                 <Field
@@ -658,7 +708,22 @@ export function DevicesView({
         />
       )}
 
-      <TableCardShell {...table.table}>
+      <TableCardShell
+        {...table.table}
+        actions={
+          canManage && (
+            <button
+              type="button"
+              onClick={() => printLabels(table.allRows.map((d) => d.id))}
+              disabled={table.allRows.length === 0}
+              title="พิมพ์สติกเกอร์ QR ของอุปกรณ์ทุกรายการที่กรองอยู่"
+              className="ml-2 inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+            >
+              พิมพ์ QR ({table.allRows.length.toLocaleString()})
+            </button>
+          )
+        }
+      >
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-border bg-muted/40 text-xs font-semibold text-foreground">
@@ -693,6 +758,11 @@ export function DevicesView({
                     </td>
                     <td className="px-4 py-3 font-medium text-foreground">
                       {displayName}
+                      {item.asset_code && (
+                        <span className="block font-mono text-[11px] font-normal text-muted-foreground">
+                          {item.asset_code}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {item.device_type}
@@ -713,6 +783,9 @@ export function DevicesView({
                       <RowActions
                         label={displayName}
                         onView={() => openView(item)}
+                        onPrint={
+                          canManage && item.asset_code ? () => printLabels([item.id]) : undefined
+                        }
                         onEdit={
                           canManage ? () => openEditForm(item) : undefined
                         }
@@ -753,6 +826,13 @@ export function DevicesView({
             {
               title: "ข้อมูลอุปกรณ์",
               fields: [
+                {
+                  label: "รหัสทรัพย์สิน",
+                  value: viewing.asset_code && (
+                    <span className="font-mono">{viewing.asset_code}</span>
+                  ),
+                  icon: HashIcon,
+                },
                 {
                   label: "ประเภท",
                   value: viewing.device_type,

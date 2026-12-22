@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { LINE_LOGIN_URL, getSetupAvailable } from "@/lib/api";
+import { getSetupAvailable, lineLoginUrl } from "@/lib/api";
 import { AuthNotice, LineLoginButton } from "@/components/layout/auth-shell";
 
 // รหัส error ที่ API ส่งกลับมาใน /login?error=...
@@ -16,7 +16,8 @@ const ERRORS: Record<string, string> = {
 };
 
 export function LoginPanel() {
-  const code = useSearchParams().get("error");
+  const params = useSearchParams();
+  const code = params.get("error");
   const error = code ? (ERRORS[code] ?? "เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง") : null;
   // DB ใหม่ที่ยังไม่มีพนักงาน IT: แสดงทางเข้าไปตั้งค่าครั้งแรก
   const [canSetup, setCanSetup] = useState(false);
@@ -28,7 +29,7 @@ export function LoginPanel() {
   return (
     <>
       {error && <AuthNotice>{error}</AuthNotice>}
-      <LineLoginButton href={LINE_LOGIN_URL} label="เข้าสู่ระบบด้วย LINE" />
+      <LineLoginButton href={lineLoginUrl(params.get("next"))} label="เข้าสู่ระบบด้วย LINE" />
       <p className="mt-4 text-center text-[11px] leading-relaxed text-muted-foreground">
         ใช้งานครั้งแรก ระบบจะให้กรอกรหัสพนักงานและเบอร์โทร
         <br />

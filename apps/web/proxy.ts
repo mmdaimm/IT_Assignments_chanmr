@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_ENABLED } from "@/lib/auth-flag";
 
 // หน้าที่เปิดได้โดยไม่ต้อง log in
-const PUBLIC_PATHS = ["/login", "/register", "/setup"];
+// /d = หน้าสแกน QR บนเครื่อง (ยังไม่ log in เห็นแค่ว่าเป็นทรัพย์สินบริษัท)
+const PUBLIC_PATHS = ["/login", "/register", "/setup", "/d"];
 
 /**
  * ด่านแรก: ไม่มี cookie log in เลย → ไปหน้า log in ทันที ไม่ต้องรอโหลดหน้า
@@ -17,7 +18,10 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
   if (!request.cookies.has("sid")) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    // log in แล้วกลับมาหน้าเดิม
+    const login = new URL("/login", request.url);
+    if (pathname !== "/") login.searchParams.set("next", pathname);
+    return NextResponse.redirect(login);
   }
   return NextResponse.next();
 }

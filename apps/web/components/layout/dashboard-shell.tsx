@@ -117,7 +117,9 @@ export default function DashboardShell({
   const [darkMode, setDarkMode] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [user, setUser] = useState<CurrentUser | null>(null);
-  const isBare = BARE_PATHS.includes(pathname);
+  // หน้าสแกน QR และหน้าพิมพ์สติกเกอร์: ไม่มีเมนู (หน้าสแกนเปิดได้โดยไม่ต้อง log in)
+  const isBare =
+    BARE_PATHS.includes(pathname) || pathname.startsWith("/d/") || pathname === "/devices/labels";
 
   // ข้อมูลผู้ใช้ที่ log in อยู่ สำหรับแสดงมุมขวาบน
   useEffect(() => {

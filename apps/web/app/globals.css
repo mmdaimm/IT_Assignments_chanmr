@@ -225,6 +225,19 @@ body {
   .print-area * {
     visibility: visible;
   }
+  /* สติกเกอร์ QR (หน้า /devices/labels): หลายแผ่น ขึ้นหน้าใหม่ทุกแผ่น */
+  html:has(.label-sheets),
+  html:has(.label-sheets) body {
+    height: auto;
+    overflow: visible;
+  }
+  .label-sheets,
+  .label-sheets * {
+    visibility: visible;
+  }
+  .label-page {
+    break-after: page;
+  }
   .print-area {
     position: absolute;
     left: 0;

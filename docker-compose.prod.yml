@@ -42,6 +42,8 @@ services:
     environment:
       # หน้าฝั่ง server เรียก API ตรงตอนรัน (ต้องตรงกับ API_URL ตอน build)
       API_URL: https://api:4000
+      # ที่อยู่เว็บจริงที่ใส่ใน QR ของสติกเกอร์ (ใช้ค่าเดียวกับ CORS_ORIGIN)
+      PUBLIC_URL: ${CORS_ORIGIN:-}
       # เชื่อใบรับรองของ API ที่ออกโดย CA ภายใน
       NODE_EXTRA_CA_CERTS: /certs/ca.pem
     volumes:

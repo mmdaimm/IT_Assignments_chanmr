@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS employees (
 
 CREATE TABLE IF NOT EXISTS devices (
   id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  asset_code      VARCHAR(30)  NULL UNIQUE, -- รหัสทรัพย์สินบนสติกเกอร์ QR (apps/api/src/lib/asset-code.ts)
   device_name     VARCHAR(100) NULL,
   device_type     VARCHAR(100) NOT NULL, -- ค่าที่ใช้ได้กำหนดในหน้า Setting (ตาราง setting_options)
   brand           VARCHAR(100) NULL,

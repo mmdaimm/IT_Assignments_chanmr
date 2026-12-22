@@ -32,6 +32,7 @@ const SELECT_SQL = `
     DATE_FORMAT(da.due_date, '%Y-%m-%d') AS due_date,
     r.request_no,
     r.request_type,
+    d.asset_code,
     d.device_name,
     d.device_type,
     d.brand,
