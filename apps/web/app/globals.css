@@ -238,6 +238,12 @@ body {
   .label-page {
     break-after: page;
   }
+  /* พิมพ์จากหน้าต่างเอกสาร (portal ใน body): ตัดหน้าเว็บด้านหลังออกจริง
+     แค่ซ่อน (visibility) ยังกินพื้นที่ ทำให้มีหน้าว่างงอกมาเป็นหน้าที่ 2 */
+  body:has(> .print-portal) > :not(.print-portal) {
+    display: none !important;
+  }
+
   .print-area {
     position: absolute;
     left: 0;

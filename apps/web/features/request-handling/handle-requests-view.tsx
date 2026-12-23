@@ -1260,19 +1260,23 @@ export function HandleRequestsView({
                           )}
                           {!repair && (
                             <>
+                              {/* ปุ่มเดียว: หน้าต่างเอกสารสลับดูใบจากระบบ/ใบที่เซ็นแล้วได้ (จุดเขียว = มีไฟล์ที่เซ็นแล้ว) */}
                               <button
                                 type="button"
                                 onClick={() => setViewing(r)}
-                                title={`ดู/พิมพ์${docName(r)}`}
+                                title={
+                                  r.has_signed
+                                    ? `ดู/พิมพ์${docName(r)} และใบที่เซ็นแล้ว`
+                                    : `ดู/พิมพ์${docName(r)} (ยังไม่มีใบที่เซ็นแล้ว)`
+                                }
                                 aria-label={`ดู${docName(r)} ${r.request_no}`}
-                                className={btnIcon}
+                                className={`${btnIcon} relative`}
                               >
                                 <FileTextIcon size={15} />
+                                {r.has_signed && (
+                                  <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-card" />
+                                )}
                               </button>
-                              <SignedFileIcon
-                                href={r.has_signed ? signedDocumentUrl(r.id, "signed") : null}
-                                label={`${docName(r)}ที่เซ็นแล้ว`}
-                              />
                             </>
                           )}
                           {pending && r.issued_at && r.has_signed && (
@@ -2062,7 +2066,7 @@ function ResultChoices({
 }) {
   const choices: { value: ReceiptResult | null; label: string }[] = [
     ...RECEIPT_RESULTS,
-    { value: null, label: "ไม่ระบุ (ติ๊กเองในใบ)" },
+    { value: null, label: "ไม่ระบุ" },
   ];
   return (
     <fieldset className="sm:col-span-2">
