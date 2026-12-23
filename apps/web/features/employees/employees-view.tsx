@@ -48,9 +48,11 @@ import {
 import { useLoader, useServerState, useTableList } from "@/hooks";
 import { downloadXlsx, oldestFirst } from "@/lib/xlsx";
 import { EMPLOYEE_EXPORT_COLUMNS } from "@/lib/export-columns";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { EMPLOYEE_IMPORT_COLUMNS, parseEmployees } from "@/lib/import";
 import { ImportDialog } from "@/components/ui/import-dialog";
 import {
+  EMPLOYEE_STATUS_BADGE,
   EMPLOYEE_STATUS_DOT,
   EMPLOYEE_STATUS_LABEL,
   optionValues,
@@ -322,15 +324,16 @@ export function EmployeesView({
       )}
 
       <TableCardShell {...table.table}>
-        <table className="w-full border-collapse text-left">
+        <table className="w-full min-w-[960px] border-collapse text-left">
           <thead>
             <tr className="border-b border-border bg-muted/40 text-xs font-semibold text-foreground">
-              <th className="w-16 px-4 py-3 text-center">No.</th>
-              <th className="px-4 py-3">รหัส / ชื่อพนักงาน</th>
-              <th className="px-4 py-3">แผนก / สถานที่</th>
-              <th className="px-4 py-3">ติดต่อ</th>
-              <th className="w-28 px-4 py-3 text-center">สถานะ</th>
-              <th className="w-32 px-4 py-3 text-center">อุปกรณ์ที่ถือ</th>
+              <th className="w-14 px-4 py-3 text-center">No.</th>
+              <th className="w-28 px-4 py-3">รหัส</th>
+              <th className="px-4 py-3">ชื่อพนักงาน</th>
+              <th className="w-44 px-4 py-3">สถานที่</th>
+              <th className="w-60 px-4 py-3">ติดต่อ</th>
+              <th className="w-32 px-4 py-3 text-center">สถานะ</th>
+              <th className="w-28 px-4 py-3 text-center">อุปกรณ์ที่ถือ</th>
               <th className="w-32 px-4 py-3 text-center">จัดการ</th>
             </tr>
           </thead>
@@ -338,7 +341,7 @@ export function EmployeesView({
             {table.rows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={8}
                   className="px-4 py-10 text-center text-xs text-muted-foreground"
                 >
                   ไม่พบข้อมูลพนักงานที่ตรงกับเงื่อนไขการค้นหา
@@ -350,23 +353,34 @@ export function EmployeesView({
                   <td className="px-4 py-3 text-center text-muted-foreground">
                     {table.rowNumber(idx)}
                   </td>
-                  <td className="px-4 py-3 font-medium text-foreground">
-                    {e.employee_code} / {e.first_name} {e.last_name}
+                  <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                    {e.employee_code}
                   </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    <span>{e.department ?? "-"}</span>
-                    <span className="text-muted-foreground/80">
-                      {" "}
-                      · {e.location ?? "-"}
+                  <td className="px-4 py-3">
+                    <span className="block font-medium text-foreground">
+                      {e.first_name} {e.last_name}
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      {e.department ?? "-"}
                     </span>
                   </td>
+                  <td className="px-4 py-3 text-muted-foreground">
+                    {e.location ?? "-"}
+                  </td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">
-                    {[e.phone, e.email].filter(Boolean).join(" · ") || "-"}
+                    {e.phone || e.email ? (
+                      <>
+                        {e.phone && <span className="block">{e.phone}</span>}
+                        {e.email && <span className="block break-all">{e.email}</span>}
+                      </>
+                    ) : (
+                      "-"
+                    )}
                   </td>
                   <td className="px-4 py-3 text-center">
-                    <span
-                      title={EMPLOYEE_STATUS_LABEL[e.status]}
-                      className={`inline-block h-3.5 w-3.5 rounded-full ring-4 ${EMPLOYEE_STATUS_DOT[e.status]}`}
+                    <StatusBadge
+                      label={EMPLOYEE_STATUS_LABEL[e.status]}
+                      tone={EMPLOYEE_STATUS_BADGE[e.status]}
                     />
                   </td>
                   <td className="px-4 py-3 text-center">{e.device_count} ชิ้น</td>

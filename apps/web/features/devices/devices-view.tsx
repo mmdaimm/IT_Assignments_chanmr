@@ -71,9 +71,11 @@ import {
 import { useLoader, useServerState, useTableList } from "@/hooks";
 import { downloadXlsx, oldestFirst } from "@/lib/xlsx";
 import { DEVICE_EXPORT_COLUMNS } from "@/lib/export-columns";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { DEVICE_IMPORT_COLUMNS, parseDevices } from "@/lib/import";
 import { ImportDialog } from "@/components/ui/import-dialog";
 import {
+  DEVICE_STATUS_BADGE,
   DEVICE_STATUS_DOT,
   DEVICE_STATUS_LABEL,
   DeviceForm,
@@ -721,22 +723,23 @@ export function DevicesView({
           )
         }
       >
-        <table className="w-full border-collapse text-left">
+        <table className="w-full min-w-[960px] border-collapse text-left">
           <thead>
             <tr className="border-b border-border bg-muted/40 text-xs font-semibold text-foreground">
-              <th className="w-16 px-4 py-3 text-center">No.</th>
+              <th className="w-14 px-4 py-3 text-center">No.</th>
               <th className="px-4 py-3">ชื่ออุปกรณ์</th>
               <th className="w-36 px-4 py-3">ประเภท</th>
-              <th className="w-36 px-4 py-3">ยี่ห้อ / รุ่น</th>
-              <th className="w-28 px-4 py-3 text-center">สถานะ</th>
-              <th className="w-32 px-4 py-3 text-center">จัดการ</th>
+              <th className="w-60 px-4 py-3">ยี่ห้อ / รุ่น</th>
+              <th className="w-44 px-4 py-3">S/N</th>
+              <th className="w-32 px-4 py-3 text-center">สถานะ</th>
+              <th className="w-36 px-4 py-3 text-center">จัดการ</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/70 text-[13px]">
             {table.rows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="px-4 py-10 text-center text-xs text-muted-foreground"
                 >
                   ไม่พบข้อมูลอุปกรณ์ที่ตรงกับเงื่อนไขการค้นหา
@@ -768,12 +771,13 @@ export function DevicesView({
                       {[item.brand, item.model].filter(Boolean).join(" ") ||
                         "-"}
                     </td>
+                    <td className="break-all px-4 py-3 font-mono text-xs text-muted-foreground">
+                      {item.serial_number || "-"}
+                    </td>
                     <td className="px-4 py-3 text-center">
-                      <span
-                        title={DEVICE_STATUS_LABEL[item.status]}
-                        className={`inline-block h-3.5 w-3.5 rounded-full ring-4 ${
-                          DEVICE_STATUS_DOT[item.status]
-                        }`}
+                      <StatusBadge
+                        label={DEVICE_STATUS_LABEL[item.status]}
+                        tone={DEVICE_STATUS_BADGE[item.status]}
                       />
                     </td>
                     <td className="px-4 py-3 text-center">

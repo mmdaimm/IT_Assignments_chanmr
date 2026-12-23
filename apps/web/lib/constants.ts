@@ -76,6 +76,13 @@ export const DEVICE_STATUS_DOT: Record<Device["status"], string> = {
   RETIRED: "bg-rose-500 ring-rose-500/20",
 };
 
+/** ป้ายสถานะในตาราง (สีพื้นอ่อน + ตัวอักษร) */
+export const DEVICE_STATUS_BADGE: Record<Device["status"], string> = {
+  AVAILABLE: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  REPAIR: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  RETIRED: "bg-rose-500/10 text-rose-700 dark:text-rose-400",
+};
+
 export const DEVICE_STATUS_LABEL: Record<Device["status"], string> = {
   AVAILABLE: "พร้อมใช้งาน",
   REPAIR: "ส่งซ่อม",
@@ -126,6 +133,12 @@ export const DEVICE_EMPTY_FORM: DeviceForm = {
 export const EMPLOYEE_STATUS_DOT: Record<Employee["status"], string> = {
   ACTIVE: "bg-emerald-500 ring-emerald-500/20",
   INACTIVE: "bg-rose-500 ring-rose-500/20",
+};
+
+/** ป้ายสถานะในตาราง (สีพื้นอ่อน + ตัวอักษร) */
+export const EMPLOYEE_STATUS_BADGE: Record<Employee["status"], string> = {
+  ACTIVE: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  INACTIVE: "bg-rose-500/10 text-rose-700 dark:text-rose-400",
 };
 
 export const EMPLOYEE_STATUS_LABEL: Record<Employee["status"], string> = {
