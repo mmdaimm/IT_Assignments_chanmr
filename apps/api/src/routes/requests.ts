@@ -71,6 +71,18 @@ const DOCS_LOCKED_SQL = `(device_requests.status = 'APPROVED' AND CASE
     THEN ${PAIRED_SQL}
   ELSE TRUE END)`;
 
+/**
+ * เปลี่ยนไฟล์ที่เซ็นแล้วไม่ได้อีก: เหมือน DOCS_LOCKED_SQL แต่ใบเบิก/ยืมล็อกทันทีที่จับคู่เครื่องแรก
+ * (ใบหลายเครื่องที่จับคู่ไม่ครบยังไม่นับว่าเสร็จ แต่ไฟล์ต้องไม่ถูกเปลี่ยนหลังส่งมอบเครื่องไปแล้ว)
+ */
+const FILE_LOCKED_SQL = `(device_requests.status = 'APPROVED' AND CASE
+  WHEN device_requests.request_type = 'RETURN' THEN NOT EXISTS (
+    SELECT 1 FROM device_assignments a
+     WHERE a.id = device_requests.return_assignment_id AND a.returned_at IS NULL)
+  WHEN device_requests.request_type <> 'UPGRADE' AND device_requests.receipt_device_id IS NOT NULL
+    THEN ${ANY_PAIRED_SQL}
+  ELSE TRUE END)`;
+
 const SELECT_SQL = `
   SELECT id, request_no, employee_id, requester_name, employee_code, department, position,
          location, phone, email, request_type, device_type, upgrade_device_id,
@@ -113,12 +125,15 @@ const SELECT_SQL = `
            WHERE i.request_id = device_requests.id AND device_requests.request_type = 'TRANSFER') AS transfer_items,
          receipt_file IS NOT NULL AS has_receipt,
          ${DOCS_LOCKED_SQL} AS docs_locked,
+         ${FILE_LOCKED_SQL} AS file_locked,
          docs_waived_by_name, docs_waived_note,
          reupload_note, reupload_by_name, DATE_FORMAT(reupload_at, '%Y-%m-%d %H:%i') AS reupload_at,
          repair_accepted_by_name, DATE_FORMAT(repair_accepted_at, '%Y-%m-%d %H:%i') AS repair_accepted_at,
          on_behalf_by_name,
          -- IT อนุมัติใบของตัวเอง (ทำได้ แต่ติดป้ายไว้ให้ตรวจย้อนหลัง)
          (status = 'APPROVED' AND reviewed_by = employee_id) AS self_approved,
+         -- IT อนุมัติใบโอนย้ายที่ตัวเองเป็นผู้รับ (ทำได้ แต่ติดป้ายไว้ให้ตรวจย้อนหลัง)
+         (status = 'APPROVED' AND request_type = 'TRANSFER' AND reviewed_by = transfer_to_id) AS recipient_approved,
          DATE_FORMAT(docs_waived_at, '%Y-%m-%d %H:%i') AS docs_waived_at,
          (SELECT DATE_FORMAT(a.returned_at, '%Y-%m-%d') FROM device_assignments a
            WHERE a.id = device_requests.return_assignment_id) AS return_recorded_at,
@@ -605,7 +620,9 @@ const toClient = (row: RowDataPacket): RowDataPacket =>
     has_signed: row.has_signed === 1,
     has_receipt: row.has_receipt === 1,
     docs_locked: row.docs_locked === 1,
+    file_locked: row.file_locked === 1,
     self_approved: row.self_approved === 1,
+    recipient_approved: row.recipient_approved === 1,
     receipt_accessories: row.receipt_accessories ? String(row.receipt_accessories).split(',') : [],
   }) as RowDataPacket;
 
@@ -680,7 +697,7 @@ const UPLOAD_KINDS = {
   },
 } as const;
 type UploadKind = keyof typeof UPLOAD_KINDS;
-const DOCS_LOCKED_MSG = 'ฝ่าย IT ดำเนินการใบนี้เสร็จแล้ว เปลี่ยนไฟล์ที่เซ็นแล้วไม่ได้';
+const DOCS_LOCKED_MSG = 'ฝ่าย IT จับคู่/ดำเนินการใบนี้แล้ว เปลี่ยนไฟล์ที่เซ็นแล้วไม่ได้';
 
 /** แผนก IT เท่านั้นที่เห็นทุกใบ เปิดไฟล์ที่เซ็นของทุกคน และอนุมัติ/ไม่อนุมัติได้ */
 const canReview = (user: FastifyRequest['user']) => canManage(user);
@@ -1584,7 +1601,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     const { id } = req.params;
     const [found] = await pool.query<RowDataPacket[]>(
       `SELECT id, request_no, requester_name, employee_id, request_type, on_behalf_by, status, issued_at, signed_file, receipt_file,
-              ${DOCS_LOCKED_SQL} AS docs_locked
+              ${FILE_LOCKED_SQL} AS file_locked
          FROM device_requests WHERE id = ?`,
       [id],
     );
@@ -1599,7 +1616,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     if (row.request_type === 'REPAIR') throw conflict('ใบแจ้งซ่อมไม่มีเอกสารให้อัปโหลด');
     if (!(k.statuses as readonly string[]).includes(row.status)) throw conflict(k.notAllowed);
     // เปลี่ยนไฟล์ได้จนกว่า IT จะจับคู่อุปกรณ์ ส่วนใบเก่าที่ยังไม่มีไฟล์อัปโหลดตามได้เสมอ
-    if (row.docs_locked && row[k.file]) throw conflict(DOCS_LOCKED_MSG);
+    if (row.file_locked && row[k.file]) throw conflict(DOCS_LOCKED_MSG);
     // ใบเบิกพิมพ์ไปเซ็นได้หลัง IT ออกใบ / ใบรับมีเฉพาะใบเก่าที่อนุมัติก่อนมีขั้นตอนออกใบ
     if (kind === 'signed' && row.status === 'PENDING' && !row.issued_at) {
       throw conflict('รอฝ่าย IT ออกใบก่อน จึงพิมพ์ไปเซ็นและอัปโหลดได้');
@@ -1648,7 +1665,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         const [res] = await conn.execute<ResultSetHeader>(
           `UPDATE device_requests SET ${k.file} = ?, ${k.mime} = ?, ${k.at} = NOW()
            WHERE id = ? AND status IN (${k.statuses.map(() => '?').join(', ')})
-             AND (${k.file} IS NULL OR NOT ${DOCS_LOCKED_SQL})`,
+             AND (${k.file} IS NULL OR NOT ${FILE_LOCKED_SQL})`,
           [fileName, part.mimetype, id, ...k.statuses],
         );
         if (res.affectedRows === 0) {

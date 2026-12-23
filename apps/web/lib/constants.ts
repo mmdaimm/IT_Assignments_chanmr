@@ -291,15 +291,15 @@ export function approvalDisplay(r: Pick<DeviceRequest, "status" | "request_type"
 }
 
 /**
- * ผู้ขออัปโหลดใบเบิกที่เซ็นได้: หลัง IT ออกใบเบิก เปลี่ยนไฟล์ได้จนกว่า IT จะจับคู่อุปกรณ์ (docs_locked)
+ * ผู้ขออัปโหลดใบเบิกที่เซ็นได้: หลัง IT ออกใบเบิก เปลี่ยนไฟล์ได้จนกว่า IT จะจับคู่อุปกรณ์เครื่องแรก (file_locked)
  * ใบเก่าที่อนุมัติไปก่อนและยังไม่มีไฟล์ อัปโหลดตามได้
  */
 export const canUploadSigned = (
-  r: Pick<DeviceRequest, "status" | "issued_at" | "has_signed" | "docs_locked" | "request_type">,
+  r: Pick<DeviceRequest, "status" | "issued_at" | "has_signed" | "file_locked" | "request_type">,
 ) =>
   !isRepair(r) &&
   ((r.status === "PENDING" && !!r.issued_at) ||
-    (r.status === "APPROVED" && !(r.docs_locked && r.has_signed)));
+    (r.status === "APPROVED" && !(r.file_locked && r.has_signed)));
 
 /** ผู้ขอพิมพ์ใบเบิกไปเซ็นได้หลัง IT ออกใบแล้ว (ใบที่ยกเลิกพิมพ์ไม่ได้) */
 export const canPrintRequest = (r: Pick<DeviceRequest, "status" | "issued_at" | "request_type">) =>

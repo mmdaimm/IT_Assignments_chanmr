@@ -83,7 +83,8 @@ export function MyRequests({
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("all");
+  // เริ่มที่ใบที่กำลังดำเนินการ (สิ่งที่ผู้ขอต้องทำต่อ)
+  const [tab, setTab] = useState<Tab>("open");
 
   const replace = (updated: DeviceRequest) =>
     setList((all) => all.map((r) => (r.id === updated.id ? updated : r)));
@@ -414,7 +415,7 @@ export function MyRequests({
                             >
                               <PrinterIcon size={15} />
                             </Link>
-                            {!(r.docs_locked && r.has_receipt) && (
+                            {!(r.file_locked && r.has_receipt) && (
                               <button
                                 type="button"
                                 onClick={() => openUpload(r, "receipt")}

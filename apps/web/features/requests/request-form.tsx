@@ -20,7 +20,9 @@ import { REQUEST_TEXT_MAX, optionValues } from "@/lib/constants";
 import { errorMessage, nullIfBlank } from "@/lib/utils";
 import { Field, FormError, SelectInput, TextInput, inputClass } from "@/components/ui/form-fields";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import Link from "next/link";
 import {
+  AlertTriangleIcon,
   BriefcaseIcon,
   HashIcon,
   MapPinIcon,
@@ -450,7 +452,9 @@ export function RequestForm({
       receipt_upgrade_items: null,
       has_receipt: false,
       docs_locked: false,
+      file_locked: false,
       self_approved: false,
+      recipient_approved: false,
       docs_waived_at: null,
       docs_waived_by_name: null,
       docs_waived_note: null,
@@ -498,15 +502,38 @@ export function RequestForm({
         <div className="border-b border-border px-6 py-4">
           <h2 className="text-sm font-semibold text-foreground">รายละเอียดคำขอ</h2>
         </div>
-        {/* ข้อมูลผู้ขอ: มาจากโปรไฟล์ แก้ได้ที่หน้าโปรไฟล์ */}
-        <div className="border-b border-border px-6 py-5">
-          <h3 className="text-xs font-semibold text-foreground">ข้อมูลผู้ขอ</h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            ดึงจากโปรไฟล์ของคุณ ถ้าไม่ถูกต้องแก้ไขได้ที่หน้าโปรไฟล์ (ยกเว้นตำแหน่งที่กรอกในใบนี้)
-            · ติ๊ก &quot;เว้นว่างไว้เขียนเอง&quot; ถ้าไม่ต้องการให้ระบบใส่ช่องนั้นในใบ
-          </p>
+        {/* ข้อมูลผู้ขอ: มาจากโปรไฟล์ แก้ได้ที่หน้าโปรไฟล์ · กรอบสีเด่นให้ผู้ขออ่านตรวจก่อนส่ง (ข้อมูลนี้พิมพ์ลงใบ) */}
+        <div className="px-6 pt-5">
+        <div className="rounded-xl border border-amber-400/60 bg-amber-50/70 p-4 sm:p-5 dark:border-amber-500/30 dark:bg-amber-500/[0.06]">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white shadow-sm">
+                <AlertTriangleIcon size={18} />
+              </span>
+              <div className="min-w-0">
+                <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
+                  ข้อมูลผู้ขอ
+                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-2xs font-semibold text-amber-800 dark:text-amber-300">
+                    กรุณาตรวจสอบก่อนส่ง
+                  </span>
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-amber-900/80 dark:text-amber-200/80">
+                  ข้อมูลนี้จะพิมพ์ลงในใบ ดึงมาจากโปรไฟล์ของคุณ ถ้าไม่ถูกต้องแก้ไขได้ที่หน้าโปรไฟล์
+                  (ยกเว้นตำแหน่งที่กรอกในใบนี้) · ติ๊ก &quot;เว้นว่างไว้เขียนเอง&quot;
+                  ถ้าไม่ต้องการให้ระบบใส่ช่องนั้นในใบ
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/profile"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-amber-400/60 bg-card px-3 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-500/40 dark:text-amber-300 dark:hover:bg-amber-500/10"
+            >
+              <PencilIcon size={12} />
+              แก้ไขที่หน้าโปรไฟล์
+            </Link>
+          </div>
         {/* การ์ดขนาดเท่ากัน 3 คอลัมน์: แถวแรก รหัส ชื่อ แผนก / แถวสอง ตำแหน่ง(กรอก) ไซต์ เบอร์ */}
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {requester.slice(0, 3).map((r) => (
             <RequesterTile
               key={r.label}
@@ -516,7 +543,7 @@ export function RequestForm({
             />
           ))}
           {/* ตำแหน่ง: ช่องเดียวที่กรอกในใบนี้ */}
-          <label className="flex cursor-text gap-3 rounded-xl border-2 border-primary/60 bg-primary/5 px-4 py-2.5 shadow-sm ring-primary/20 transition focus-within:border-primary focus-within:ring-4">
+          <label className="flex cursor-text gap-3 rounded-xl border-2 border-primary/60 bg-card px-4 py-2.5 shadow-sm ring-primary/20 transition focus-within:border-primary focus-within:ring-4">
             <BriefcaseIcon size={16} className="mt-0.5 shrink-0 text-primary" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
@@ -542,6 +569,7 @@ export function RequestForm({
               onToggleBlank={r.blankable ? () => toggleBlank(r.blankable!) : undefined}
             />
           ))}
+        </div>
         </div>
         </div>
 
@@ -885,7 +913,7 @@ function RequesterTile({
   return (
     <div
       className={`flex gap-3 rounded-xl border px-4 py-3 transition-colors ${
-        isBlank ? "border-dashed border-border bg-transparent" : "border-border bg-muted/40"
+        isBlank ? "border-dashed border-amber-400/60 bg-transparent" : "border-border bg-card"
       }`}
     >
       <Icon size={16} className="mt-0.5 shrink-0 text-muted-foreground" />

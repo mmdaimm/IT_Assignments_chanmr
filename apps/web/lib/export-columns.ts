@@ -151,6 +151,7 @@ export const REQUEST_EXPORT_COLUMNS: XlsxColumn<DeviceRequest>[] = [
   { header: "อัปโหลดใบที่เซ็นเมื่อ", value: (r) => r.signed_uploaded_at, width: 17 },
   { header: "ตรวจโดย", value: (r) => r.reviewed_by_name },
   { header: "อนุมัติโดยผู้ขอเอง", value: (r) => (r.self_approved ? "ใช่" : "") },
+  { header: "อนุมัติโดยผู้รับโอนเอง", value: (r) => (r.recipient_approved ? "ใช่" : "") },
   { header: "ตรวจเมื่อ", value: (r) => r.reviewed_at, width: 17 },
   { header: "หมายเหตุ IT", value: (r) => r.review_note, width: 30 },
   { header: "ปิดใบโดยยกเว้นเอกสาร", value: (r) => r.docs_waived_by_name, width: 20 },

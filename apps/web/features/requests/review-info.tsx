@@ -33,6 +33,11 @@ export function ReviewInfo({ request: r }: { request: DeviceRequest }) {
           อนุมัติโดยผู้ขอเอง
         </span>
       )}
+      {r.recipient_approved && (
+        <span className="mb-0.5 block w-fit rounded bg-amber-500/10 px-1.5 py-0.5 font-medium text-amber-700 dark:text-amber-300">
+          อนุมัติโดยผู้รับโอนเอง
+        </span>
+      )}
       {[by, when && formatDate(when)].filter(Boolean).join(" · ")}
       {r.review_note && (
         <span className="mt-0.5 block text-foreground/80">

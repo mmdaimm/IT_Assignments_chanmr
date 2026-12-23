@@ -679,8 +679,12 @@ export type DeviceRequest = {
   has_receipt: boolean;
   /** IT จับคู่/ดำเนินการเสร็จแล้ว เปลี่ยนไฟล์ที่เซ็นไม่ได้ */
   docs_locked: boolean;
+  /** เปลี่ยนไฟล์ที่เซ็นแล้วไม่ได้อีก (ใบเบิก/ยืม: จับคู่ไปแล้วอย่างน้อย 1 เครื่อง) */
+  file_locked: boolean;
   /** ผู้ขอ (IT) อนุมัติใบของตัวเอง */
   self_approved: boolean;
+  /** IT อนุมัติใบโอนย้ายที่ตัวเองเป็นผู้รับโอน */
+  recipient_approved: boolean;
   /** IT ปิดใบเก่าที่เอกสารที่เซ็นไม่ครบ (ยกเว้นเอกสาร) เมื่อ YYYY-MM-DD HH:mm (null = ไม่ได้ยกเว้น) */
   docs_waived_at: string | null;
   docs_waived_by_name: string | null;
