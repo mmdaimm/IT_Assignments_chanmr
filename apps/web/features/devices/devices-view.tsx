@@ -118,6 +118,7 @@ const autoName = (f: DeviceForm) =>
     brand: nz(f.brand),
     model: nz(f.model),
     serial_number: nz(f.serial_number),
+    teamview_id: nz(f.teamview_id),
   });
 
 const SPEC_LABEL: Record<SpecField, string> = {

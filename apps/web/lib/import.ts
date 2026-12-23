@@ -351,6 +351,7 @@ export function parseDevices(
         brand: hardware("brand"),
         model: hardware("model"),
         serial_number: read.text("serial_number"),
+        teamview_id: read.text("teamview_id"),
       };
       // ซอฟต์แวร์ใช้ชื่อโปรแกรม ประเภทอื่นระบบตั้งชื่อเองจากยี่ห้อ รุ่น Serial
       const name = software

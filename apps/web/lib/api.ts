@@ -147,24 +147,32 @@ async function send<T>(
   return res.json() as Promise<T>;
 }
 
+/** คอมประกอบ: ประเภท "Computer PC" (ไม่สนตัวพิมพ์เล็ก-ใหญ่และช่องว่าง) */
+export const isComputerPc = (deviceType: string | null | undefined) =>
+  (deviceType ?? "").trim().replace(/\s+/g, " ").toLowerCase() === "computer pc";
+
 /**
  * ชื่ออุปกรณ์อัตโนมัติ
- * 1. มีทั้งยี่ห้อและรุ่น   → "ยี่ห้อ รุ่น" (ทุกประเภท รวม DESKTOP)
- * 2. มีไม่ครบ           → Serial
- * 3. ไม่มี Serial        → ยี่ห้อหรือรุ่นที่มี แล้วค่อยใช้ชื่อประเภท
- * ไม่ใช้ TeamViewer ID เป็นชื่อ: ชื่อเก็บแบบไม่เข้ารหัสและทุกแผนกเห็น
+ * 1. มีทั้งยี่ห้อและรุ่น   → "ยี่ห้อ รุ่น" (ทุกประเภท)
+ * 2. คอมประกอบ (Computer PC) ที่ยี่ห้อ/รุ่นไม่ครบ → เลข TeamViewer (ไม่มีเลข TeamViewer ใช้ข้อ 3)
+ * 3. มีไม่ครบ           → Serial
+ * 4. ไม่มี Serial        → ยี่ห้อหรือรุ่นที่มี แล้วค่อยใช้ชื่อประเภท
+ * ชื่อเก็บแบบไม่เข้ารหัสและทุกแผนกเห็น: คอมประกอบที่ใช้เลข TeamViewer เป็นชื่อ ทุกคนจึงเห็นเลขนี้ (ผู้ใช้ตัดสินใจแล้ว)
  */
 export function getDeviceDisplayName(d: {
   device_type: Device["device_type"];
   brand?: string | null;
   model?: string | null;
   serial_number?: string | null;
+  teamview_id?: string | null;
 }): string {
   const brand = d.brand?.trim() ?? "";
   const model = d.model?.trim() ?? "";
   const serial = d.serial_number?.trim() ?? "";
+  const teamviewer = d.teamview_id?.trim() ?? "";
 
   if (brand && model) return `${brand} ${model}`;
+  if (teamviewer && isComputerPc(d.device_type)) return teamviewer;
   return serial || brand || model || d.device_type;
 }
 
