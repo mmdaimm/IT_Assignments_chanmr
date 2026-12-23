@@ -418,6 +418,15 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
     },
   },
   {
+    // IT ขอให้ผู้ขออัปโหลดใบที่เซ็นใหม่ (ไฟล์ผิด/ไม่ชัด/ไม่ได้เซ็น) เก็บเหตุผลครั้งล่าสุด
+    name: 'device_requests_reupload',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'reupload_note', 'VARCHAR(255) NULL');
+      await addColumnIfMissing('device_requests', 'reupload_by_name', 'VARCHAR(201) NULL');
+      await addColumnIfMissing('device_requests', 'reupload_at', 'DATETIME NULL');
+    },
+  },
+  {
     // รหัสทรัพย์สิน (สติกเกอร์ QR) เครื่องเดิมได้รหัสตามลำดับที่เพิ่มเข้าระบบ
     name: 'devices_asset_code',
     run: async () => {

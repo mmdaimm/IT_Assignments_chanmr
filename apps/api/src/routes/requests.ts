@@ -20,6 +20,7 @@ import {
   SIGNED_DOC_MAX_BYTES,
   looksLikeSignedDoc,
 } from '../lib/uploads';
+import { assertReturnedAt } from './assignments';
 import { assertKnownDeviceType } from './devices';
 
 /* ========================================================================== */
@@ -47,6 +48,8 @@ import { assertKnownDeviceType } from './devices';
 /*   IT ออกใบคืน: S/N, CODE, ผลการรับมอบ (receipt_result), อุปกรณ์เสริมที่ได้รับคืน, รายละเอียด   */
 /*   อนุมัติแล้วไม่ปิดการจับคู่ให้อัตโนมัติ ไปรอที่หน้าจับคู่ให้ IT กดบันทึกคืนเอง                   */
 /*   (IT บันทึกคืนที่หน้ารายการจับคู่ได้เสมอแม้ไม่มีใบขอคืน)                                       */
+/*   หรือติ๊ก "บันทึกรับคืนเลย" ตอนอนุมัติ (return_now) และเปลี่ยนเครื่องเป็นส่งซ่อม (mark_repair)    */
+/* - ไฟล์ที่ผู้ขออัปโหลดผิด IT ขอให้อัปโหลดใหม่ได้ (PATCH /:id/request-reupload) ใบเดิม เลขเดิม       */
 /* - กำหนดคืนใช้กับคำขอยืมเท่านั้น (ประเภทอื่นบันทึกเป็น null)                                 */
 /* ========================================================================== */
 
@@ -95,6 +98,7 @@ const SELECT_SQL = `
          receipt_file IS NOT NULL AS has_receipt,
          ${DOCS_LOCKED_SQL} AS docs_locked,
          docs_waived_by_name, docs_waived_note,
+         reupload_note, reupload_by_name, DATE_FORMAT(reupload_at, '%Y-%m-%d %H:%i') AS reupload_at,
          -- IT อนุมัติใบของตัวเอง (ทำได้ แต่ติดป้ายไว้ให้ตรวจย้อนหลัง)
          (status = 'APPROVED' AND reviewed_by = employee_id) AS self_approved,
          DATE_FORMAT(docs_waived_at, '%Y-%m-%d %H:%i') AS docs_waived_at,
@@ -365,6 +369,9 @@ type ReviewBody = {
   status: ReviewStatus;
   note?: string | null;
   device_specs?: Partial<Record<SpecField, string | null>>;
+  return_now?: boolean;
+  returned_at?: string | null;
+  mark_repair?: boolean;
 };
 const ACCESSORIES = ['ADAPTER', 'MOUSE', 'KEYBOARD', 'BAG'] as const;
 
@@ -674,6 +681,11 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
               additionalProperties: false,
               properties: Object.fromEntries(SPEC_FIELDS.map((f) => [f, nullableText(100)])),
             },
+            // อนุมัติใบคืน: บันทึกรับคืนเครื่องเลย (ไม่ต้องไปกดที่หน้าจับคู่) และวันที่คืน (ไม่ส่ง = วันนี้)
+            return_now: { type: 'boolean' },
+            returned_at: nullableDate,
+            // อนุมัติใบคืน: เปลี่ยนสถานะเครื่องเป็นส่งซ่อม (เช่น ผลรับมอบพบปัญหา)
+            mark_repair: { type: 'boolean' },
           },
           ['status'],
         ),
@@ -684,7 +696,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       const { status } = req.body;
       const note = stripText(req.body.note ?? '') || null;
       const [rows] = await pool.query<RowDataPacket[]>(
-        'SELECT status, request_type, upgrade_device_id, employee_id, issued_at, signed_file, receipt_device_id FROM device_requests WHERE id = ?',
+        'SELECT status, request_type, upgrade_device_id, employee_id, issued_at, signed_file, receipt_device_id, return_assignment_id FROM device_requests WHERE id = ?',
         [id],
       );
       const row = rows[0];
@@ -698,6 +710,13 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         if (!row.signed_file) throw badRequest(`ผู้ขอยังไม่ได้อัปโหลด${docName(row.request_type)}ที่เซ็นแล้ว`);
       }
 
+      const returnNow = req.body.return_now === true;
+      const markRepair = req.body.mark_repair === true;
+      const approveReturn = status === 'APPROVED' && row.request_type === 'RETURN';
+      if ((returnNow || markRepair || req.body.returned_at) && !approveReturn) {
+        throw badRequest('บันทึกรับคืน/ส่งซ่อมได้เฉพาะตอนอนุมัติใบคืน');
+      }
+      if (req.body.returned_at && !returnNow) throw badRequest('วันที่คืนใช้คู่กับการบันทึกรับคืนเท่านั้น');
       const specs = req.body.device_specs;
       const updateSpecs =
         status === 'APPROVED' && row.request_type === 'UPGRADE' && row.upgrade_device_id && specs;
@@ -731,6 +750,31 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           [status, note, req.user?.id ?? null, reviewer, id],
         );
         if (res.affectedRows === 0) throw conflict('ใบนี้ถูกดำเนินการไปแล้ว');
+        if (approveReturn) {
+          // บันทึกคืนการจับคู่ที่ใบผูกไว้ (บันทึกคืนไปแล้ว = ไม่ต้องทำอะไร)
+          if (returnNow && row.return_assignment_id) {
+            const [held] = await conn.query<RowDataPacket[]>(
+              `SELECT id, DATE_FORMAT(assigned_at, '%Y-%m-%d') AS assigned_at FROM device_assignments
+                WHERE id = ? AND returned_at IS NULL FOR UPDATE`,
+              [row.return_assignment_id],
+            );
+            if (held[0]) {
+              const returnedAt = req.body.returned_at ?? todayThai();
+              assertReturnedAt(held[0].assigned_at, returnedAt);
+              await conn.execute('UPDATE device_assignments SET returned_at = ? WHERE id = ?', [
+                returnedAt,
+                held[0].id,
+              ]);
+            }
+          }
+          // ส่งซ่อมเฉพาะเครื่องที่ยังพร้อมใช้งาน (ไม่ทับสถานะปลดระวาง)
+          if (markRepair && row.upgrade_device_id) {
+            await conn.execute(
+              "UPDATE devices SET status = 'REPAIR' WHERE id = ? AND status = 'AVAILABLE'",
+              [row.upgrade_device_id],
+            );
+          }
+        }
         if (!updateSpecs) return;
 
         // ใบอัพเกรด: อัปเดตสเปคเครื่อง เก็บเฉพาะช่องที่ค่าเปลี่ยนจริง (เทียบกับค่าใน DB ณ ตอนนี้)
@@ -768,6 +812,40 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           ],
         );
       });
+      return findRequest(id);
+    },
+  );
+
+  // แผนก IT ขอให้ผู้ขออัปโหลดใบที่เซ็นใหม่ (ไฟล์ผิด ภาพไม่ชัด ไม่ได้เซ็น) ต้องมีเหตุผล
+  // ลบไฟล์เดิม ใบกลับไปขั้น "รอผู้ขอเซ็น" ในใบเดิม (เลขที่เอกสารเดิม) ผู้ขอเห็นเหตุผลในรายการของตัวเอง
+  // ไม่ใช่ anyEmployee = เฉพาะแผนก IT
+  app.patch<{ Params: { id: number }; Body: { note: string } }>(
+    '/:id/request-reupload',
+    { schema: { params: idParams, body: createBody({ note: text(255) }, ['note']) } },
+    async (req) => {
+      const { id } = req.params;
+      const note = requireReason(req.body.note);
+      const reviewer = req.user ? `${req.user.first_name} ${req.user.last_name}` : null;
+      const oldFile = await withTransaction(async (conn) => {
+        const [rows] = await conn.query<RowDataPacket[]>(
+          'SELECT status, issued_at, signed_file FROM device_requests WHERE id = ? FOR UPDATE',
+          [id],
+        );
+        const row = rows[0];
+        if (!row) throw notFound('ไม่พบใบขอ');
+        if (row.status !== 'PENDING' || !row.issued_at || !row.signed_file) {
+          throw conflict('ขอให้อัปโหลดใหม่ได้เฉพาะใบที่ผู้ขออัปโหลดแล้วและยังรออนุมัติ');
+        }
+        await conn.execute(
+          `UPDATE device_requests
+              SET signed_file = NULL, signed_mime = NULL, signed_uploaded_at = NULL,
+                  reupload_note = ?, reupload_by_name = ?, reupload_at = NOW()
+            WHERE id = ?`,
+          [note, reviewer, id],
+        );
+        return row.signed_file as string;
+      });
+      await fs.rm(signedPath(oldFile), { force: true });
       return findRequest(id);
     },
   );

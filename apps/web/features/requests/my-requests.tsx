@@ -244,6 +244,14 @@ export function MyRequests({
                         </span>
                       )}
                       <DocsWaivedInfo request={r} />
+                      {r.status === "PENDING" && !r.has_signed && r.reupload_note && (
+                        <span
+                          role="alert"
+                          className="mt-1 block max-w-60 rounded-md bg-amber-500/10 px-2 py-1 text-2xs text-amber-800 dark:text-amber-300"
+                        >
+                          ฝ่าย IT ขอให้อัปโหลดใหม่: {r.reupload_note}
+                        </span>
+                      )}
                     </td>
                     <td className="max-w-52 px-4 py-2.5">
                       {approval ? (

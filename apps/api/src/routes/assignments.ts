@@ -218,7 +218,7 @@ const assertAssignedAt = (assignedAt: string) => {
 
 // วันที่คืนต้องไม่ก่อนวันที่เบิก และไม่เกินวันนี้ (รูปแบบ YYYY-MM-DD เทียบแบบข้อความได้)
 // ยกเว้นจับคู่ล่วงหน้าแล้วคืนก่อนถึงวันเบิก: ใช้วันที่เบิกเป็นวันที่คืนได้
-const assertReturnedAt = (assignedAt: string, returnedAt: string) => {
+export const assertReturnedAt = (assignedAt: string, returnedAt: string) => {
   if (returnedAt < assignedAt) throw badRequest('วันที่คืนต้องไม่ก่อนวันที่เบิก');
   if (returnedAt > todayThai() && returnedAt !== assignedAt) {
     throw badRequest('วันที่คืนต้องไม่เกินวันนี้');

@@ -199,6 +199,10 @@ CREATE TABLE IF NOT EXISTS device_requests (
   docs_waived_by_name VARCHAR(201) NULL,
   docs_waived_at      DATETIME NULL,
   docs_waived_note    VARCHAR(255) NULL,
+  -- IT ขอให้ผู้ขออัปโหลดใบที่เซ็นใหม่ (ไฟล์เดิมถูกลบ) เก็บเหตุผลครั้งล่าสุด
+  reupload_note       VARCHAR(255) NULL,
+  reupload_by_name    VARCHAR(201) NULL,
+  reupload_at         DATETIME NULL,
   -- IT ออกใบเบิก (ใส่รายละเอียดอุปกรณ์ลงส่วนรับมอบของใบ) ก่อนผู้ขอพิมพ์ไปเซ็น
   issued_by          INT UNSIGNED NULL,
   issued_by_name     VARCHAR(201) NULL,

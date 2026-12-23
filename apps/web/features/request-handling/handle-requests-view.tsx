@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   issueDeviceRequest,
   reviewDeviceRequest,
+  requestReupload,
   revokeDeviceRequest,
   waiveRequestDocs,
   type Accessory,
@@ -160,8 +161,53 @@ const isDone = (r: DeviceRequest) =>
   r.status === "CANCELLED" ||
   (r.docs_locked && (!!r.receipt_device_id || !docsMissing(r)));
 
+/** ใบค้างตั้งแต่กี่วันขึ้นไปถือว่าค้างนาน (ขึ้นสีเตือน และกรองดูได้) */
+const STALE_DAYS = 3;
+
+/** วันนี้ตามเวลาไทย (เหมือนกันทั้งตอน render บน server และในเบราว์เซอร์) */
+const thaiToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+
+/** ใบที่ยังไม่จบ: รอใคร ทำอะไร ตั้งแต่เมื่อไร (จบแล้ว = null) */
+const waitingOf = (
+  r: DeviceRequest,
+): { who: "IT" | "ผู้ขอ"; what: string; since: string } | null => {
+  if (isDone(r)) return null;
+  if (r.status === "PENDING") {
+    if (!r.issued_at) return { who: "IT", what: `ออก${docName(r)}`, since: r.created_at };
+    if (!r.has_signed) {
+      return r.reupload_at
+        ? { who: "ผู้ขอ", what: "อัปโหลดใหม่", since: r.reupload_at }
+        : { who: "ผู้ขอ", what: "เซ็นและอัปโหลด", since: r.issued_at };
+    }
+    return { who: "IT", what: "ตรวจและอนุมัติ", since: r.signed_uploaded_at ?? r.issued_at };
+  }
+  const since = r.reviewed_at ?? r.created_at;
+  if (docsMissing(r)) return { who: "ผู้ขอ", what: "ส่งใบรับที่เซ็น", since };
+  if (r.request_type === "RETURN") return { who: "IT", what: "บันทึกรับคืน", since };
+  return { who: "IT", what: "จับคู่อุปกรณ์", since };
+};
+
+/** จำนวนวันจากวันที่ (YYYY-MM-DD ...) ถึงวันนี้ */
+const daysSince = (since: string) => {
+  const [y, m, d] = since.slice(0, 10).split("-").map(Number);
+  const [ty, tm, td] = thaiToday().split("-").map(Number);
+  return Math.max(0, Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(y, m - 1, d)) / 864e5));
+};
+
+const isStale = (r: DeviceRequest) => {
+  const w = waitingOf(r);
+  return !!w && daysSince(w.since) >= STALE_DAYS;
+};
+
+const staleStyle = (days: number) =>
+  days >= STALE_DAYS * 2
+    ? "text-rose-600 dark:text-rose-400"
+    : days >= STALE_DAYS
+      ? "text-amber-600 dark:text-amber-400"
+      : "text-muted-foreground";
+
 /** งานที่ต้องกรอกเหตุผลกับใบที่อนุมัติแล้ว: ยกเลิกใบที่ยังไม่จับคู่ / ปิดใบเก่าที่เอกสารไม่ครบ */
-type ReasonKind = "revoke" | "waive";
+type ReasonKind = "revoke" | "waive" | "reupload";
 const REASON: Record<
   ReasonKind,
   {
@@ -188,6 +234,14 @@ const REASON: Record<
     confirm: "ปิดใบ",
     busy: "กำลังบันทึก...",
     placeholder: "เช่น ใบรับฉบับกระดาษหาย (ผู้ขอจะเห็นเหตุผลนี้)",
+  },
+  reupload: {
+    send: requestReupload,
+    title: "ขอให้ผู้ขออัปโหลด{doc}ที่เซ็นใหม่?",
+    note: "ไฟล์ที่อัปโหลดไว้จะถูกลบ ใบกลับไปที่ขั้น \"รอผู้ขอเซ็น\" ในใบเดิม (เลขที่เอกสารเดิม) ผู้ขอจะเห็นเหตุผลและอัปโหลดใหม่ได้ทันที",
+    confirm: "ขอให้อัปโหลดใหม่",
+    busy: "กำลังบันทึก...",
+    placeholder: "เช่น ไฟล์ไม่มีลายเซ็น / ภาพไม่ชัด / อัปโหลดผิดใบ (ผู้ขอจะเห็นเหตุผลนี้)",
   },
 };
 
@@ -269,9 +323,22 @@ export function HandleRequestsView({
   const router = useRouter();
   // ตารางแสดงทีละชุด: รอดำเนินการ (ค่าเริ่มต้น) หรือเสร็จสิ้น (จับคู่แล้ว/ไม่อนุมัติ/ยกเลิก)
   const [showHistory, setShowHistory] = useState(false);
+  // เฉพาะใบที่ค้างนาน (ชุดรอดำเนินการเท่านั้น)
+  const [onlyStale, setOnlyStale] = useState(false);
+  const waiting = useMemo(() => {
+    const open = items.filter((r) => !isDone(r));
+    return {
+      it: open.filter((r) => waitingOf(r)?.who === "IT").length,
+      requester: open.filter((r) => waitingOf(r)?.who === "ผู้ขอ").length,
+      stale: open.filter(isStale).length,
+    };
+  }, [items]);
   const visible = useMemo(
-    () => items.filter((r) => isDone(r) === showHistory),
-    [items, showHistory],
+    () =>
+      items.filter(
+        (r) => isDone(r) === showHistory && (showHistory || !onlyStale || isStale(r)),
+      ),
+    [items, showHistory, onlyStale],
   );
   const list = useTableList(visible, {
     searchText: (r) => [
@@ -295,6 +362,7 @@ export function HandleRequestsView({
   const switchView = (history: boolean) => {
     if (history === showHistory) return;
     setShowHistory(history);
+    setOnlyStale(false);
     // สถานะที่กรองไว้มักไม่มีในอีกชุด จึงล้างให้ (คำค้นและประเภทใบคงไว้)
     list.applyFilter2(ALL);
   };
@@ -333,8 +401,16 @@ export function HandleRequestsView({
       : null;
   const specRows = specDevice ? specRowsFor(settings, specDevice) : [];
 
+  // อนุมัติใบคืน: บันทึกรับคืนเลย (ค่าเริ่มต้น) และส่งซ่อม (ติ๊กให้ถ้าผลรับมอบพบปัญหา)
+  const [returnNow, setReturnNow] = useState(true);
+  const [returnedAt, setReturnedAt] = useState("");
+  const [markRepair, setMarkRepair] = useState(false);
+
   const openReview = (request: DeviceRequest, status: ReviewStatus) => {
     setReviewing({ request, status });
+    setReturnNow(true);
+    setReturnedAt(thaiToday());
+    setMarkRepair(request.receipt_result === "PROBLEM");
     setNote("");
     setError(null);
     const d = request.upgrade_device;
@@ -443,8 +519,15 @@ export function HandleRequestsView({
     }
   };
 
+  const approvingReturn =
+    reviewing?.status === "APPROVED" && reviewing.request.request_type === "RETURN";
+
   const handleReview = async () => {
     if (!reviewing) return;
+    if (approvingReturn && returnNow && !reviewing.request.return_recorded_at && !returnedAt) {
+      setError("กรุณาระบุวันที่รับคืน");
+      return;
+    }
     const trimmed = note.trim();
     if (REVIEW[reviewing.status].noteRequired && !trimmed) {
       setError("กรุณาระบุเหตุผล");
@@ -469,6 +552,14 @@ export function HandleRequestsView({
             ? Object.fromEntries(
                 changed.map(({ key }) => [key, specs![key].trim() || null]),
               )
+            : undefined,
+          approvingReturn
+            ? {
+                ...(returnNow && !reviewing.request.return_recorded_at
+                  ? { return_now: true, returned_at: returnedAt }
+                  : {}),
+                ...(markRepair ? { mark_repair: true } : {}),
+              }
             : undefined,
         ),
       );
@@ -510,6 +601,32 @@ export function HandleRequestsView({
 
   return (
     <>
+      {/* งานค้าง: รอใครกี่ใบ และใบที่ค้างนาน (กดเพื่อกรอง) */}
+      {!showHistory && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold text-foreground">งานค้าง</span>
+          <span className="rounded-full bg-sky-500/10 px-2.5 py-1 font-medium text-sky-700 dark:text-sky-300">
+            รอ IT {waiting.it} ใบ
+          </span>
+          <span className="rounded-full bg-amber-500/10 px-2.5 py-1 font-medium text-amber-700 dark:text-amber-300">
+            รอผู้ขอ {waiting.requester} ใบ
+          </span>
+          <button
+            type="button"
+            aria-pressed={onlyStale}
+            onClick={() => setOnlyStale((v) => !v)}
+            disabled={waiting.stale === 0 && !onlyStale}
+            className={`rounded-full border px-2.5 py-1 font-medium transition-colors disabled:opacity-50 ${
+              onlyStale
+                ? "border-rose-500 bg-rose-500 text-white"
+                : "border-rose-300 text-rose-600 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-400 dark:hover:bg-rose-500/10"
+            }`}
+          >
+            ค้างเกิน {STALE_DAYS} วัน {waiting.stale} ใบ{onlyStale && " ✕"}
+          </button>
+        </div>
+      )}
+
       {/* สรุปจำนวนตามสถานะเอกสารของชุดที่แสดงอยู่ กดเพื่อกรอง */}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
         {DOC_STATUSES.map((doc) => {
@@ -607,6 +724,8 @@ export function HandleRequestsView({
               list.rows.map((r, idx) => {
                 const doc = docStatusOf(r);
                 const approval = approvalDisplay(r);
+                const wait = waitingOf(r);
+                const waitDays = wait ? daysSince(wait.since) : 0;
                 return (
                   <tr
                     key={r.id}
@@ -695,6 +814,19 @@ export function HandleRequestsView({
                         </span>
                       )}
                       <DocsWaivedInfo request={r} />
+                      {wait && (
+                        <span
+                          className={`mt-1 block whitespace-nowrap text-2xs font-medium ${staleStyle(waitDays)}`}
+                        >
+                          รอ{wait.who}: {wait.what} ·{" "}
+                          {waitDays === 0 ? "วันนี้" : `ค้าง ${waitDays} วัน`}
+                        </span>
+                      )}
+                      {r.status === "PENDING" && !r.has_signed && r.reupload_note && (
+                        <span className="mt-1 block max-w-56 text-2xs text-amber-700 dark:text-amber-400">
+                          ขอให้อัปโหลดใหม่: {r.reupload_note}
+                        </span>
+                      )}
                     </td>
                     <td className="max-w-56 px-4 py-3">
                       {approval ? (
@@ -753,6 +885,17 @@ export function HandleRequestsView({
                               <XIcon size={12} />
                               ไม่อนุมัติ
                             </button>
+                            {r.issued_at && r.has_signed && (
+                              <button
+                                type="button"
+                                title="ไฟล์ผิด ภาพไม่ชัด หรือไม่ได้เซ็น"
+                                onClick={() => openReason("reupload", r)}
+                                className="col-span-2 inline-flex h-7 justify-center items-center gap-1 whitespace-nowrap rounded-md border border-amber-300 px-2 text-2xs font-medium text-amber-700 transition-colors hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-400 dark:hover:bg-amber-500/10"
+                              >
+                                <FileTextIcon size={12} />
+                                ขอให้อัปโหลดใบที่เซ็นใหม่
+                              </button>
+                            )}
                           </>
                         )}
                         {awaitingPairing(r) && (
@@ -808,7 +951,7 @@ export function HandleRequestsView({
                 : reviewing.request.request_type === "RETURN"
                   ? reviewing.request.return_recorded_at
                     ? `เครื่องนี้บันทึกคืนแล้วเมื่อ ${formatDate(reviewing.request.return_recorded_at)} อนุมัติแล้วไม่ต้องบันทึกคืนอีก (ใบจะไม่ขึ้นที่หน้าจับคู่อุปกรณ์)`
-                    : "ตรวจใบที่ผู้ขอเซ็นแล้วและรับเครื่องคืนก่อนอนุมัติ อนุมัติแล้วใบจะไปรอที่หน้าจับคู่อุปกรณ์ ให้กดบันทึกคืนที่นั่น (ระบบไม่บันทึกคืนให้อัตโนมัติ)"
+                    : "ตรวจใบที่ผู้ขอเซ็นแล้วและรับเครื่องคืนก่อนอนุมัติ ติ๊ก \"บันทึกรับคืนเครื่องเลย\" เพื่อปิดการถือครองทันที ถ้าไม่ติ๊ก ใบจะไปรอที่หน้าจับคู่อุปกรณ์ให้กดบันทึกคืนที่นั่น"
                   : `ตรวจใบที่ผู้ขอเซ็นแล้ว พิมพ์${docName(reviewing.request)} (ระบบใส่วันที่ส่งมอบเป็นวันที่พิมพ์) และเซ็นส่งมอบก่อนอนุมัติ อนุมัติแล้วใบจะไปรอที่หน้าจับคู่อุปกรณ์${reviewing.request.request_type === "BORROW" ? " (จับคู่แล้วระบบใส่กำหนดคืนตามใบยืมให้)" : ""}`
           }
           error={error}
@@ -819,6 +962,56 @@ export function HandleRequestsView({
           onConfirm={handleReview}
           onClose={() => !busy && setReviewing(null)}
         >
+          {approvingReturn && (
+            <div className="mt-4 space-y-2.5 rounded-lg border border-border p-3 text-xs text-foreground">
+              {!reviewing.request.return_recorded_at && (
+                <>
+                  <label className="flex cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={returnNow}
+                      onChange={(e) => setReturnNow(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                    />
+                    <span>
+                      <span className="font-semibold">บันทึกรับคืนเครื่องเลย</span>
+                      <span className="block text-muted-foreground">
+                        ไม่ต้องไปกดบันทึกคืนที่หน้าจับคู่อุปกรณ์อีก
+                      </span>
+                    </span>
+                  </label>
+                  {returnNow && (
+                    <label className="ml-6 flex items-center gap-2">
+                      <span className="shrink-0 text-muted-foreground">วันที่รับคืน</span>
+                      <input
+                        type="date"
+                        value={returnedAt}
+                        max={thaiToday()}
+                        onChange={(e) => setReturnedAt(e.target.value)}
+                        className={`${inputClass("sm")} w-44`}
+                      />
+                    </label>
+                  )}
+                </>
+              )}
+              <label className="flex cursor-pointer items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={markRepair}
+                  onChange={(e) => setMarkRepair(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                />
+                <span>
+                  <span className="font-semibold">เปลี่ยนสถานะเครื่องเป็น &quot;ส่งซ่อม&quot;</span>
+                  <span className="block text-muted-foreground">
+                    {reviewing.request.receipt_result === "PROBLEM"
+                      ? "ผลการรับมอบในใบ: พบปัญหา เครื่องจะไม่ถูกเลือกจ่ายต่อจนกว่าจะแก้สถานะกลับ"
+                      : "เครื่องเสียหรือต้องตรวจก่อนจ่ายต่อ เครื่องจะไม่ถูกเลือกจ่ายจนกว่าจะแก้สถานะกลับ"}
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
           {specDevice && specs && specRows.length > 0 && (
             <SpecUpdateFields
               rows={specRows}

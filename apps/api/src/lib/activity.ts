@@ -44,6 +44,7 @@ const ROUTES: Record<string, Described> = {
   'PATCH /requests/:id/review': { action: 'UPDATE', text: 'ตรวจใบขอ' },
   'PATCH /requests/:id/revoke': { action: 'UPDATE', text: 'ยกเลิกใบที่อนุมัติแล้ว' },
   'PATCH /requests/:id/waive-docs': { action: 'UPDATE', text: 'ปิดใบเก่าที่เอกสารไม่ครบ (ยกเว้นเอกสาร)' },
+  'PATCH /requests/:id/request-reupload': { action: 'UPDATE', text: 'ขอให้ผู้ขออัปโหลดใบที่เซ็นใหม่' },
   'POST /requests/:id/signed': { action: 'UPDATE', text: 'อัปโหลดใบขอที่เซ็นแล้ว' },
   'POST /requests/:id/receipt': { action: 'UPDATE', text: 'อัปโหลดใบรับที่เซ็นแล้ว' },
   'GET /requests/:id/signed': { action: 'VIEW', text: 'เปิดดูใบขอที่เซ็นแล้ว' },

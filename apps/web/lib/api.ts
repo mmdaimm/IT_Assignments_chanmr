@@ -595,6 +595,10 @@ export type DeviceRequest = {
   docs_waived_at: string | null;
   docs_waived_by_name: string | null;
   docs_waived_note: string | null;
+  /** IT ขอให้อัปโหลดใบที่เซ็นใหม่ (ครั้งล่าสุด): เหตุผล ใครขอ เมื่อไร */
+  reupload_note: string | null;
+  reupload_by_name: string | null;
+  reupload_at: string | null;
   /** ใบคืน: วันที่ IT บันทึกคืนเครื่องของใบนี้แล้ว (null = ยังไม่คืน / ใบประเภทอื่น) */
   return_recorded_at: string | null;
   receipt_uploaded_at: string | null;
@@ -721,17 +725,24 @@ export const issueDeviceRequest = (
  * ยกเลิกได้เฉพาะผู้ขอ
  */
 /** deviceSpecs: อนุมัติใบอัพเกรด = สเปคใหม่ของเครื่อง (ไม่ส่ง = ไม่แตะ, ค่าว่าง = ล้างค่า) */
+/** returnOptions: อนุมัติใบคืน = บันทึกรับคืนเลย (วันที่คืน ไม่ส่ง = วันนี้) / เปลี่ยนเครื่องเป็นส่งซ่อม */
 export const reviewDeviceRequest = (
   id: number,
   status: ReviewStatus,
   note: string | null,
   deviceSpecs?: Partial<Record<SpecField, string | null>>,
+  returnOptions?: { return_now?: boolean; returned_at?: string; mark_repair?: boolean },
 ) =>
   send<DeviceRequest>("PATCH", `/requests/${id}/review`, {
     status,
     note,
     ...(deviceSpecs ? { device_specs: deviceSpecs } : {}),
+    ...returnOptions,
   });
+
+/** IT ขอให้ผู้ขออัปโหลดใบที่เซ็นใหม่ (ต้องมีเหตุผล) ไฟล์เดิมถูกลบ ใบกลับไปขั้นรอผู้ขอเซ็น */
+export const requestReupload = (id: number, note: string) =>
+  send<DeviceRequest>("PATCH", `/requests/${id}/request-reupload`, { note });
 
 /** IT ยกเลิกใบเบิก/ยืมที่อนุมัติแล้วแต่ยังไม่จับคู่ (ต้องมีเหตุผล) ปล่อยเครื่องที่จองไว้ */
 export const revokeDeviceRequest = (id: number, note: string) =>
