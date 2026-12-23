@@ -1,3 +1,4 @@
+import { assertPhoneUnique } from './phone';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import type { RowDataPacket } from 'mysql2';
@@ -79,6 +80,7 @@ export async function createFirstManager(input: FirstManager): Promise<number> {
     if (Number(rows[0].ok) !== 1) throw conflict('มีคนกำลังตั้งค่าระบบอยู่ กรุณาลองใหม่อีกครั้ง');
     try {
       if ((await countManagers(conn)) > 0) throw setupClosed();
+      await assertPhoneUnique(conn, input.phone, null);
       return await insertRow(
         'employees',
         { ...input, department: MANAGER_DEPARTMENT, status: 'ACTIVE' },
