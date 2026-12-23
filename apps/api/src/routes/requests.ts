@@ -477,14 +477,20 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         if (!deviceType) throw badRequest('กรุณาเลือกประเภทอุปกรณ์');
         await assertKnownDeviceType(deviceType);
       }
-      // ใบคืนไม่มีจำนวน วันที่ต้องการใช้งาน และโปรแกรม (ไม่เก็บแม้ client ส่งมา)
+      // ใบคืนไม่มีวันที่ต้องการใช้งานและโปรแกรม (ไม่เก็บแม้ client ส่งมา)
       const isReturn = body.request_type === 'RETURN';
-      // ใบหนึ่งจับคู่ได้เครื่องเดียว
-      if (!isReturn && (body.quantity ?? 1) > 1) {
-        throw badRequest('ขอได้ใบละ 1 เครื่อง ถ้าต้องการหลายเครื่องกรุณาส่งทีละใบ');
+      // ใบหนึ่งจับคู่/คืนได้เครื่องเดียว
+      if ((body.quantity ?? 1) > 1) {
+        throw badRequest(
+          isReturn
+            ? 'คืนได้ใบละ 1 เครื่อง'
+            : 'ขอได้ใบละ 1 เครื่อง ถ้าต้องการหลายเครื่องกรุณาส่งทีละใบ',
+        );
       }
       const neededDate = isReturn ? null : (body.needed_date ?? null);
-      const returnDue = body.request_type === 'BORROW' ? (body.return_due ?? null) : null;
+      // กำหนดคืน: ใบยืม = วันที่ต้องคืน (ต้องระบุ), ใบคืน = วันที่จะนำเครื่องมาคืน (ฟอร์มบังคับกรอก)
+      const returnDue =
+        body.request_type === 'BORROW' || isReturn ? (body.return_due ?? null) : null;
       if (body.request_type === 'BORROW' && !returnDue) throw badRequest('กรุณาระบุกำหนดคืน');
       // ผู้ขอส่งใบของตัวเอง ไม่มีกรณีต้องลงวันย้อนหลัง
       const today = todayThai();
@@ -514,7 +520,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         upgrade_device_name: upgradeName,
         upgrade_device_serial: upgradeSerial,
         position: body.position?.trim() || null,
-        quantity: isReturn ? null : (body.quantity ?? null),
+        quantity: body.quantity ?? (isReturn ? 1 : null),
         needed_date: neededDate,
         programs: isReturn ? null : (body.programs ?? null),
         return_due: returnDue,

@@ -173,11 +173,11 @@ export function RequestForm({
     upgrade_device_id: pickHeld && !upgradeManual ? (upgradeDevice?.id ?? null) : null,
     upgrade_device_name: upgradeManual ? manualName : null,
     upgrade_device_serial: upgradeManual ? manualSerial : null,
-    // ขอคืน: ไม่มีจำนวน/วันที่ต้องการใช้งาน/โปรแกรม (ช่องในใบเว้นว่าง)
-    quantity: !isReturn && form.quantity ? Number(form.quantity) : null,
+    // ขอคืน: ไม่มีวันที่ต้องการใช้งาน/โปรแกรม (ช่องในใบเว้นว่าง) แต่มีจำนวนและกำหนดคืน
+    quantity: form.quantity ? Number(form.quantity) : null,
     needed_date: isReturn ? null : form.needed_date || null,
-    // กำหนดคืนใช้กับคำขอยืมเท่านั้น
-    return_due: isBorrow ? form.return_due || null : null,
+    // กำหนดคืน: ขอยืม = วันที่ต้องคืน, ขอคืน = วันที่จะนำเครื่องมาคืน
+    return_due: isBorrow || isReturn ? form.return_due || null : null,
     details: nullIfBlank(form.details),
     programs: isReturn ? null : nullIfBlank(form.programs),
     blank_fields: blanks,
@@ -217,7 +217,7 @@ export function RequestForm({
       );
       return;
     }
-    if (isBorrow && !form.return_due) {
+    if ((isBorrow || isReturn) && !form.return_due) {
       setError("กรุณาระบุกำหนดคืน");
       return;
     }
@@ -557,19 +557,21 @@ export function RequestForm({
                 )}
               </div>
             )}
+            {/* ใบหนึ่งจับคู่/คืนได้เครื่องเดียว จึงแก้จำนวนไม่ได้ */}
+            <Field
+              label={
+                isReturn ? "จำนวน (ใบละ 1 เครื่อง)" : "จำนวน (ใบละ 1 เครื่อง ถ้าต้องการเพิ่มให้ส่งทีละใบ)"
+              }
+            >
+              <TextInput type="number" value={form.quantity} disabled readOnly />
+            </Field>
             {!isReturn && (
-              <>
-                {/* ใบหนึ่งจับคู่ได้เครื่องเดียว จึงแก้จำนวนไม่ได้ */}
-                <Field label="จำนวน (ใบละ 1 เครื่อง ถ้าต้องการเพิ่มให้ส่งทีละใบ)">
-                  <TextInput type="number" value={form.quantity} disabled readOnly />
-                </Field>
-                <Field label="วันที่ต้องการใช้งาน">
-                  <TextInput type="date" min={today()} {...field("needed_date")} />
-                </Field>
-              </>
+              <Field label="วันที่ต้องการใช้งาน">
+                <TextInput type="date" min={today()} {...field("needed_date")} />
+              </Field>
             )}
-            {isBorrow && (
-              <Field label="กำหนดคืน" required>
+            {(isBorrow || isReturn) && (
+              <Field label={isReturn ? "กำหนดคืน (วันที่จะนำเครื่องมาคืน)" : "กำหนดคืน"} required>
                 <TextInput
                   type="date"
                   required

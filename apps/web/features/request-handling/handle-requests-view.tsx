@@ -644,7 +644,7 @@ export function HandleRequestsView({
                             " (กรอกเอง)"}
                         </span>
                       )}
-                      {r.request_type === "BORROW" && r.return_due && (
+                      {(r.request_type === "BORROW" || r.request_type === "RETURN") && r.return_due && (
                         <span className="block text-2xs text-muted-foreground">
                           กำหนดคืน {formatDate(r.return_due)}
                         </span>
