@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   token_hash  CHAR(64)     PRIMARY KEY,                  -- SHA-256 ของ token
   employee_id INT UNSIGNED NOT NULL,
   expires_at  DATETIME     NOT NULL,
-  created_at  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+  created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
   KEY idx_sessions_employee (employee_id),
   KEY idx_sessions_expires (expires_at),
@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS line_link_requests (
   picture_url  VARCHAR(500) NULL,
   attempts     TINYINT UNSIGNED NOT NULL DEFAULT 0,      -- ไม่ใช้แล้ว (นับที่ line_link_attempts)
   expires_at   DATETIME     NOT NULL,
-  created_at   TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- จำนวนครั้งที่กรอกผิดตอนผูก LINE นับต่อบัญชี LINE (เข้าสู่ระบบใหม่ไม่เริ่มนับใหม่)
@@ -169,7 +169,7 @@ CREATE TABLE IF NOT EXISTS device_pictures (
   device_id  INT UNSIGNED NOT NULL,
   slot_key   VARCHAR(50)  NOT NULL,                      -- ช่องรูป เช่น 'front', 'back', 'serial', 'extra1', 'extra2'
   file_path  VARCHAR(255) NOT NULL,                      -- URL path เช่น '/uploads/devices/1734250000-front.jpg'
-  created_at TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
   UNIQUE KEY uq_device_slot (device_id, slot_key),
   CONSTRAINT fk_pic_device FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
@@ -334,7 +334,7 @@ CREATE TABLE IF NOT EXISTS device_requests (
   receipt_mime            VARCHAR(50)  NULL,
   receipt_uploaded_at     DATETIME     NULL,
 
-  created_at              TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+  created_at              TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
   KEY idx_requests_employee (employee_id),
   CONSTRAINT fk_request_employee FOREIGN KEY (employee_id) REFERENCES employees(id)

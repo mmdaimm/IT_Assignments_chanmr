@@ -37,6 +37,19 @@ async function addEnumValues(table: string, column: string, values: string[], re
   await pool.query(`ALTER TABLE ${table} MODIFY COLUMN ${column} ENUM(${list}) ${rest}`);
 }
 
+/**
+ * ให้ created_at เป็น NOT NULL DEFAULT CURRENT_TIMESTAMP เฉพาะตอนที่ยังเป็น NULL ได้
+ * แถวเก่าที่ไม่มีค่า (ถ้ามี) เติมเป็นเวลาปัจจุบันก่อน ไม่งั้น MODIFY ไม่ผ่าน
+ */
+async function makeCreatedAtNotNull(table: string) {
+  const info = await columnInfo(table, 'created_at');
+  if (!info || info.IS_NULLABLE === 'NO') return;
+  await pool.query(`UPDATE ${table} SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL`);
+  await pool.query(
+    `ALTER TABLE ${table} MODIFY COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP`,
+  );
+}
+
 /** ให้คอลัมน์เป็น NULL ได้ เฉพาะตอนที่ยังเป็น NOT NULL อยู่ */
 async function makeNullable(table: string, column: string) {
   const info = await columnInfo(table, column);
@@ -56,7 +69,7 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
         device_id  INT UNSIGNED NOT NULL,
         slot_key   VARCHAR(50) NOT NULL,
         file_path  VARCHAR(255) NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         UNIQUE KEY uq_device_slot (device_id, slot_key),
         CONSTRAINT fk_pic_device FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
       )`,
@@ -79,7 +92,7 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
         token_hash  CHAR(64) PRIMARY KEY,
         employee_id INT UNSIGNED NOT NULL,
         expires_at  DATETIME NOT NULL,
-        created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         KEY idx_sessions_employee (employee_id),
         KEY idx_sessions_expires (expires_at),
         CONSTRAINT fk_session_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
@@ -97,7 +110,7 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
         picture_url  VARCHAR(500) NULL,
         attempts     TINYINT UNSIGNED NOT NULL DEFAULT 0,
         expires_at   DATETIME NOT NULL,
-        created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
       )`,
   },
   {
@@ -121,7 +134,7 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
         details        TEXT NULL,
         programs       TEXT NULL,
         status         ENUM('PENDING','APPROVED','REJECTED') NOT NULL DEFAULT 'PENDING',
-        created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         KEY idx_requests_employee (employee_id),
         CONSTRAINT fk_request_employee FOREIGN KEY (employee_id) REFERENCES employees(id)
       )`,
@@ -508,6 +521,15 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
         KEY idx_extension_status (status, id),
         CONSTRAINT fk_extension_assignment FOREIGN KEY (assignment_id) REFERENCES device_assignments(id) ON DELETE CASCADE
       )`,
+  },
+  {
+    // created_at ทุกตารางต้องมีค่าเสมอ (ตรงกับ database/init/01-schema.sql)
+    name: 'created_at_not_null',
+    run: async () => {
+      for (const table of ['sessions', 'line_link_requests', 'device_pictures', 'device_requests']) {
+        await makeCreatedAtNotNull(table);
+      }
+    },
   },
 ];
 
