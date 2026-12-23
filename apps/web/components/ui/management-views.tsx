@@ -53,94 +53,97 @@ export function FilterToolbarCard({
   /** ส่งออกรายการที่กรองอยู่เป็น Excel (ไม่ส่ง = ไม่มีปุ่ม) */
   onExport?: () => void;
 }) {
-  // ไม่มีตัวกรองที่ 2: ขยายช่องค้นหาและพื้นที่ปุ่มแทน
-  const hasFilter2 = filter2Options !== undefined;
-  // มีปุ่มนำเข้าด้วย (4 ปุ่ม): แยกปุ่มไปอยู่แถวของตัวเอง ไม่งั้นซ้อนกันในช่องแคบ
-  const buttonRow = hasFilter2 && onImport !== undefined;
+  // ปุ่มจัดการ (เพิ่ม/นำเข้า/ส่งออก) อยู่บนหัวการ์ด แถวค้นหาเหลือแค่ช่องค้นหา ตัวกรอง และปุ่มค้นหา
+  const hasActions = Boolean(onOpenAdd || onImport || onExport);
+  const fieldClass =
+    "h-10 w-full rounded-lg border border-border bg-background text-[13px] text-foreground outline-none transition-colors focus:border-primary";
   return (
     <section className="rounded-xl border border-border bg-card p-5 shadow-card">
-      <h2 className="mb-3.5 text-sm font-semibold text-foreground">
-        เครื่องมือค้นหา
-      </h2>
-      <form onSubmit={onSearchSubmit} className="grid gap-3 md:grid-cols-12">
-        <div className={hasFilter2 && !buttonRow ? "md:col-span-4" : "md:col-span-6"}>
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-foreground">เครื่องมือค้นหา</h2>
+        {hasActions && (
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenAdd && (
+              <button
+                type="button"
+                onClick={onOpenAdd}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-medium text-white transition-colors hover:bg-emerald-700"
+              >
+                <PlusIcon size={14} />
+                <span>เพิ่มข้อมูล</span>
+              </button>
+            )}
+
+            {onImport && (
+              <button
+                type="button"
+                onClick={onImport}
+                title="เพิ่มหลายรายการจากไฟล์ Excel"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-emerald-600/40 bg-background px-3.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-500/10 dark:text-emerald-400"
+              >
+                <UploadIcon size={14} />
+                <span>Import Excel</span>
+              </button>
+            )}
+
+            {onExport && <ExportButton onClick={onExport} />}
+          </div>
+        )}
+      </div>
+
+      <form onSubmit={onSearchSubmit} className="flex flex-col gap-3 md:flex-row md:items-center">
+        <div className="relative min-w-0 flex-1">
+          <SearchIcon
+            size={15}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
           <input
             type="text"
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
             placeholder={queryPlaceholder}
-            className="h-10 w-full rounded-lg border border-border bg-background px-3.5 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
+            aria-label="ค้นหา"
+            className={`${fieldClass} pl-9 pr-3.5 placeholder:text-muted-foreground`}
           />
         </div>
 
-        <div className="md:col-span-3">
+        <select
+          value={filter1}
+          onChange={(e) => onFilter1Change(e.target.value)}
+          aria-label={filter1DefaultLabel}
+          className={`${fieldClass} px-3 md:w-52`}
+        >
+          <option value="all">{filter1DefaultLabel}</option>
+          {filter1Options.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+
+        {filter2Options !== undefined && (
           <select
-            value={filter1}
-            onChange={(e) => onFilter1Change(e.target.value)}
-            className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none transition-colors focus:border-primary"
+            value={filter2}
+            onChange={(e) => onFilter2Change(e.target.value)}
+            aria-label={filter2DefaultLabel}
+            className={`${fieldClass} px-3 md:w-52`}
           >
-            <option value="all">{filter1DefaultLabel}</option>
-            {filter1Options.map((opt) => (
+            <option value="all">{filter2DefaultLabel}</option>
+            {filter2Options.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>
             ))}
           </select>
-        </div>
-
-        {hasFilter2 && (
-          <div className="md:col-span-3">
-            <select
-              value={filter2}
-              onChange={(e) => onFilter2Change(e.target.value)}
-              className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none transition-colors focus:border-primary"
-            >
-              <option value="all">{filter2DefaultLabel}</option>
-              {filter2Options.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
         )}
 
-        <div
-          className={`flex flex-wrap items-center gap-2 md:justify-end ${buttonRow ? "md:col-span-12" : hasFilter2 ? "md:col-span-2" : "md:col-span-3"}`}
+        <button
+          type="submit"
+          className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-5 text-xs font-medium text-white transition-colors hover:bg-sky-700"
         >
-          <button
-            type="submit"
-            className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 text-xs font-medium text-white transition-colors hover:bg-sky-700"
-          >
-            <span>ค้นหา</span>
-            <SearchIcon size={14} />
-          </button>
-
-          {onOpenAdd && (
-            <button
-              type="button"
-              onClick={onOpenAdd}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-medium text-white transition-colors hover:bg-emerald-700"
-            >
-              <PlusIcon size={14} />
-              <span>เพิ่มข้อมูล</span>
-            </button>
-          )}
-
-          {onImport && (
-            <button
-              type="button"
-              onClick={onImport}
-              title="เพิ่มหลายรายการจากไฟล์ Excel"
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-emerald-600/40 bg-background px-3.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-500/10 dark:text-emerald-400"
-            >
-              <UploadIcon size={14} />
-              <span>Import Excel</span>
-            </button>
-          )}
-
-          {onExport && <ExportButton onClick={onExport} />}
-        </div>
+          <SearchIcon size={14} />
+          <span>ค้นหา</span>
+        </button>
       </form>
     </section>
   );
