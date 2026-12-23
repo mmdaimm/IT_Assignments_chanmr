@@ -12,6 +12,7 @@ import devicesRoutes from './routes/devices';
 import assignmentsRoutes from './routes/assignments';
 import settingsRoutes from './routes/settings';
 import authRoutes from './routes/auth';
+import { DEV_LOGIN } from './lib/dev-login';
 import profileRoutes from './routes/profile';
 import requestsRoutes from './routes/requests';
 import activityRoutes from './routes/activity';
@@ -153,6 +154,7 @@ const start = async () => {
   await app.register(extensionsRoutes, { prefix: '/extensions' });
   app.log.info(`ระบบ log in: ${AUTH_ENABLED ? 'เปิด' : 'ปิด (AUTH_ENABLED=false หรือไม่ได้ตั้งค่าในโหมด dev)'}`);
   warnSetupCode(app.log);
+  if (DEV_LOGIN) app.log.warn('ทางเข้าพิเศษตอน dev (DEV_LOGIN=true): เข้าเป็น IT ได้โดยไม่ต้อง log in ห้ามเปิดบน server จริง');
   app.log.info(`จำกัดจำนวนคำขอ: ${RATE_LIMIT_ENABLED && AUTH_ENABLED ? 'เปิด' : 'ปิด'}`);
   app.log.info(`เข้ารหัสการส่งข้อมูล: API ${https ? 'เปิด (https)' : 'ปิด (http)'} · DB ${DB_TLS ? 'เปิด (TLS)' : 'ปิด'}`);
   // HOST=127.0.0.1 = รับเฉพาะจากเครื่องเดียวกัน (หน้าเว็บกับ API อยู่เครื่องเดียวกัน)

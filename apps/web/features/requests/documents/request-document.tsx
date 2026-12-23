@@ -23,6 +23,7 @@ import {
 /*   วันที่ส่งมอบ/วันที่ใต้ลายเซ็นส่งมอบ-รับมอบ ใส่ให้ตอน IT กดพิมพ์ (handoverDate)          */
 /* ข้อความยาวเกินช่องถูกตัด (ฟอร์มจำกัดความยาวไว้แล้ว ดู REQUEST_TEXT_MAX)              */
 /* ใบยืม/ใบคืนใช้แบบฟอร์มเดียวกัน: ใบคืน = เครื่องที่นำมาคืน + ผลการรับมอบที่ IT ตรวจ          */
+/* ใบที่ขอหลายเครื่อง (ออกใบแล้ว): ไม่มีช่อง Asset Code/Serial ทุกเครื่องอยู่ในรายละเอียดการรับมอบ */
 /* ========================================================================== */
 
 /** ช่องประเภทคำขอบนใบ (อัพเกรดเป็นประเภทของระบบนี้ เพิ่มจากแบบฟอร์มต้นฉบับ) */
@@ -66,13 +67,60 @@ const handoverDetail = (r: DeviceRequest) => {
   return parts.filter((v) => v?.trim()).join(", ");
 };
 
-/** ข้อความต่อเนื่องบนเส้นประ 2 บรรทัด (ยาวเกินถูกตัด) */
-function FlowLines({ text }: { text?: string | null }) {
+/** เครื่องทั้งหมดในใบที่ขอหลายเครื่อง (เครื่องแรกจากช่อง receipt_* + เครื่องเพิ่ม) */
+const handoverDevices = (r: DeviceRequest) => [
+  { no: 1, name: r.receipt_device_name, serial: r.receipt_serial, spec: r.receipt_spec },
+  ...[...(r.receipt_items ?? [])]
+    .sort((a, b) => a.item_no - b.item_no)
+    .map((i) => ({ no: i.item_no, name: i.device_name, serial: i.serial, spec: i.spec })),
+];
+
+/** ไม่เกินกี่เครื่องที่ยังใส่สเปคย่อต่อท้ายชื่อ (เกินนี้ใส่แค่ชื่อ + S/N ให้พอดีช่อง) */
+const SPEC_UP_TO = 3;
+
+/**
+ * รายละเอียดการรับมอบของใบที่ขอหลายเครื่อง: เครื่องคั่นด้วย ", " (ไม่ใส่ Asset Code)
+ * ไม่เกิน 3 เครื่อง = ชื่อ S/N (สเปคย่อ) · เกิน = ชื่อ S/N
+ */
+const multiHandoverDetail = (r: DeviceRequest) => {
+  const devices = handoverDevices(r);
+  const withSpec = devices.length <= SPEC_UP_TO;
+  return devices
+    .map((d) =>
+      [
+        d.name?.trim(),
+        d.serial?.trim() && `S/N ${d.serial.trim()}`,
+        // สเปคคั่นด้วย / ไม่ให้ปนกับ ", " ที่ใช้คั่นเครื่อง
+        withSpec && d.spec?.trim() && `(${d.spec.trim().replace(/\s*,\s*/g, " / ")})`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    )
+    .filter(Boolean)
+    .join(", ");
+};
+
+/** ตัวอักษรต่อบรรทัดโดยประมาณที่ขนาด 10px (เกินความจุของช่อง = ย่อตัวอักษรให้พอดีขึ้น) */
+const CHARS_PER_LINE = 115;
+
+/** ข้อความต่อเนื่องบนเส้นประ (ค่าเริ่มต้น 2 บรรทัด ยาวเกินถูกตัด) */
+function FlowLines({ text, lines = 2 }: { text?: string | null; lines?: number }) {
+  const height = lines * 15;
+  // ข้อความยาวกว่าช่อง (เช่น ใบที่ขอหลายเครื่องชื่อยาว) ย่อเหลือ 8px ให้ใส่ได้มากขึ้นก่อนถูกตัด
+  const small = (text?.length ?? 0) > lines * CHARS_PER_LINE;
   return (
-    <div className="relative h-[30px]">
-      <div className="absolute inset-x-0 top-[14px] border-b border-dashed border-slate-500" />
-      <div className="absolute inset-x-0 top-[29px] border-b border-dashed border-slate-500" />
-      <p className="relative h-[30px] overflow-hidden break-words px-0.5 text-[10px] leading-[15px]">
+    <div className="relative" style={{ height }}>
+      {Array.from({ length: lines }, (_, i) => (
+        <div
+          key={i}
+          className="absolute inset-x-0 border-b border-dashed border-slate-500"
+          style={{ top: i * 15 + 14 }}
+        />
+      ))}
+      <p
+        className={`relative overflow-hidden break-words px-0.5 leading-[15px] ${small ? "text-[8px]" : "text-[10px]"}`}
+        style={{ height }}
+      >
         {text || ""}
       </p>
     </div>
@@ -194,6 +242,8 @@ export function RequestDocument({
 }) {
   // รายละเอียดอุปกรณ์จากตอน IT ออกใบเบิก (ยังไม่ออก = เว้นว่าง)
   const issued = !!r.issued_at;
+  // ขอหลายเครื่องและ IT ออกใบแล้ว: ส่วนรับมอบเป็นตารางเครื่อง
+  const multi = issued && (r.receipt_items?.length ?? 0) > 0;
   return (
     <A4Page cancelled={r.status === "CANCELLED"}>
       <div className="flex h-full flex-col text-[11px] leading-snug">
@@ -364,13 +414,17 @@ export function RequestDocument({
             </Box>
           </div>
           <div className="grid grid-cols-4 gap-1.5">
-            <Box label="Asset Code">
-              <BlankLine value={issued ? r.receipt_code : null} />
-            </Box>
-            <Box label="Serial Number">
-              <BlankLine value={issued ? r.receipt_serial : null} />
-            </Box>
-            <Box label="อุปกรณ์เสริม" className="col-span-2">
+            {!multi && (
+              <>
+                <Box label="Asset Code">
+                  <BlankLine value={issued ? r.receipt_code : null} />
+                </Box>
+                <Box label="Serial Number">
+                  <BlankLine value={issued ? r.receipt_serial : null} />
+                </Box>
+              </>
+            )}
+            <Box label="อุปกรณ์เสริม" className={multi ? "col-span-4" : "col-span-2"}>
               <div className="flex gap-4 pt-0.5 text-[9px]">
                 {ACCESSORIES.map(({ value, label }) => (
                   <CheckBox
@@ -382,8 +436,12 @@ export function RequestDocument({
               </div>
             </Box>
           </div>
+          {/* หลายเครื่อง: ทุกเครื่องเรียงต่อกันคั่นด้วย ", " ใช้พื้นที่ช่อง Asset Code/Serial ที่ซ่อนไว้เป็นบรรทัดเพิ่ม */}
           <Box label="รายละเอียดการรับมอบอุปกรณ์">
-            <FlowLines text={issued ? handoverDetail(r) : null} />
+            <FlowLines
+              text={issued ? (multi ? multiHandoverDetail(r) : handoverDetail(r)) : null}
+              lines={multi ? 4 : 2}
+            />
           </Box>
           <div className="grid grid-cols-2 gap-2">
             {/* วันที่ตอนพิมพ์ใส่ให้เฉพาะฝั่งผู้ส่งมอบ ผู้รับมอบเขียนวันที่เอง */}

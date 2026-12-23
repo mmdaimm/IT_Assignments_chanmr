@@ -9,6 +9,7 @@ import {
   type DeviceAssignmentRow,
   type DeviceRequest,
   type Employee,
+  requestDeviceIds,
 } from "@/lib/api";
 import { inputClass } from "@/components/ui/form-fields";
 import { dayFromToday, errorMessage, nullIfBlank, today } from "@/lib/utils";
@@ -57,6 +58,7 @@ type PairingDraftItem = {
 /**
  * ใบเบิกที่อนุมัติแล้วแต่ยังไม่ได้จับคู่ = ยังไม่มีการจับคู่อุปกรณ์ชิ้นนั้นกับผู้ขอ
  * ตั้งแต่วันที่อนุมัติ (ถ้าจับคู่แล้วคืนเครื่องภายหลัง ใบนั้นก็ไม่กลับมาอีก)
+ * ใบที่ขอหลายเครื่อง: 1 แถวต่อเครื่องที่ยังไม่จับคู่ (อ้างใบเดียวกัน)
  */
 function requestItems(
   requests: DeviceRequest[],
@@ -67,36 +69,39 @@ function requestItems(
 ): PairingDraftItem[] {
   const items: PairingDraftItem[] = [];
   for (const r of requests) {
-    const device = devices.find((d) => d.id === r.receipt_device_id);
     const employee = employees.find(
       (e) => e.id === r.employee_id && e.status === "ACTIVE",
     );
-    if (!device || !employee) continue;
+    if (!employee) continue;
     const approvedOn = (r.reviewed_at ?? r.created_at).slice(0, 10);
-    const paired = assignments.some(
-      (a) =>
-        a.request_id === r.id ||
-        (a.device_id === device.id &&
+    for (const deviceId of requestDeviceIds(r)) {
+      const device = devices.find((d) => d.id === deviceId);
+      if (!device) continue;
+      // ตรงกับ devicePairedSql ของ API
+      const paired = assignments.some(
+        (a) =>
+          a.device_id === device.id &&
           a.employee_id === employee.id &&
-          a.assigned_at.slice(0, 10) >= approvedOn),
-    );
-    if (paired) continue;
-    items.push({
-      employee,
-      device,
-      latestAssignment: latestByDevice.get(device.id) ?? null,
-      request: {
-        id: r.id,
-        request_no: r.request_no,
-        request_type: r.request_type,
-        return_due: r.return_due,
-        status: r.status,
-        issued_at: r.issued_at,
-        has_signed: r.has_signed,
-        has_receipt: r.has_receipt,
-        docs_waived_at: r.docs_waived_at,
-      },
-    });
+          (a.request_id === r.id || a.assigned_at.slice(0, 10) >= approvedOn),
+      );
+      if (paired) continue;
+      items.push({
+        employee,
+        device,
+        latestAssignment: latestByDevice.get(device.id) ?? null,
+        request: {
+          id: r.id,
+          request_no: r.request_no,
+          request_type: r.request_type,
+          return_due: r.return_due,
+          status: r.status,
+          issued_at: r.issued_at,
+          has_signed: r.has_signed,
+          has_receipt: r.has_receipt,
+          docs_waived_at: r.docs_waived_at,
+        },
+      });
+    }
   }
   return items;
 }
@@ -169,7 +174,7 @@ export function PairingView({
   }, [latestAssignments]);
 
   // ใบเบิกที่อนุมัติแล้ว: ใส่ลงตารางให้เอง (ข้อมูลจาก server เปลี่ยน = คำนวณใหม่)
-  // ใบที่ผู้ใช้กดลบออกจากตารางเอง ไม่ใส่กลับเข้ามาอีกจนกว่าจะเปิดหน้าใหม่
+  // ใบที่ผู้ใช้กดลบออกจากตารางเอง ไม่ใส่กลับเข้ามาอีกจนกว่าจะเปิดหน้าใหม่ (เก็บ id เครื่อง: ใบหลายเครื่องลบทีละเครื่อง)
   const [dismissed, setDismissed] = useState<Set<number>>(() => new Set());
   const [syncedFrom, setSyncedFrom] = useState<{
     requests: DeviceRequest[];
@@ -190,7 +195,7 @@ export function PairingView({
       devices,
       latestAssignments,
       latestAssignmentByDevice,
-    ).filter((i) => !dismissed.has(i.request!.id));
+    ).filter((i) => !dismissed.has(i.device.id));
     setQueue((prev) => {
       const manual = prev.filter((i) => !i.request);
       return [
@@ -277,7 +282,7 @@ export function PairingView({
       // คนเดียวกับผู้ขอ: ใช้รายการจากใบ (มีเลขใบ/กำหนดคืน) แทนการเพิ่มเอง
       setDismissed((prev) => {
         const next = new Set(prev);
-        next.delete(fromRequest.request!.id);
+        next.delete(fromRequest.device.id);
         return next;
       });
       setQueue((prev) => [...prev, fromRequest]);
@@ -302,7 +307,7 @@ export function PairingView({
 
   const handleRemoveFromQueue = (deviceId: number) => {
     const req = queue.find((item) => item.device.id === deviceId)?.request;
-    if (req) setDismissed((prev) => new Set(prev).add(req.id));
+    if (req) setDismissed((prev) => new Set(prev).add(deviceId));
     if (req?.request_type === "BORROW") {
       setNotice({
         title: "นำใบยืมออกจากรายการแล้ว",

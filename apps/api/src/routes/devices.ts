@@ -23,7 +23,7 @@ import {
   patchBody,
   text,
 } from '../lib/schema';
-import { PAIRED_SQL } from '../lib/request-sql';
+import { REQUEST_DEVICE_SQL, devicePairedSql } from '../lib/request-sql';
 import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
 import { cleanBody, stripText } from '../lib/text';
 import {
@@ -116,10 +116,11 @@ const assertNotAwaitingPairing = async (conn: PoolConnection, deviceId: number) 
   );
   if (!devices[0] || devices[0].status === 'RETIRED') return;
   const [rows] = await conn.query<RowDataPacket[]>(
-    `SELECT request_no FROM device_requests
-      WHERE receipt_device_id = ? AND status = 'APPROVED' AND NOT ${PAIRED_SQL}
-      ORDER BY id`,
-    [deviceId],
+    `SELECT device_requests.request_no
+       FROM ${REQUEST_DEVICE_SQL} x JOIN device_requests ON device_requests.id = x.request_id
+      WHERE device_requests.status = 'APPROVED' AND NOT ${devicePairedSql('x.device_id')}
+      ORDER BY device_requests.id`,
+    [deviceId, deviceId],
   );
   if (rows.length > 0) {
     throw conflict(

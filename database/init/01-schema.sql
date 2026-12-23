@@ -25,7 +25,7 @@
 --    2. พนักงานและการเข้าสู่ระบบ   employees, sessions, line_link_requests, line_link_attempts
 --    3. อุปกรณ์                   devices, device_pictures
 --    4. การจับคู่และการยืม         device_assignments, assignment_due_changes, due_extension_requests
---    5. ใบขออุปกรณ์               device_requests, device_upgrades
+--    5. ใบขออุปกรณ์               device_requests, device_request_items, device_upgrades
 --    6. แจ้งเตือนในเว็บ            notifications
 --    7. log การใช้งาน             activity_logs
 -- =============================================================================
@@ -270,7 +270,7 @@ CREATE TABLE IF NOT EXISTS device_requests (
   upgrade_device_serial   VARCHAR(100) NULL,             -- อุปกรณ์ที่ไม่มีในรายชื่อ: S/N ที่ผู้ขอกรอกเอง
   return_assignment_id    INT UNSIGNED NULL,             -- คืน: device_assignments.id ที่ถืออยู่ตอนส่งใบ
 
-  quantity                SMALLINT UNSIGNED NULL,
+  quantity                SMALLINT UNSIGNED NULL,       -- เบิก/ยืมขอได้หลายเครื่อง (สูงสุด 10) · ประเภทอื่น = 1
   needed_date             DATE         NULL,
   return_due              DATE         NULL,             -- ยืม = กำหนดคืน · คืน = วันที่จะนำมาคืน
   details                 TEXT         NULL,             -- ซ่อม = อาการ (บังคับ)
@@ -316,6 +316,7 @@ CREATE TABLE IF NOT EXISTS device_requests (
   issued_at               DATETIME     NULL,             -- NULL = ยังไม่ออกใบ (ใบที่อนุมัติก่อนมีขั้นตอนนี้ใช้ใบรับแบบเดิม)
 
   -- ส่วนรับมอบ: IT กรอกตอนออกใบ (เบิก = รายละเอียดอุปกรณ์ · อัพเกรด = รายการอัพเกรด · คืน = ที่ได้รับคืน)
+  -- ขอหลายเครื่อง: ช่อง receipt_* = เครื่องแรก · เครื่องที่ 2 เป็นต้นไปอยู่ใน device_request_items
   receipt_device_id       INT UNSIGNED NULL,             -- อุปกรณ์ในคลังที่เลือก [ไม่ทำ FK]
   receipt_device_name     VARCHAR(150) NULL,
   receipt_brand           VARCHAR(100) NULL,
@@ -338,6 +339,26 @@ CREATE TABLE IF NOT EXISTS device_requests (
 
   KEY idx_requests_employee (employee_id),
   CONSTRAINT fk_request_employee FOREIGN KEY (employee_id) REFERENCES employees(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ใบเบิก/ยืมที่ขอหลายเครื่อง: เครื่องที่ 2 เป็นต้นไปที่ IT เลือกจากคลังตอนออกใบ
+-- เก็บข้อมูลเครื่อง ณ ตอนออกใบไว้พิมพ์ในส่วนรับมอบ · จับคู่ทีละเครื่องที่หน้าจับคู่อุปกรณ์ (อ้างใบเดียวกัน)
+CREATE TABLE IF NOT EXISTS device_request_items (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  request_id  INT UNSIGNED NOT NULL,
+  item_no     TINYINT UNSIGNED NOT NULL,                 -- ลำดับเครื่องในใบ (เริ่มที่ 2 · เครื่องที่ 1 = receipt_*)
+  device_id   INT UNSIGNED NOT NULL,                     -- devices.id [ไม่ทำ FK]
+  device_name VARCHAR(150) NULL,
+  brand       VARCHAR(100) NULL,
+  model       VARCHAR(100) NULL,
+  serial      VARCHAR(100) NULL,
+  code        VARCHAR(100) NULL,                         -- Asset Code
+  spec        VARCHAR(255) NULL,                         -- สเปคย่อ (CPU, การ์ดจอ, RAM, ดิสก์)
+  created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  UNIQUE KEY uq_request_item (request_id, item_no),
+  KEY idx_request_items_device (device_id),
+  CONSTRAINT fk_request_item_request FOREIGN KEY (request_id) REFERENCES device_requests(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ประวัติการเปลี่ยนสเปคอุปกรณ์จากการอนุมัติใบขออัพเกรด (1 แถว = 1 ช่องที่เปลี่ยน)

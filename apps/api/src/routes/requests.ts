@@ -12,7 +12,7 @@ import { docName } from '../lib/request-doc';
 import { requireReason, stripText } from '../lib/text';
 import { DB_ERR, HttpError, badRequest, conflict, notFound } from '../lib/http';
 import { ID_MAX, createBody, idParams, nullableDate, nullableText, text } from '../lib/schema';
-import { PAIRED_SQL } from '../lib/request-sql';
+import { ANY_PAIRED_SQL, PAIRED_SQL, REQUEST_DEVICE_SQL, devicePairedSql } from '../lib/request-sql';
 import { notifyEmployee, notifyIT, notifyRequestOwner } from '../lib/notify';
 import { insertRow, withTransaction } from '../lib/sql';
 import {
@@ -96,6 +96,10 @@ const SELECT_SQL = `
          DATE_FORMAT(reviewed_at, '%Y-%m-%d %H:%i') AS reviewed_at,
          receipt_device_id, receipt_device_name, receipt_brand, receipt_model, receipt_serial, receipt_code,
          receipt_spec, receipt_accessories, receipt_result, receipt_upgrade_items,
+         (SELECT JSON_ARRAYAGG(JSON_OBJECT('item_no', i.item_no, 'device_id', i.device_id,
+                                           'device_name', i.device_name, 'brand', i.brand, 'model', i.model,
+                                           'serial', i.serial, 'code', i.code, 'spec', i.spec))
+            FROM device_request_items i WHERE i.request_id = device_requests.id) AS receipt_items,
          receipt_file IS NOT NULL AS has_receipt,
          ${DOCS_LOCKED_SQL} AS docs_locked,
          docs_waived_by_name, docs_waived_note,
@@ -124,6 +128,12 @@ type SpecField = (typeof SPEC_FIELDS)[number];
  */
 const DISABLED_REQUEST_TYPES: readonly (typeof REQUEST_TYPES)[number][] = ['TRANSFER'];
 
+/** ประเภทที่ขอได้หลายเครื่องในใบเดียว (IT เลือกเครื่องจากคลังให้ครบตามจำนวนตอนออกใบ) */
+const MULTI_DEVICE_TYPES: readonly string[] = ['WITHDRAW', 'BORROW'];
+
+/** จำนวนเครื่องสูงสุดต่อใบ (ให้ตารางเครื่องในส่วนรับมอบพอดีเอกสาร A4 หน้าเดียว) */
+export const MAX_QUANTITY = 10;
+
 /** ประเภทที่ผู้ขอเลือกอุปกรณ์ที่ตัวเองถืออยู่ (upgrade_device_id) */
 const HELD_DEVICE_TYPES: readonly string[] = ['UPGRADE', 'RETURN', 'REPAIR'];
 
@@ -137,7 +147,7 @@ const bodyProps = {
   // ช่อง "ประเภทคำขอ" ในใบ
   request_type: { type: 'string', enum: REQUEST_TYPES },
   // ไม่กรอก = ช่องในใบเว้นว่าง
-  quantity: { type: ['integer', 'null'], minimum: 1, maximum: 999 },
+  quantity: { type: ['integer', 'null'], minimum: 1, maximum: MAX_QUANTITY },
   needed_date: nullableDate,
   // กำหนดคืน: เฉพาะคำขอยืม
   return_due: nullableDate,
@@ -234,12 +244,15 @@ const assertDeviceFree = async (
 
   const [reserved] = await conn.query<RowDataPacket[]>(
     `SELECT device_requests.request_no
-       FROM device_requests JOIN employees e ON e.id = device_requests.employee_id
-      WHERE device_requests.receipt_device_id = ? AND device_requests.id <> ?
-        AND ((device_requests.status = 'APPROVED' AND e.status = 'ACTIVE' AND NOT ${PAIRED_SQL})
+       FROM ${REQUEST_DEVICE_SQL} x
+       JOIN device_requests ON device_requests.id = x.request_id
+       JOIN employees e ON e.id = device_requests.employee_id
+      WHERE device_requests.id <> ?
+        AND ((device_requests.status = 'APPROVED' AND e.status = 'ACTIVE'
+              AND NOT ${devicePairedSql('x.device_id')})
              ${includePending ? "OR device_requests.status = 'PENDING'" : ''})
       ORDER BY device_requests.id LIMIT 1`,
-    [deviceId, requestId],
+    [deviceId, deviceId, requestId],
   );
   if (reserved[0]) {
     throw conflict(`อุปกรณ์นี้ถูกเลือกไว้ในใบ ${reserved[0].request_no} แล้ว กรุณาเลือกตัวอื่น`);
@@ -394,6 +407,8 @@ const ACCESSORIES = ['ADAPTER', 'MOUSE', 'KEYBOARD', 'BAG'] as const;
 type IssueBody = {
   /** อุปกรณ์ในคลังที่ IT เลือกใส่ใบเบิก (ไม่จับคู่ให้อัตโนมัติ แค่อ้างอิง) */
   receipt_device_id?: number | null;
+  /** ใบที่ขอหลายเครื่อง: เครื่องที่ 2 เป็นต้นไป (เลือกจากคลังเท่านั้น) */
+  receipt_items?: { device_id: number }[];
   /** อุปกรณ์เสริมที่ส่งมอบพร้อมเครื่อง */
   receipt_accessories?: (typeof ACCESSORIES)[number][];
   /** ผลการรับมอบ (ใบคืน) null = เว้นช่องให้ติ๊กเองในใบ */
@@ -509,13 +524,9 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       const isRepair = body.request_type === 'REPAIR';
       // แจ้งซ่อม: ต้องบอกอาการ ไม่มีเอกสารให้พิมพ์ IT รับเรื่องแล้วปิดงานในระบบ
       if (isRepair && !body.details?.trim()) throw badRequest('กรุณาระบุอาการหรือปัญหาที่พบ');
-      // ใบหนึ่งจับคู่/คืนได้เครื่องเดียว
-      if ((body.quantity ?? 1) > 1) {
-        throw badRequest(
-          isReturn
-            ? 'คืนได้ใบละ 1 เครื่อง'
-            : 'ขอได้ใบละ 1 เครื่อง ถ้าต้องการหลายเครื่องกรุณาส่งทีละใบ',
-        );
+      // เบิก/ยืมขอได้หลายเครื่องในใบเดียว ใบที่ผูกกับเครื่องที่ถืออยู่ (คืน/อัพเกรด) ได้ใบละ 1 เครื่อง
+      if ((body.quantity ?? 1) > 1 && !MULTI_DEVICE_TYPES.includes(body.request_type) && !isRepair) {
+        throw badRequest(`${docName(body.request_type)}ได้ใบละ 1 เครื่อง`);
       }
       const neededDate = isReturn || isRepair ? null : (body.needed_date ?? null);
       // กำหนดคืน: ใบยืม = วันที่ต้องคืน (ต้องระบุ), ใบคืน = วันที่จะนำเครื่องมาคืน (ฟอร์มบังคับกรอก)
@@ -634,6 +645,11 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           {
             ...receiptProps,
             receipt_device_id: { type: ['integer', 'null'], minimum: 1, maximum: ID_MAX },
+            receipt_items: {
+              type: 'array',
+              maxItems: MAX_QUANTITY - 1,
+              items: createBody({ device_id: { type: 'integer', minimum: 1, maximum: ID_MAX } }, ['device_id']),
+            },
             receipt_accessories: {
               type: 'array',
               items: { type: 'string', enum: ACCESSORIES },
@@ -649,7 +665,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     async (req) => {
       const { id } = req.params;
       const [rows] = await pool.query<RowDataPacket[]>(
-        'SELECT status, request_type, issued_at, signed_file FROM device_requests WHERE id = ?',
+        'SELECT status, request_type, quantity, issued_at, signed_file FROM device_requests WHERE id = ?',
         [id],
       );
       const row = rows[0];
@@ -673,6 +689,17 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       // ใบอัพเกรด/คืนเป็นเครื่องที่ผู้ขอถืออยู่ ไม่เลือกจากคลัง
       const fromStock = !HELD_DEVICE_TYPES.includes(row.request_type);
       const deviceId = fromStock ? (req.body.receipt_device_id ?? null) : null;
+      // ขอหลายเครื่อง: เลือกจากคลังให้ครบตามจำนวน (เครื่องแรก + เครื่องเพิ่ม) ไม่ซ้ำกัน
+      const quantity = fromStock ? Math.max(1, row.quantity ?? 1) : 1;
+      const extraIds = (req.body.receipt_items ?? []).map((i) => i.device_id);
+      if (quantity > 1) {
+        if (!deviceId || extraIds.length !== quantity - 1) {
+          throw badRequest(`ใบนี้ขอ ${quantity} เครื่อง กรุณาเลือกอุปกรณ์จากคลังให้ครบ ${quantity} เครื่อง`);
+        }
+        if (new Set([deviceId, ...extraIds]).size !== quantity) throw badRequest('เลือกอุปกรณ์ซ้ำกัน');
+      } else if (extraIds.length > 0) {
+        throw badRequest('ใบนี้ขอ 1 เครื่อง เลือกได้เครื่องเดียว');
+      }
       // อุปกรณ์เสริม (ไม่ได้ติ๊ก = NULL) ใบอัพเกรดติ๊กได้ด้วย เช่น ส่งมอบ Adapter ใหม่ · ใบคืน = ที่ได้รับคืน
       const accessories = (req.body.receipt_accessories ?? []).join(',') || null;
       // ผลการรับมอบใช้กับใบคืนเท่านั้น (ใบอื่นเว้นช่องให้ติ๊กเองในใบ)
@@ -681,6 +708,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       const issuer = req.user ? `${req.user.first_name} ${req.user.last_name}` : null;
       await withTransaction(async (conn) => {
         if (deviceId) await assertDeviceFree(conn, deviceId, id, true);
+        for (const extraId of extraIds) await assertDeviceFree(conn, extraId, id, true);
         const [res] = await conn.execute<ResultSetHeader>(
           `UPDATE device_requests
            SET issued_by = ?, issued_by_name = ?, issued_at = NOW(),
@@ -698,6 +726,20 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           ],
         );
         if (res.affectedRows === 0) throw conflict('ใบนี้ถูกดำเนินการไปแล้ว');
+        // เครื่องเพิ่ม: เก็บข้อมูลเครื่อง ณ ตอนออกใบ (แก้ใบ = แทนที่ทั้งชุด)
+        await conn.execute('DELETE FROM device_request_items WHERE request_id = ?', [id]);
+        for (const [i, extraId] of extraIds.entries()) {
+          await conn.execute(
+            `INSERT INTO device_request_items (request_id, item_no, device_id, device_name, brand, model, serial, code, spec)
+             SELECT ?, ?, id, LEFT(COALESCE(device_name, NULLIF(TRIM(CONCAT_WS(' ', brand, model)), ''), device_type), 150),
+                    brand, model, serial_number, asset_code,
+                    -- สเปคแบบเดียวกับที่หน้าเว็บเติมให้เครื่องแรก (CPU, การ์ดจอ, RAM, ดิสก์)
+                    LEFT(NULLIF(CONCAT_WS(', ', NULLIF(TRIM(cpu), ''), NULLIF(TRIM(vga), ''),
+                                          NULLIF(TRIM(ram), ''), NULLIF(TRIM(hdd), '')), ''), 255)
+               FROM devices WHERE id = ?`,
+            [id, i + 2, extraId],
+          );
+        }
       });
       // ออกใบครั้งแรก: บอกผู้ขอให้พิมพ์ไปเซ็น (แก้รายละเอียดภายหลังไม่ต้องแจ้งซ้ำ)
       if (!row.issued_at) {
@@ -783,6 +825,11 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         // อุปกรณ์ที่เลือกไว้ตอนออกใบต้องยังว่างอยู่ (อาจถูกจับคู่ให้คนอื่น/ใบอื่นไประหว่างรอ)
         if (status === 'APPROVED' && row.receipt_device_id) {
           await assertDeviceFree(conn, row.receipt_device_id, id, false);
+          const [extras] = await conn.query<RowDataPacket[]>(
+            'SELECT device_id FROM device_request_items WHERE request_id = ? ORDER BY item_no',
+            [id],
+          );
+          for (const x of extras) await assertDeviceFree(conn, x.device_id, id, false);
         }
         // ใบอัพเกรดที่เลือกจากรายชื่อ: ผู้ขอต้องยังถือเครื่องอยู่ (อาจคืนหรือย้ายไปอยู่กับคนอื่นแล้ว)
         // ล็อกการจับคู่ไว้ กันบันทึกคืนพร้อมกับอนุมัติ
@@ -1171,7 +1218,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         `UPDATE device_requests
             SET status = 'CANCELLED', cancelled_at = NOW(), review_note = ?,
                 reviewed_by = ?, reviewed_by_name = ?, reviewed_at = NOW()
-          WHERE id = ? AND status = 'APPROVED' AND NOT ${PAIRED_SQL}`,
+          WHERE id = ? AND status = 'APPROVED' AND NOT ${ANY_PAIRED_SQL}`,
         [note, req.user?.id ?? null, reviewer, id],
       );
       if (res.affectedRows === 0) throw conflict('ใบนี้จับคู่อุปกรณ์ไปแล้ว ยกเลิกไม่ได้');

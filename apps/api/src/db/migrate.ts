@@ -531,6 +531,31 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       }
     },
   },
+  {
+    // ใบเบิก/ยืมที่ขอหลายเครื่อง: เครื่องที่ 2 เป็นต้นไป (ตรงกับ database/init/01-schema.sql)
+    name: 'device_request_items',
+    sql: `
+      CREATE TABLE IF NOT EXISTS device_request_items (
+        id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        request_id  INT UNSIGNED NOT NULL,
+        item_no     TINYINT UNSIGNED NOT NULL,
+        device_id   INT UNSIGNED NOT NULL,
+        device_name VARCHAR(150) NULL,
+        brand       VARCHAR(100) NULL,
+        model       VARCHAR(100) NULL,
+        serial      VARCHAR(100) NULL,
+        code        VARCHAR(100) NULL,
+        spec        VARCHAR(255) NULL,
+        created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_request_item (request_id, item_no),
+        KEY idx_request_items_device (device_id),
+        CONSTRAINT fk_request_item_request FOREIGN KEY (request_id) REFERENCES device_requests(id) ON DELETE CASCADE
+      )`,
+    // DB ที่สร้างตารางนี้ก่อนมีคอลัมน์สเปค
+    run: async () => {
+      await addColumnIfMissing('device_request_items', 'spec', 'VARCHAR(255) NULL AFTER code');
+    },
+  },
 ];
 
 /**

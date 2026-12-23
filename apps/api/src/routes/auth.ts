@@ -19,6 +19,7 @@ import { withTransaction } from '../lib/sql';
 import { logActivity } from '../lib/activity';
 import { decryptRow } from '../lib/crypto';
 import { cleanBody } from '../lib/text';
+import { DEV_LOGIN, ensureDevEmployee } from '../lib/dev-login';
 import {
   SETUP_SESSION_TTL_SEC,
   assertSetupCode,
@@ -326,6 +327,18 @@ const authRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(201).send({ ok: true });
     },
   );
+
+  /* ------------- ทางเข้าพิเศษตอน dev (ข้าม LINE) ดู lib/dev-login.ts ------------- */
+  app.get('/dev-login', async () => ({ available: DEV_LOGIN }));
+
+  app.post('/dev-login', async (req, reply) => {
+    // ปิดอยู่ = ทำเหมือนไม่มี route นี้
+    if (!DEV_LOGIN) throw new HttpError(404, 'Not Found');
+    const employee = await ensureDevEmployee();
+    await startSession(reply, employee.id);
+    await logActivity(req, employee, 'LOGIN', 'เข้าสู่ระบบแบบ dev (ข้าม LINE)');
+    return { ok: true };
+  });
 
   /* ------------------------------ ผู้ใช้ปัจจุบัน ------------------------------ */
   app.get('/me', async (req) => {

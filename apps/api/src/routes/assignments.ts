@@ -17,6 +17,7 @@ import {
   text,
 } from '../lib/schema';
 import { docName } from '../lib/request-doc';
+import { REQUEST_DEVICE_SQL, devicePairedSql } from '../lib/request-sql';
 import { insertRow, updateRow, withTransaction } from '../lib/sql';
 import { requireReason } from '../lib/text';
 
@@ -127,12 +128,12 @@ const assertRequestDocsComplete = async (
     // ใบเบิกแบบใหม่ (issued_at) ต้องมีแค่ใบเบิกที่เซ็น ใบเก่าต้องมีใบรับที่เซ็นด้วย
     `SELECT request_no, request_type, signed_file IS NOT NULL AS has_signed,
             (issued_at IS NOT NULL OR receipt_file IS NOT NULL) AS has_receipt
-       FROM device_requests
-      WHERE status = 'APPROVED' AND receipt_device_id = ? AND employee_id = ?
+       FROM ${REQUEST_DEVICE_SQL} x JOIN device_requests ON device_requests.id = x.request_id
+      WHERE status = 'APPROVED' AND employee_id = ?
         AND (signed_file IS NULL OR (issued_at IS NULL AND receipt_file IS NULL))
         AND docs_waived_at IS NULL
       LIMIT 1`,
-    [deviceId, employeeId],
+    [deviceId, deviceId, employeeId],
   );
   if (rows.length === 0) return;
   const doc = docName(rows[0].request_type);
@@ -147,28 +148,26 @@ const assertRequestDocsComplete = async (
 /**
  * จับคู่โดยไม่อ้างใบ (เช่น IT เพิ่มเครื่องเองที่หน้าจับคู่): หาใบเบิก/ยืมที่อนุมัติแล้ว
  * ที่ IT เลือกเครื่องนี้ให้พนักงานคนนี้และยังไม่เคยจับคู่ แล้วผูกให้เอง กำหนดคืนของใบยืมจะได้ไม่หาย
- * ยังไม่เคยจับคู่ = ไม่มีการจับคู่ที่อ้างใบนี้ และ (ใบก่อนมี request_id) ไม่มีการจับคู่ของเครื่อง+คนนี้ตั้งแต่วันอนุมัติ
+ * ยังไม่เคยจับคู่ = ไม่มีการจับคู่เครื่องนี้ที่อ้างใบนี้ และ (ใบก่อนมี request_id) ไม่มีการจับคู่ของเครื่อง+คนนี้ตั้งแต่วันอนุมัติ
+ * ใบที่ขอหลายเครื่อง: เครื่องนี้เป็นเครื่องแรกหรือเครื่องเพิ่มของใบก็ได้
  */
 const findUnpairedRequest = async (conn: PoolConnection, deviceId: number, employeeId: number) => {
   const [rows] = await conn.query<RowDataPacket[]>(
     `SELECT r.id
-       FROM device_requests r
-      WHERE r.status = 'APPROVED' AND r.receipt_device_id = ? AND r.employee_id = ?
+       FROM ${REQUEST_DEVICE_SQL} x JOIN device_requests r ON r.id = x.request_id
+      WHERE r.status = 'APPROVED' AND r.employee_id = ?
         AND r.request_type <> 'RETURN'
-        AND NOT EXISTS (SELECT 1 FROM device_assignments a WHERE a.request_id = r.id)
-        AND NOT EXISTS (SELECT 1 FROM device_assignments a
-                         WHERE a.device_id = r.receipt_device_id AND a.employee_id = r.employee_id
-                           AND a.assigned_at >= DATE(COALESCE(r.reviewed_at, r.created_at)))
+        AND NOT ${devicePairedSql('x.device_id', 'r')}
       ORDER BY r.reviewed_at DESC, r.id DESC
       LIMIT 1`,
-    [deviceId, employeeId],
+    [deviceId, deviceId, employeeId],
   );
   return (rows[0]?.id as number | undefined) ?? null;
 };
 
 /**
  * ใบขอที่อ้างถึงต้องอนุมัติแล้ว เป็นของพนักงานคนนี้ IT เลือกอุปกรณ์ชิ้นนี้ไว้ตอนออกใบ
- * และยังไม่เคยถูกใช้จับคู่ (ใบหนึ่งจับคู่ได้ครั้งเดียว แม้การจับคู่เดิมคืนไปแล้ว)
+ * และเครื่องนี้ยังไม่เคยถูกจับคู่ตามใบนี้ (เครื่องหนึ่งของใบจับคู่ได้ครั้งเดียว แม้การจับคู่เดิมคืนไปแล้ว)
  * คืนกำหนดคืนของการจับคู่: ใบยืม = ค่าที่ IT แก้ตอนจับคู่ หรือกำหนดคืนตามใบ ใบอื่น = null
  */
 const requestDueDate = async (
@@ -182,11 +181,13 @@ const requestDueDate = async (
   // ล็อกใบไว้ กัน IT อีกคนยกเลิกใบนี้พร้อมกับจับคู่
   const [rows] = await conn.query<RowDataPacket[]>(
     `SELECT request_no, request_type, DATE_FORMAT(return_due, '%Y-%m-%d') AS return_due,
-            EXISTS (SELECT 1 FROM device_assignments a WHERE a.request_id = r.id) AS paired
+            EXISTS (SELECT 1 FROM device_assignments a WHERE a.request_id = r.id AND a.device_id = ?) AS paired
        FROM device_requests r
-      WHERE id = ? AND status = 'APPROVED' AND receipt_device_id = ? AND employee_id = ?
+      WHERE id = ? AND status = 'APPROVED' AND employee_id = ?
+        AND (receipt_device_id = ?
+             OR EXISTS (SELECT 1 FROM device_request_items i WHERE i.request_id = r.id AND i.device_id = ?))
         FOR UPDATE`,
-    [requestId, deviceId, employeeId],
+    [deviceId, requestId, employeeId, deviceId, deviceId],
   );
   const r = rows[0];
   if (!r) throw badRequest('ใบขอที่อ้างถึงไม่ตรงกับอุปกรณ์/พนักงาน หรือยังไม่อนุมัติ');

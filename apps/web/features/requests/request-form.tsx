@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  MAX_QUANTITY,
   createDeviceRequest,
   type DeviceRequest,
   type BlankableRequestField,
@@ -130,6 +131,10 @@ export function RequestForm({
   const isRepair = form.request_type === "REPAIR";
   // ไม่มีวันที่ต้องการใช้งาน/โปรแกรม
   const noUsage = isReturn || isRepair;
+  // เบิก/ยืมขอได้หลายเครื่องในใบเดียว (IT เลือกเครื่องให้ครบตอนออกใบ) ใบอื่นผูกกับเครื่องที่ถืออยู่ = 1 เครื่อง
+  const multiDevice = form.request_type === "WITHDRAW" || isBorrow;
+  const quantity = Number(form.quantity);
+  const quantityValid = Number.isInteger(quantity) && quantity >= 1 && quantity <= MAX_QUANTITY;
   const pickHeld = isUpgrade || isReturn || isRepair;
   const myDevices = profile.devices;
   const upgradeManual = isUpgrade && (myDevices.length === 0 || form.upgrade_manual);
@@ -183,7 +188,7 @@ export function RequestForm({
     upgrade_device_name: upgradeManual ? manualName : null,
     upgrade_device_serial: upgradeManual ? manualSerial : null,
     // ขอคืน: ไม่มีวันที่ต้องการใช้งาน/โปรแกรม (ช่องในใบเว้นว่าง) แต่มีจำนวนและกำหนดคืน
-    quantity: isRepair ? null : form.quantity ? Number(form.quantity) : null,
+    quantity: isRepair ? null : multiDevice ? quantity : 1,
     needed_date: noUsage ? null : form.needed_date || null,
     // กำหนดคืน: ขอยืม = วันที่ต้องคืน, ขอคืน = วันที่จะนำเครื่องมาคืน
     return_due: isBorrow || isReturn ? form.return_due || null : null,
@@ -233,6 +238,10 @@ export function RequestForm({
       }
       // ไม่มีเอกสาร ส่งเลย
       void sendRepair();
+      return;
+    }
+    if (multiDevice && !quantityValid) {
+      setError(`จำนวนต้องเป็นจำนวนเต็ม 1 ถึง ${MAX_QUANTITY} เครื่อง`);
       return;
     }
     if ((isBorrow || isReturn) && !form.return_due) {
@@ -338,6 +347,7 @@ export function RequestForm({
       issued_at: null,
       issued_by_name: null,
       receipt_device_id: null,
+      receipt_items: null,
       receipt_device_name: null,
       receipt_brand: null,
       receipt_model: null,
@@ -605,16 +615,24 @@ export function RequestForm({
                 )}
               </div>
             )}
-            {/* ใบหนึ่งจับคู่/คืนได้เครื่องเดียว จึงแก้จำนวนไม่ได้ */}
-            {!isRepair && (
-            <Field
-              label={
-                isReturn ? "จำนวน (ใบละ 1 เครื่อง)" : "จำนวน (ใบละ 1 เครื่อง ถ้าต้องการเพิ่มให้ส่งทีละใบ)"
-              }
-            >
-              <TextInput type="number" value={form.quantity} disabled readOnly />
-            </Field>
-            )}
+            {/* เบิก/ยืมเลือกจำนวนได้ 1-10 เครื่อง · คืน/อัพเกรดผูกกับเครื่องที่ถืออยู่ = ใบละ 1 เครื่อง */}
+            {!isRepair &&
+              (multiDevice ? (
+                <Field label={`จำนวน (1-${MAX_QUANTITY} เครื่อง)`} required>
+                  <TextInput
+                    type="number"
+                    min={1}
+                    max={MAX_QUANTITY}
+                    step={1}
+                    required
+                    {...field("quantity")}
+                  />
+                </Field>
+              ) : (
+                <Field label="จำนวน (ใบละ 1 เครื่อง)">
+                  <TextInput type="number" value="1" disabled readOnly />
+                </Field>
+              ))}
             {!noUsage && (
               <Field label="วันที่ต้องการใช้งาน">
                 <TextInput type="date" min={today()} {...field("needed_date")} />

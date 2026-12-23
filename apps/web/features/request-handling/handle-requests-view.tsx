@@ -27,6 +27,7 @@ import {
   type SpecField,
   type UpgradeDevice,
   isManualUpgradeDevice,
+  requestDeviceIds,
   upgradeDeviceText,
 } from "@/lib/api";
 import {
@@ -76,6 +77,7 @@ import {
 import { DocsWaivedInfo, ReviewInfo } from "@/features/requests/review-info";
 import { RequestDocModal } from "@/features/requests/request-doc-modal";
 import { ReturnOnBehalfDialog } from "@/features/request-handling/return-on-behalf-dialog";
+import { ExtraDevicesFields } from "@/features/request-handling/extra-devices-fields";
 import {
   DocStatusPill,
   StepBar,
@@ -427,6 +429,8 @@ export function HandleRequestsView({
   const [receipt, setReceipt] = useState<ReceiptForm>(EMPTY_RECEIPT);
   // อุปกรณ์ในคลังที่เลือกใส่ใบเบิก (null = พิมพ์เอง)
   const [receiptDevice, setReceiptDevice] = useState<Device | null>(null);
+  // ใบที่ขอหลายเครื่อง: เครื่องที่ 2..N ที่เลือกจากคลัง (null = ยังไม่เลือก)
+  const [extraDevices, setExtraDevices] = useState<(Device | null)[]>([]);
   // อุปกรณ์เสริมที่ส่งมอบพร้อมเครื่อง
   const [accessories, setAccessories] = useState<Accessory[]>([]);
   // ใบคืน: ผลการรับมอบ (null = เว้นให้ติ๊กเองในใบ)
@@ -490,6 +494,14 @@ export function HandleRequestsView({
   const openIssue = (request: DeviceRequest) => {
     setIssuing(request);
     setError(null);
+    // ขอหลายเครื่อง (เบิก/ยืม): ช่องเลือกเครื่องที่ 2..N ตั้งต้นจากที่เลือกไว้ตอนออกใบครั้งก่อน
+    const extraCount = isHeldDeviceRequest(request) ? 0 : Math.max(0, (request.quantity ?? 1) - 1);
+    setExtraDevices(
+      Array.from({ length: extraCount }, (_, i) => {
+        const item = request.receipt_items?.find((x) => x.item_no === i + 2);
+        return (item && freeDevices.find((d) => d.id === item.device_id)) ?? null;
+      }),
+    );
     setAccessories(request.receipt_accessories ?? []);
     setReceiptResult(request.receipt_result ?? null);
     if (request.issued_at) {
@@ -540,7 +552,7 @@ export function HandleRequestsView({
           r.receipt_device_id &&
           r.id !== issuing?.id,
       )
-      .map((r) => [r.receipt_device_id as number, r.request_no]),
+      .flatMap((r) => requestDeviceIds(r).map((id) => [id, r.request_no] as const)),
   );
 
   const saved = (updated: DeviceRequest) =>
@@ -561,6 +573,11 @@ export function HandleRequestsView({
       setError("กรุณากรอกชื่ออุปกรณ์");
       return;
     }
+    // ขอหลายเครื่อง: ทุกเครื่องต้องเลือกจากคลัง
+    if (extraDevices.length > 0 && (!receiptDevice || extraDevices.some((d) => !d))) {
+      setError(`ใบนี้ขอ ${extraDevices.length + 1} เครื่อง กรุณาเลือกอุปกรณ์จากคลังให้ครบทุกเครื่อง`);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -570,6 +587,7 @@ export function HandleRequestsView({
           receipt_device_id: isHeldDeviceRequest(issuing)
             ? null
             : (receiptDevice?.id ?? null),
+          receipt_items: extraDevices.map((d) => ({ device_id: d!.id })),
           receipt_accessories: accessories,
           receipt_result: isReturn ? receiptResult : null,
         }),
@@ -1559,6 +1577,16 @@ export function HandleRequestsView({
               )
             }
           />
+          {extraDevices.length > 0 && (
+            <ExtraDevicesFields
+              devices={freeDevices}
+              preferType={issuing.device_type}
+              takenBy={takenBy}
+              first={receiptDevice}
+              value={extraDevices}
+              onChange={setExtraDevices}
+            />
+          )}
         </ConfirmDialog>
       )}
     </>

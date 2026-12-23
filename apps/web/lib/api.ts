@@ -412,6 +412,16 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
 export const logout = () => send<void>("POST", "/auth/logout");
 
+/** ทางเข้าพิเศษตอน dev (API ตั้ง DEV_LOGIN=true) */
+export async function getDevLoginAvailable(): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/auth/dev-login`, { cache: "no-store" });
+  if (!res.ok) return false;
+  return ((await res.json()) as { available: boolean }).available;
+}
+
+/** เข้าเป็นพนักงาน IT ทดสอบ (dev) ได้ cookie session เหมือน log in ด้วย LINE */
+export const devLogin = () => send<{ ok: boolean }>("POST", "/auth/dev-login");
+
 /** ตั้งค่าระบบครั้งแรกได้ไหม (ยังไม่มีพนักงาน IT และตั้ง SETUP_CODE ไว้) */
 export async function getSetupAvailable(): Promise<boolean> {
   const res = await fetch(`${API_BASE}/auth/setup`, { cache: "no-store" });
@@ -641,6 +651,8 @@ export type DeviceRequest = {
   receipt_serial: string | null;
   receipt_code: string | null;
   receipt_spec: string | null;
+  /** ขอหลายเครื่อง: เครื่องที่ 2 เป็นต้นไปที่ IT เลือกจากคลังตอนออกใบ (null = ใบเครื่องเดียว) */
+  receipt_items: ReceiptItem[] | null;
   /** อุปกรณ์เสริมที่ส่งมอบพร้อมเครื่อง (ติ๊กตอนออกใบเบิก) */
   receipt_accessories: Accessory[];
   /** ผลการรับมอบ (ใบคืน: IT ตรวจเครื่องที่ได้รับคืน) null = เว้นให้ติ๊กเองในใบ */
@@ -773,6 +785,29 @@ export type ReceiptInput = Pick<
 /** อุปกรณ์เสริมในส่วนรับมอบของใบเบิก */
 export type Accessory = "ADAPTER" | "MOUSE" | "KEYBOARD" | "BAG";
 
+/** เครื่องเพิ่มในใบที่ขอหลายเครื่อง (ข้อมูลเครื่อง ณ ตอนออกใบ) */
+export type ReceiptItem = {
+  /** ลำดับเครื่องในใบ เริ่มที่ 2 (เครื่องที่ 1 = ช่อง receipt_*) */
+  item_no: number;
+  device_id: number;
+  device_name: string | null;
+  brand: string | null;
+  model: string | null;
+  serial: string | null;
+  code: string | null;
+  /** สเปคย่อ (CPU, การ์ดจอ, RAM, ดิสก์) */
+  spec: string | null;
+};
+
+/** เบิก/ยืมขอได้หลายเครื่องในใบเดียว (ตรงกับ MAX_QUANTITY ของ API) */
+export const MAX_QUANTITY = 10;
+
+/** เครื่องทั้งหมดในใบที่ IT เลือกจากคลัง (เครื่องแรก + เครื่องเพิ่ม) */
+export const requestDeviceIds = (r: Pick<DeviceRequest, "receipt_device_id" | "receipt_items">) =>
+  r.receipt_device_id
+    ? [r.receipt_device_id, ...(r.receipt_items ?? []).map((i) => i.device_id)]
+    : [];
+
 /** ช่อง "ผลการรับมอบ" ในใบ: ครบถ้วน / ไม่ครบ / พบปัญหา */
 export type ReceiptResult = "COMPLETE" | "INCOMPLETE" | "PROBLEM";
 
@@ -781,6 +816,8 @@ export const issueDeviceRequest = (
   id: number,
   detail: ReceiptInput & {
     receipt_device_id: number | null;
+    /** ขอหลายเครื่อง: เครื่องที่ 2 เป็นต้นไป */
+    receipt_items?: { device_id: number }[];
     receipt_accessories: Accessory[];
     receipt_result?: ReceiptResult | null;
   },
