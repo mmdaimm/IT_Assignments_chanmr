@@ -71,6 +71,7 @@ const REQUEST_TYPES: { value: NewRequestType; label: string; disabled?: boolean 
   { value: "UPGRADE", label: "ขออัพเกรด" },
   { value: "BORROW", label: "ขอยืม" },
   { value: "RETURN", label: "ขอคืน" },
+  { value: "REPAIR", label: "แจ้งซ่อม" },
   { value: "TRANSFER", label: "ขอโอนย้าย", disabled: true },
 ];
 
@@ -90,8 +91,8 @@ export function RequestForm({
   settings: SettingOption[];
   /** ตำแหน่งจากใบขอเบิกล่าสุดของผู้ใช้ (ไม่ต้องพิมพ์ซ้ำทุกครั้ง) */
   defaultPosition?: string | null;
-  /** มาจากหน้าสแกน QR: ขอคืน/ขออัพเกรดเครื่องที่สแกน */
-  initialType?: "RETURN" | "UPGRADE";
+  /** มาจากหน้าสแกน QR: ขอคืน/ขออัพเกรด/แจ้งซ่อมเครื่องที่สแกน */
+  initialType?: "RETURN" | "UPGRADE" | "REPAIR";
   initialDeviceId?: string;
 }) {
   // เครื่องที่ส่งมาต้องเป็นเครื่องที่ผู้ใช้ถืออยู่ ไม่งั้นใช้ฟอร์มปกติ
@@ -110,6 +111,8 @@ export function RequestForm({
   // แจ้งเตือนข้อความยาวเกิน (ออกเอกสารไม่ได้จนกว่าจะแก้)
   const [tooLong, setTooLong] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // แจ้งซ่อมสำเร็จ (ไม่มีเอกสาร จึงอยู่หน้าเดิมแล้วบอกเลขที่ใบ)
+  const [sentRepair, setSentRepair] = useState<string | null>(null);
   // ช่องข้อมูลผู้ขอที่เลือกเว้นว่างไว้เขียนเองบนกระดาษ
   const [blanks, setBlanks] = useState<BlankableRequestField[]>([]);
   const toggleBlank = (key: BlankableRequestField) =>
@@ -123,7 +126,11 @@ export function RequestForm({
   // ขอคืน: เลือกอุปกรณ์ที่ถืออยู่เหมือนอัพเกรด แต่ไม่มีแบบกรอกเอง
   const isReturn = form.request_type === "RETURN";
   const isBorrow = form.request_type === "BORROW";
-  const pickHeld = isUpgrade || isReturn;
+  // แจ้งซ่อม: เลือกเครื่องที่ถืออยู่ + บอกอาการ ไม่มีเอกสาร (ส่งแล้วรอ IT รับเรื่อง)
+  const isRepair = form.request_type === "REPAIR";
+  // ไม่มีวันที่ต้องการใช้งาน/โปรแกรม
+  const noUsage = isReturn || isRepair;
+  const pickHeld = isUpgrade || isReturn || isRepair;
   const myDevices = profile.devices;
   const upgradeManual = isUpgrade && (myDevices.length === 0 || form.upgrade_manual);
   const manualName = nullIfBlank(form.upgrade_device_name);
@@ -147,7 +154,9 @@ export function RequestForm({
   // เครื่องที่ขอคืน/อัพเกรดไม่ได้ตอนนี้ (ตรงกับที่ API ตรวจ) คืนเหตุผล หรือ null = เลือกได้
   // ขอคืน: มีใบขอคืนค้างอยู่ หรือมีใบขออัพเกรดรออนุมัติ · ขออัพเกรด: มีใบขอคืนค้างอยู่
   const heldLock = (d: (typeof myDevices)[number]) =>
-    d.open_return_no
+    isRepair
+      ? null
+      : d.open_return_no
       ? `มีใบขอคืนค้างอยู่ ${d.open_return_no}`
       : isReturn && d.open_upgrade_no
         ? `มีใบขออัพเกรดรออนุมัติ ${d.open_upgrade_no}`
@@ -174,12 +183,12 @@ export function RequestForm({
     upgrade_device_name: upgradeManual ? manualName : null,
     upgrade_device_serial: upgradeManual ? manualSerial : null,
     // ขอคืน: ไม่มีวันที่ต้องการใช้งาน/โปรแกรม (ช่องในใบเว้นว่าง) แต่มีจำนวนและกำหนดคืน
-    quantity: form.quantity ? Number(form.quantity) : null,
-    needed_date: isReturn ? null : form.needed_date || null,
+    quantity: isRepair ? null : form.quantity ? Number(form.quantity) : null,
+    needed_date: noUsage ? null : form.needed_date || null,
     // กำหนดคืน: ขอยืม = วันที่ต้องคืน, ขอคืน = วันที่จะนำเครื่องมาคืน
     return_due: isBorrow || isReturn ? form.return_due || null : null,
     details: nullIfBlank(form.details),
-    programs: isReturn ? null : nullIfBlank(form.programs),
+    programs: noUsage ? null : nullIfBlank(form.programs),
     blank_fields: blanks,
   });
 
@@ -187,7 +196,7 @@ export function RequestForm({
   const overLimit = (
     [
       ["รายละเอียด", form.details],
-      ["โปรแกรมที่ต้องใช้งาน", isReturn ? "" : form.programs],
+      ["โปรแกรมที่ต้องใช้งาน", noUsage ? "" : form.programs],
     ] as const
   )
     .filter(([, v]) => v.trim().length > REQUEST_TEXT_MAX)
@@ -209,12 +218,21 @@ export function RequestForm({
       setError(`อุปกรณ์นี้${heldLockText} จึง${isReturn ? "ขอคืน" : "ขออัพเกรด"}ไม่ได้`);
       return;
     }
-    if (isReturn && !upgradeDevice) {
+    if ((isReturn || isRepair) && !upgradeDevice) {
       setError(
         myDevices.length === 0
-          ? "คุณไม่มีอุปกรณ์ที่ถืออยู่ในระบบ จึงส่งใบขอคืนไม่ได้"
-          : "กรุณาเลือกอุปกรณ์ที่ต้องการคืน",
+          ? `คุณไม่มีอุปกรณ์ที่ถืออยู่ในระบบ จึง${isRepair ? "แจ้งซ่อม" : "ส่งใบขอคืน"}ไม่ได้`
+          : `กรุณาเลือกอุปกรณ์ที่ต้องการ${isRepair ? "แจ้งซ่อม" : "คืน"}`,
       );
+      return;
+    }
+    if (isRepair) {
+      if (!form.details.trim()) {
+        setError("กรุณาระบุอาการหรือปัญหาที่พบ");
+        return;
+      }
+      // ไม่มีเอกสาร ส่งเลย
+      void sendRepair();
       return;
     }
     if ((isBorrow || isReturn) && !form.return_due) {
@@ -228,6 +246,21 @@ export function RequestForm({
     }
     setPreviewing(true);
     window.scrollTo({ top: 0 });
+  };
+
+  const sendRepair = async () => {
+    setSaving(true);
+    setSentRepair(null);
+    try {
+      const created = await createDeviceRequest(toInput());
+      setForm(initialForm);
+      setSentRepair(created.request_no);
+      router.refresh();
+    } catch (err) {
+      setError(errorMessage(err, "แจ้งซ่อมไม่สำเร็จ"));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const backToForm = () => {
@@ -299,6 +332,9 @@ export function RequestForm({
       reupload_note: null,
       reupload_by_name: null,
       reupload_at: null,
+      repair_accepted_at: null,
+      repair_accepted_by_name: null,
+      on_behalf_by_name: null,
       issued_at: null,
       issued_by_name: null,
       receipt_device_id: null,
@@ -437,7 +473,10 @@ export function RequestForm({
                       value={t}
                       checked={checked}
                       disabled={disabled}
-                      onChange={() => set("request_type", t)}
+                      onChange={() => {
+                        set("request_type", t);
+                        setSentRepair(null);
+                      }}
                       className="accent-primary"
                     />
                     {label}
@@ -473,9 +512,15 @@ export function RequestForm({
                   />
                 </Field>
               </>
-            ) : pickHeld && !(isReturn && myDevices.length === 0) ? (
+            ) : pickHeld && !(noUsage && myDevices.length === 0) ? (
               <Field
-                label={isReturn ? "อุปกรณ์ที่ต้องการคืน" : "อุปกรณ์ที่ต้องการอัพเกรด"}
+                label={
+                  isReturn
+                    ? "อุปกรณ์ที่ต้องการคืน"
+                    : isRepair
+                      ? "อุปกรณ์ที่ต้องการแจ้งซ่อม"
+                      : "อุปกรณ์ที่ต้องการอัพเกรด"
+                }
                 required
                 className="sm:col-span-2"
               >
@@ -511,9 +556,9 @@ export function RequestForm({
                   />
                 )}
               </Field>
-            ) : isReturn ? (
+            ) : noUsage ? (
               <p className="rounded-lg border border-amber-500/40 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-800 sm:col-span-2 lg:col-span-4 dark:bg-amber-500/10 dark:text-amber-300">
-                คุณไม่มีอุปกรณ์ที่ถืออยู่ในระบบ จึงส่งใบขอคืนไม่ได้ หากถืออุปกรณ์ของบริษัทอยู่กรุณาติดต่อทีม IT
+                คุณไม่มีอุปกรณ์ที่ถืออยู่ในระบบ จึง{isRepair ? "แจ้งซ่อม" : "ส่งใบขอคืน"}ไม่ได้ หากถืออุปกรณ์ของบริษัทอยู่กรุณาติดต่อทีม IT
               </p>
             ) : (
               <Field label="ประเภทอุปกรณ์" required>
@@ -561,6 +606,7 @@ export function RequestForm({
               </div>
             )}
             {/* ใบหนึ่งจับคู่/คืนได้เครื่องเดียว จึงแก้จำนวนไม่ได้ */}
+            {!isRepair && (
             <Field
               label={
                 isReturn ? "จำนวน (ใบละ 1 เครื่อง)" : "จำนวน (ใบละ 1 เครื่อง ถ้าต้องการเพิ่มให้ส่งทีละใบ)"
@@ -568,7 +614,8 @@ export function RequestForm({
             >
               <TextInput type="number" value={form.quantity} disabled readOnly />
             </Field>
-            {!isReturn && (
+            )}
+            {!noUsage && (
               <Field label="วันที่ต้องการใช้งาน">
                 <TextInput type="date" min={today()} {...field("needed_date")} />
               </Field>
@@ -586,13 +633,18 @@ export function RequestForm({
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label={<>รายละเอียด <Counter value={form.details} /></>}>
+            <Field
+              label={<>{isRepair ? "อาการ / ปัญหาที่พบ" : "รายละเอียด"} <Counter value={form.details} /></>}
+              required={isRepair}
+            >
               <textarea
                 rows={4}
                 maxLength={REQUEST_TEXT_MAX}
                 aria-invalid={form.details.trim().length > REQUEST_TEXT_MAX}
                 placeholder={
-                  isUpgrade
+                  isRepair
+                    ? "เช่น เปิดไม่ติด, จอมีเส้น, แบตเตอรี่เสื่อม ชาร์จไม่เข้า (บอกว่าเริ่มเป็นเมื่อไร และเป็นตลอดหรือบางครั้ง)"
+                    : isUpgrade
                     ? "เช่น ต้องการเพิ่ม RAM เป็น 32 GB เพราะเครื่องช้าเวลาเปิดโปรแกรมออกแบบ"
                     : isReturn
                       ? "เหตุผลที่คืน เช่น ลาออก, ยืมครบกำหนด, ไม่ได้ใช้งานแล้ว และสภาพเครื่อง/อุปกรณ์เสริมที่นำมาคืน"
@@ -604,7 +656,7 @@ export function RequestForm({
                 {...field("details")}
               />
             </Field>
-            {!isReturn && (
+            {!noUsage && (
             <Field label={<>โปรแกรมที่ต้องใช้งาน <Counter value={form.programs} /></>}>
               <textarea
                 rows={4}
@@ -619,6 +671,15 @@ export function RequestForm({
           </div>
 
           <FormError>{error}</FormError>
+          {sentRepair && (
+            <p
+              role="status"
+              className="rounded-lg border border-emerald-500/30 bg-emerald-50 px-4 py-2.5 text-[13px] text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300"
+            >
+              ส่งใบแจ้งซ่อม <span className="font-semibold">{sentRepair}</span> แล้ว รอฝ่าย IT รับเรื่อง
+              ติดตามสถานะได้ที่ตาราง &quot;ใบขอของฉัน&quot; ด้านล่าง
+            </p>
+          )}
 
           <div className="flex justify-end gap-2 border-t border-border pt-4">
             <button
@@ -627,6 +688,7 @@ export function RequestForm({
                 setForm(initialForm);
                 setBlanks([]);
                 setError(null);
+                setSentRepair(null);
               }}
               disabled={saving}
               className="h-10 rounded-lg border border-border px-4 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
@@ -635,9 +697,10 @@ export function RequestForm({
             </button>
             <button
               type="submit"
+              disabled={saving}
               className="h-10 rounded-lg bg-primary px-5 text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-50"
             >
-              ดูตัวอย่างเอกสาร
+              {isRepair ? (saving ? "กำลังส่ง..." : "ส่งใบแจ้งซ่อม") : "ดูตัวอย่างเอกสาร"}
             </button>
           </div>
         </div>

@@ -19,7 +19,9 @@ import {
   approvalDisplay,
   canUploadSigned,
   docName,
+  docStatusLabel,
   docStatusOf,
+  isRepair,
   hasReceipt,
 } from "@/lib/constants";
 import { errorMessage } from "@/lib/utils";
@@ -177,7 +179,7 @@ export function MyRequests({
         <div>
           <h2 className="text-sm font-semibold text-foreground">ใบขอของฉัน</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            ส่งคำขอ → ฝ่าย IT ออกใบ → พิมพ์ไปเซ็นแล้วอัปโหลด → ฝ่าย IT อนุมัติ
+            ส่งคำขอ → ฝ่าย IT ออกใบ → พิมพ์ไปเซ็นแล้วอัปโหลด → ฝ่าย IT อนุมัติ · แจ้งซ่อมไม่ต้องพิมพ์ใบ
           </p>
         </div>
         {list.length > 0 && (
@@ -255,6 +257,8 @@ export function MyRequests({
                 const uploadable = isOwner && canUploadSigned(r);
                 const receipt = isOwner && hasReceipt(r);
                 const reupload = pending && !r.has_signed && !!r.reupload_note;
+                // ใบแจ้งซ่อมไม่มีเอกสาร
+                const repair = isRepair(r);
                 return (
                   <Fragment key={r.id}>
                     <tr
@@ -264,18 +268,28 @@ export function MyRequests({
                     >
                       {/* เอกสาร */}
                       <td className="px-6 py-4">
-                        <button
-                          type="button"
-                          onClick={() => setViewing(r)}
-                          title={`กดเพื่อดู${docName(r)}`}
-                          className={`whitespace-nowrap font-mono text-[13px] font-semibold tracking-tight hover:underline ${
-                            cancelled ? "text-muted-foreground line-through" : "text-primary"
-                          }`}
-                        >
-                          {r.request_no}
-                        </button>
+                        {repair ? (
+                          <span
+                            className={`whitespace-nowrap font-mono text-[13px] font-semibold tracking-tight ${
+                              cancelled ? "text-muted-foreground line-through" : "text-foreground"
+                            }`}
+                          >
+                            {r.request_no}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setViewing(r)}
+                            title={`กดเพื่อดู${docName(r)}`}
+                            className={`whitespace-nowrap font-mono text-[13px] font-semibold tracking-tight hover:underline ${
+                              cancelled ? "text-muted-foreground line-through" : "text-primary"
+                            }`}
+                          >
+                            {r.request_no}
+                          </button>
+                        )}
                         <span className="mt-1 block whitespace-nowrap text-2xs text-muted-foreground">
-                          ขอเมื่อ {formatDate(r.created_at)}
+                          {repair ? "แจ้งเมื่อ" : "ขอเมื่อ"} {formatDate(r.created_at)}
                         </span>
                       </td>
 
@@ -295,13 +309,24 @@ export function MyRequests({
                             กำหนดคืน {formatDate(r.return_due)}
                           </span>
                         )}
+                        {repair && r.details && (
+                          <span className="mt-0.5 block max-w-72 truncate text-2xs text-muted-foreground" title={r.details}>
+                            อาการ: {r.details}
+                          </span>
+                        )}
                       </td>
 
                       {/* ความคืบหน้า */}
                       <td className="w-60 px-4 py-4">
-                        <DocStatusPill doc={doc} />
+                        <DocStatusPill doc={doc} label={docStatusLabel(r, doc)} />
                         {!closed && (
                           <StepBar request={r} />
+                        )}
+                        {repair && r.repair_accepted_at && (
+                          <span className="block whitespace-nowrap text-2xs text-muted-foreground">
+                            IT รับเรื่อง {formatDate(r.repair_accepted_at)}
+                            {r.repair_accepted_by_name && ` · ${r.repair_accepted_by_name}`}
+                          </span>
                         )}
                         {!closed && r.has_signed && (
                           <span className="block whitespace-nowrap text-2xs text-muted-foreground">
@@ -346,21 +371,23 @@ export function MyRequests({
                               {r.has_signed ? "อัปโหลดใหม่" : `อัปโหลด${docName(r)}`}
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => setViewing(r)}
-                            title={`ดู/พิมพ์${docName(r)}`}
-                            aria-label={`ดู${docName(r)} ${r.request_no}`}
-                            className={btnIcon}
-                          >
-                            <FileTextIcon size={15} />
-                          </button>
+                          {!repair && (
+                            <button
+                              type="button"
+                              onClick={() => setViewing(r)}
+                              title={`ดู/พิมพ์${docName(r)}`}
+                              aria-label={`ดู${docName(r)} ${r.request_no}`}
+                              className={btnIcon}
+                            >
+                              <FileTextIcon size={15} />
+                            </button>
+                          )}
                           {r.has_signed && <ViewFile id={r.id} kind="signed" />}
                           {pending && isOwner && (
                             <button
                               type="button"
                               onClick={() => openCancel(r)}
-                              title="ยกเลิกใบขอ"
+                              title={repair ? "ยกเลิกใบแจ้งซ่อม" : "ยกเลิกใบขอ"}
                               aria-label={`ยกเลิกใบขอ ${r.request_no}`}
                               className={btnIconDanger}
                             >

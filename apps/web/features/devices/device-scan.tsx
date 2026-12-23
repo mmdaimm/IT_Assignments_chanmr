@@ -142,6 +142,12 @@ export function ScanDevice({ scan }: { scan: DeviceScan }) {
       {role === "holder" && (
         <div className="grid grid-cols-2 gap-2">
           <Link
+            href={`/request?type=REPAIR&device=${d.id}`}
+            className={`${button} col-span-2 border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300`}
+          >
+            แจ้งซ่อม / แจ้งปัญหาเครื่องนี้
+          </Link>
+          <Link
             href={`/request?type=UPGRADE&device=${d.id}`}
             className={`${button} border border-border bg-card text-foreground hover:bg-muted`}
           >

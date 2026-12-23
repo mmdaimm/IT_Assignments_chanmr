@@ -241,12 +241,13 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       const { id } = req.params;
       const onlyApproved = !canManage(req.user ?? null);
       const [requests] = await pool.query<RowDataPacket[]>(
-        `SELECT id, request_no, requester_name, employee_code, status, details,
+        `SELECT id, request_no, request_type, requester_name, employee_code, status, details,
+                DATE_FORMAT(repair_accepted_at, '%Y-%m-%d %H:%i') AS repair_accepted_at,
                 receipt_upgrade_items, receipt_accessories, review_note, reviewed_by_name,
                 DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_at,
                 DATE_FORMAT(reviewed_at, '%Y-%m-%d %H:%i') AS reviewed_at
          FROM device_requests
-         WHERE upgrade_device_id = ? AND request_type = 'UPGRADE'
+         WHERE upgrade_device_id = ? AND request_type IN ('UPGRADE', 'REPAIR')
            AND ${onlyApproved ? "status = 'APPROVED'" : "status <> 'CANCELLED'"}
          ORDER BY created_at DESC, id DESC`,
         [id],

@@ -34,7 +34,11 @@ export function ReviewInfo({ request: r }: { request: DeviceRequest }) {
         </span>
       )}
       {[by, when && formatDate(when)].filter(Boolean).join(" · ")}
-      {r.review_note && <span className="mt-0.5 block text-foreground/80">เหตุผล: {r.review_note}</span>}
+      {r.review_note && (
+        <span className="mt-0.5 block text-foreground/80">
+          {r.request_type === "REPAIR" && r.status === "APPROVED" ? "ผลการซ่อม" : "เหตุผล"}: {r.review_note}
+        </span>
+      )}
     </span>
   );
 }

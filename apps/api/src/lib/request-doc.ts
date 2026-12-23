@@ -4,5 +4,6 @@ const DOC_NAME: Record<string, string> = {
   UPGRADE: 'ใบอัพเกรด',
   BORROW: 'ใบยืม',
   RETURN: 'ใบคืน',
+  REPAIR: 'ใบแจ้งซ่อม',
 };
 export const docName = (requestType: string) => DOC_NAME[requestType] ?? 'ใบขอ';

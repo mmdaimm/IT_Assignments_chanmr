@@ -32,7 +32,7 @@ async function RequestData({ searchParams }: { searchParams: PageProps<"/request
         settings={settings}
         // ใบล่าสุดที่มีตำแหน่ง (เรียงใหม่สุดก่อนจาก API)
         defaultPosition={mine.find((r) => r.position)?.position}
-        initialType={type === "RETURN" || type === "UPGRADE" ? type : undefined}
+        initialType={type === "RETURN" || type === "UPGRADE" || type === "REPAIR" ? type : undefined}
         initialDeviceId={typeof device === "string" ? device : undefined}
       />
       <MyRequests requests={mine} userId={profile.id} />

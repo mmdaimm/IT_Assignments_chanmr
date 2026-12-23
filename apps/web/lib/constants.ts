@@ -140,11 +140,15 @@ export const REQUEST_TYPE_LABEL: Record<RequestType, string> = {
   BORROW: "ยืม",
   RETURN: "คืน",
   TRANSFER: "โอนย้าย",
+  REPAIR: "ซ่อม",
 };
 
-/** ชื่อเอกสารตามประเภทคำขอ เช่น "ใบเบิก" "ใบยืม" "ใบคืน" "ใบอัพเกรด" */
+/** ชื่อเอกสารตามประเภทคำขอ เช่น "ใบเบิก" "ใบยืม" "ใบคืน" "ใบอัพเกรด" "ใบแจ้งซ่อม" */
 export const docName = (r: Pick<DeviceRequest, "request_type">) =>
-  `ใบ${REQUEST_TYPE_LABEL[r.request_type]}`;
+  r.request_type === "REPAIR" ? "ใบแจ้งซ่อม" : `ใบ${REQUEST_TYPE_LABEL[r.request_type]}`;
+
+/** ใบแจ้งซ่อม: ไม่มีเอกสารให้พิมพ์/เซ็น IT รับเรื่อง แล้วปิดงานพร้อมผลการซ่อม */
+export const isRepair = (r: Pick<DeviceRequest, "request_type">) => r.request_type === "REPAIR";
 
 export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {
   PENDING: "รออนุมัติ",
@@ -180,8 +184,8 @@ export type DocStatus =
  * ใบรับแยก (แบบเดิม) มีเฉพาะใบที่อนุมัติก่อนมีขั้นตอนออกใบเบิก
  * ใบเบิกแบบใหม่ (issued_at) รวมส่วนรับมอบไว้ในใบแล้ว
  */
-export const hasReceipt = (r: Pick<DeviceRequest, "status" | "issued_at">) =>
-  r.status === "APPROVED" && !r.issued_at;
+export const hasReceipt = (r: Pick<DeviceRequest, "status" | "issued_at" | "request_type">) =>
+  r.status === "APPROVED" && !r.issued_at && !isRepair(r);
 
 /**
  * ยกเลิก = ยกเลิกการขอ, IT ไม่อนุมัติ = ไม่อนุมัติ
@@ -191,11 +195,22 @@ export const hasReceipt = (r: Pick<DeviceRequest, "status" | "issued_at">) =>
 export const docStatusOf = (
   r: Pick<
     DeviceRequest,
-    "status" | "issued_at" | "has_signed" | "has_receipt" | "docs_waived_at"
+    | "status"
+    | "issued_at"
+    | "has_signed"
+    | "has_receipt"
+    | "docs_waived_at"
+    | "request_type"
+    | "repair_accepted_at"
   >,
 ): DocStatus => {
   if (r.status === "CANCELLED") return "CANCELLED";
   if (r.status === "REJECTED") return "REJECTED";
+  // แจ้งซ่อม: รอ IT รับเรื่อง (WAIT_ISSUE) → กำลังซ่อม (WAIT_APPROVAL) → ซ่อมเสร็จ (COMPLETE)
+  if (isRepair(r)) {
+    if (r.status === "APPROVED") return "COMPLETE";
+    return r.repair_accepted_at ? "WAIT_APPROVAL" : "WAIT_ISSUE";
+  }
   if (r.status === "PENDING") {
     if (!r.issued_at) return "WAIT_ISSUE";
     return r.has_signed ? "WAIT_APPROVAL" : "WAIT_REQUEST";
@@ -206,12 +221,13 @@ export const docStatusOf = (
 };
 
 /** เอกสารที่เซ็นครบ: มีใบเบิกที่เซ็น และ (ใบเก่า) มีใบรับที่เซ็น */
-export const docsComplete = (r: Pick<DeviceRequest, "issued_at" | "has_signed" | "has_receipt">) =>
-  r.has_signed && (!!r.issued_at || r.has_receipt);
+export const docsComplete = (
+  r: Pick<DeviceRequest, "issued_at" | "has_signed" | "has_receipt" | "request_type">,
+) => isRepair(r) || (r.has_signed && (!!r.issued_at || r.has_receipt));
 
 /** จับคู่ได้: เอกสารครบ หรือ IT ปิดใบเก่าโดยยกเว้นเอกสารแล้ว (ตรงกับที่ API ตรวจ) */
 export const docsAllowPairing = (
-  r: Pick<DeviceRequest, "issued_at" | "has_signed" | "has_receipt" | "docs_waived_at">,
+  r: Pick<DeviceRequest, "issued_at" | "has_signed" | "has_receipt" | "docs_waived_at" | "request_type">,
 ) => docsComplete(r) || !!r.docs_waived_at;
 
 export const DOC_STATUSES: DocStatus[] = [
@@ -248,10 +264,15 @@ export const DOC_STATUS_STYLE: Record<DocStatus, string> = {
 };
 
 /** ผลการอนุมัติของฝ่าย IT (ใบที่ยกเลิกแล้ว = null ไม่ต้องแสดง) */
-export function approvalDisplay(r: Pick<DeviceRequest, "status">) {
+export function approvalDisplay(r: Pick<DeviceRequest, "status" | "request_type">) {
   if (r.status === "CANCELLED") return null;
   return {
-    label: REQUEST_STATUS_LABEL[r.status],
+    label:
+      isRepair(r) && r.status === "APPROVED"
+        ? "ปิดงานแล้ว"
+        : isRepair(r) && r.status === "REJECTED"
+          ? "ไม่รับซ่อม"
+          : REQUEST_STATUS_LABEL[r.status],
     style: REQUEST_STATUS_STYLE[r.status],
   };
 }
@@ -261,14 +282,26 @@ export function approvalDisplay(r: Pick<DeviceRequest, "status">) {
  * ใบเก่าที่อนุมัติไปก่อนและยังไม่มีไฟล์ อัปโหลดตามได้
  */
 export const canUploadSigned = (
-  r: Pick<DeviceRequest, "status" | "issued_at" | "has_signed" | "docs_locked">,
+  r: Pick<DeviceRequest, "status" | "issued_at" | "has_signed" | "docs_locked" | "request_type">,
 ) =>
-  (r.status === "PENDING" && !!r.issued_at) ||
-  (r.status === "APPROVED" && !(r.docs_locked && r.has_signed));
+  !isRepair(r) &&
+  ((r.status === "PENDING" && !!r.issued_at) ||
+    (r.status === "APPROVED" && !(r.docs_locked && r.has_signed)));
 
 /** ผู้ขอพิมพ์ใบเบิกไปเซ็นได้หลัง IT ออกใบแล้ว (ใบที่ยกเลิกพิมพ์ไม่ได้) */
-export const canPrintRequest = (r: Pick<DeviceRequest, "status" | "issued_at">) =>
-  r.status !== "CANCELLED" && (r.status !== "PENDING" || !!r.issued_at);
+export const canPrintRequest = (r: Pick<DeviceRequest, "status" | "issued_at" | "request_type">) =>
+  !isRepair(r) && r.status !== "CANCELLED" && (r.status !== "PENDING" || !!r.issued_at);
+
+/** ชื่อสถานะที่แสดง (ใบแจ้งซ่อมใช้คำตามขั้นตอนซ่อม) */
+export const docStatusLabel = (r: Pick<DeviceRequest, "request_type">, doc: DocStatus) =>
+  isRepair(r) ? (REPAIR_STATUS_LABEL[doc] ?? DOC_STATUS_LABEL[doc]) : DOC_STATUS_LABEL[doc];
+
+const REPAIR_STATUS_LABEL: Partial<Record<DocStatus, string>> = {
+  WAIT_ISSUE: "รอ IT รับเรื่อง",
+  WAIT_APPROVAL: "กำลังซ่อม",
+  COMPLETE: "ซ่อมเสร็จ",
+  REJECTED: "ไม่รับซ่อม",
+};
 
 /** อุปกรณ์เสริมในส่วนรับมอบของใบเบิก (ลำดับตามแบบฟอร์ม) */
 /** ผลการรับมอบ (ตรงกับช่องในแบบฟอร์ม v9) */

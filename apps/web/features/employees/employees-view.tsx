@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ComponentType, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import {
   type Employee,
   type EmployeeInput,
@@ -170,6 +171,10 @@ export function EmployeesView({
 
   const [importing, setImporting] = useState(false);
 
+  const router = useRouter();
+  // เพิ่งเปลี่ยนเป็นออกแล้วทั้งที่ยังถืออุปกรณ์: ชวนไปออกใบคืนแทน (เก็บหลักฐานการคืนที่เซ็นรับ)
+  const [leaver, setLeaver] = useState<Employee | null>(null);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload = toPayload(form);
@@ -186,6 +191,9 @@ export function EmployeesView({
             emp.id === editing.id ? { ...emp, ...saved } : emp,
           ),
         );
+        if (editing.status === "ACTIVE" && saved.status === "INACTIVE" && editing.device_count > 0) {
+          setLeaver(editing);
+        }
       } else {
         const saved = await createEmployee(payload);
         setList((prev) => [
@@ -259,6 +267,7 @@ export function EmployeesView({
             emp.id === deleting.id ? { ...emp, status: "INACTIVE" } : emp,
           ),
         );
+        if (deleting.device_count > 0) setLeaver(deleting);
       }
       setDeleting(null);
     } catch (err) {
@@ -734,7 +743,7 @@ export function EmployeesView({
           }
           note={
             !isHardDelete && deleting.device_count > 0
-              ? `พนักงานคนนี้ยังถืออุปกรณ์อยู่ ${deleting.device_count} ชิ้น ระบบจะไม่คืนให้อัตโนมัติ เมื่อได้ของคืนให้บันทึกคืนที่หน้ารายการจับคู่ (กรองสถานะ "ออกแล้วยังไม่คืน") ไม่ต้องมีใบขอคืนหรือลายเซ็น`
+              ? `พนักงานคนนี้ยังถืออุปกรณ์อยู่ ${deleting.device_count} ชิ้น ระบบจะไม่คืนให้อัตโนมัติ เปลี่ยนสถานะแล้วออกใบคืนแทนพนักงานได้ทันที ให้พนักงานเซ็นตอนนำเครื่องมาคืน`
               : undefined
           }
           error={deleteError}
@@ -742,6 +751,17 @@ export function EmployeesView({
           confirmLabel={isHardDelete ? "ลบถาวร" : "เปลี่ยนเป็นออกแล้ว"}
           onConfirm={handleDelete}
           onClose={closeDelete}
+        />
+      )}
+      {leaver && (
+        <ConfirmDialog
+          tone="info"
+          title="ออกใบคืนแทนพนักงานคนนี้เลยไหม?"
+          description={`${leaver.first_name} ${leaver.last_name} ยังถืออุปกรณ์อยู่ ${leaver.device_count} ชิ้น และ log in ส่งใบคืนเองไม่ได้แล้ว ออกใบคืนแทนให้พนักงานเซ็นตอนนำเครื่องมาคืน เพื่อเก็บหลักฐานการคืน`}
+          confirmLabel="ไปออกใบคืน"
+          cancelLabel="ไว้ทีหลัง"
+          onConfirm={() => router.push(`/handle-request?return_for=${leaver.id}`)}
+          onClose={() => setLeaver(null)}
         />
       )}
     </>

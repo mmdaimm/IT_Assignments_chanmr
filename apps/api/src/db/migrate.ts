@@ -451,6 +451,23 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       }
     },
   },
+  {
+    // แจ้งซ่อม (REPAIR): IT รับเรื่องแล้วเมื่อไร โดยใคร
+    // ใบคืนที่ IT ออกแทนพนักงาน (ลาออก / log in ไม่ได้): IT คนไหนเป็นคนสร้าง
+    name: 'device_requests_repair_on_behalf',
+    run: async () => {
+      await addEnumValues(
+        'device_requests',
+        'request_type',
+        ['WITHDRAW', 'UPGRADE', 'BORROW', 'RETURN', 'TRANSFER', 'REPAIR'],
+        "NOT NULL DEFAULT 'WITHDRAW'",
+      );
+      await addColumnIfMissing('device_requests', 'repair_accepted_at', 'DATETIME NULL');
+      await addColumnIfMissing('device_requests', 'repair_accepted_by_name', 'VARCHAR(201) NULL');
+      await addColumnIfMissing('device_requests', 'on_behalf_by', 'INT UNSIGNED NULL');
+      await addColumnIfMissing('device_requests', 'on_behalf_by_name', 'VARCHAR(201) NULL');
+    },
+  },
 ];
 
 /**

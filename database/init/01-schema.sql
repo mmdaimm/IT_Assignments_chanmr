@@ -173,7 +173,7 @@ CREATE TABLE IF NOT EXISTS device_requests (
   location       VARCHAR(100) NULL,
   phone          VARCHAR(512) NULL, -- เข้ารหัส
   email          VARCHAR(255) NULL,
-  request_type   ENUM('WITHDRAW','UPGRADE','BORROW','RETURN','TRANSFER') NOT NULL DEFAULT 'WITHDRAW',
+  request_type   ENUM('WITHDRAW','UPGRADE','BORROW','RETURN','TRANSFER','REPAIR') NOT NULL DEFAULT 'WITHDRAW',
   device_type    VARCHAR(100) NOT NULL,                  -- ขออัพเกรด = ประเภทของอุปกรณ์ที่เลือก
   upgrade_device_id INT UNSIGNED NULL,                   -- ขออัพเกรด/ขอคืน: อุปกรณ์ที่ผู้ขอถืออยู่ (อ้างอิงเท่านั้น ไม่ทำ FK)
   upgrade_device_name   VARCHAR(150) NULL,               -- ขออัพเกรดอุปกรณ์ที่ไม่มีในรายชื่อ: ชื่อที่ผู้ขอกรอกเอง
@@ -203,6 +203,12 @@ CREATE TABLE IF NOT EXISTS device_requests (
   reupload_note       VARCHAR(255) NULL,
   reupload_by_name    VARCHAR(201) NULL,
   reupload_at         DATETIME NULL,
+  -- แจ้งซ่อม: IT รับเรื่องแล้ว (NULL = ยังไม่รับ)
+  repair_accepted_at      DATETIME NULL,
+  repair_accepted_by_name VARCHAR(201) NULL,
+  -- ใบคืนที่ IT ออกแทนพนักงาน (ลาออก / log in ไม่ได้) IT อัปโหลดใบที่เซ็นแทนได้
+  on_behalf_by        INT UNSIGNED NULL,
+  on_behalf_by_name   VARCHAR(201) NULL,
   -- IT ออกใบเบิก (ใส่รายละเอียดอุปกรณ์ลงส่วนรับมอบของใบ) ก่อนผู้ขอพิมพ์ไปเซ็น
   issued_by          INT UNSIGNED NULL,
   issued_by_name     VARCHAR(201) NULL,

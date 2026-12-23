@@ -30,6 +30,7 @@ const TYPE_STYLE: Record<RequestType, string> = {
   UPGRADE: "bg-amber-500/10 text-amber-700 ring-amber-500/20 dark:text-amber-300",
   RETURN: "bg-teal-500/10 text-teal-700 ring-teal-500/20 dark:text-teal-300",
   TRANSFER: "bg-slate-500/10 text-slate-700 ring-slate-500/20 dark:text-slate-300",
+  REPAIR: "bg-rose-500/10 text-rose-700 ring-rose-500/20 dark:text-rose-300",
 };
 
 export function TypeBadge({ type }: { type: RequestType }) {
@@ -42,39 +43,46 @@ export function TypeBadge({ type }: { type: RequestType }) {
   );
 }
 
-export function DocStatusPill({ doc }: { doc: DocStatus }) {
+export function DocStatusPill({ doc, label }: { doc: DocStatus; label?: string }) {
   return (
     <span
       className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium ${DOC_STATUS_STYLE[doc]}`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
-      {DOC_STATUS_LABEL[doc]}
+      {label ?? DOC_STATUS_LABEL[doc]}
     </span>
   );
 }
 
 /** ขั้นตอนของใบ (แถบความคืบหน้า) */
 export const STEPS = ["ส่งคำขอ", "IT ออกใบ", "เซ็นและอัปโหลด", "IT อนุมัติ"] as const;
+/** ใบแจ้งซ่อม: ไม่มีเอกสาร */
+const REPAIR_STEPS = ["แจ้งซ่อม", "IT รับเรื่อง", "ซ่อมเสร็จ"] as const;
+const stepsOf = (r: DeviceRequest): readonly string[] =>
+  r.request_type === "REPAIR" ? REPAIR_STEPS : STEPS;
 
 /** ทำเสร็จกี่ขั้นแล้ว (ใบเก่าที่อนุมัติก่อนมีขั้นออกใบ นับว่าออกใบแล้ว) */
 export const stepsDone = (r: DeviceRequest): number => {
+  if (r.request_type === "REPAIR") return r.status === "APPROVED" ? 3 : r.repair_accepted_at ? 2 : 1;
   if (r.status === "APPROVED") return 4;
   if (r.has_signed) return 3;
   if (r.issued_at) return 2;
   return 1;
 };
 
-/** แถบ 4 ขั้น (ใบที่ยกเลิก/ไม่อนุมัติไม่ต้องแสดง) next = ข้อความใต้แถบ (ไม่ส่ง = ขั้นต่อไปตาม STEPS) */
+/** แถบขั้นตอน (ใบที่ยกเลิก/ไม่อนุมัติไม่ต้องแสดง) next = ข้อความใต้แถบ (ไม่ส่ง = ขั้นต่อไป) */
 export function StepBar({ request, next }: { request: DeviceRequest; next?: React.ReactNode }) {
+  const steps = stepsOf(request);
+  const total = steps.length;
   const done = stepsDone(request);
   return (
     <div
       className="mt-2"
       role="img"
-      aria-label={`ขั้นที่ ${Math.min(done + 1, 4)} จาก 4: ${done >= 4 ? "เสร็จสิ้น" : STEPS[done]}`}
+      aria-label={`ขั้นที่ ${Math.min(done + 1, total)} จาก ${total}: ${done >= total ? "เสร็จสิ้น" : steps[done]}`}
     >
       <div className="flex gap-1">
-        {STEPS.map((step, i) => (
+        {steps.map((step, i) => (
           <span
             key={step}
             title={step}
@@ -85,7 +93,7 @@ export function StepBar({ request, next }: { request: DeviceRequest; next?: Reac
         ))}
       </div>
       <span className="mt-1 block text-2xs text-muted-foreground">
-        {next ?? (done >= 4 ? "ครบทุกขั้นตอน" : `ขั้นต่อไป: ${STEPS[done]}`)}
+        {next ?? (done >= total ? "ครบทุกขั้นตอน" : `ขั้นต่อไป: ${steps[done]}`)}
       </span>
     </div>
   );

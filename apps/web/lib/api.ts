@@ -215,9 +215,12 @@ export const getDevicePictures = (deviceId: number) =>
 export type SpecField = "cpu" | "vga" | "ram" | "hdd" | "monitor";
 
 /** ประวัติการขออัพเกรดของอุปกรณ์ 1 ใบ + สเปคที่เปลี่ยนตอนอนุมัติ */
+/** ประวัติอัพเกรดและแจ้งซ่อมของเครื่อง */
 export type DeviceUpgradeHistory = {
   id: number;
   request_no: string;
+  request_type: "UPGRADE" | "REPAIR";
+  repair_accepted_at: string | null;
   requester_name: string;
   employee_code: string;
   status: RequestStatus;
@@ -514,9 +517,9 @@ export const CURRENT_USER_CHANGED = "current-user-changed";
 
 /* ------------------------------ ใบขอเบิก ------------------------------ */
 
-/** ประเภทคำขอ (โอนย้าย ยังไม่เปิดให้ส่งใหม่ ดู REQUEST_TYPES ใน request-form) */
+/** ประเภทคำขอ (โอนย้าย ยังไม่เปิดให้ส่งใหม่ ดู REQUEST_TYPES ใน request-form) · REPAIR = แจ้งซ่อม (ไม่มีเอกสาร) */
 export type RequestType =
-  "WITHDRAW" | "UPGRADE" | "BORROW" | "RETURN" | "TRANSFER";
+  "WITHDRAW" | "UPGRADE" | "BORROW" | "RETURN" | "TRANSFER" | "REPAIR";
 /** ประเภทที่เลือกได้ในฟอร์มปัจจุบัน */
 /** ประเภทที่เลือกได้ตอนส่งใบใหม่ (ทุกประเภท) */
 export type NewRequestType = RequestType;
@@ -599,6 +602,11 @@ export type DeviceRequest = {
   reupload_note: string | null;
   reupload_by_name: string | null;
   reupload_at: string | null;
+  /** แจ้งซ่อม: IT รับเรื่องแล้ว (null = ยังไม่รับ) */
+  repair_accepted_at: string | null;
+  repair_accepted_by_name: string | null;
+  /** ใบคืนที่ IT ออกแทนพนักงาน: ชื่อ IT ที่ออก (null = ผู้ขอส่งเอง) IT อัปโหลดใบที่เซ็นแทนได้ */
+  on_behalf_by_name: string | null;
   /** ใบคืน: วันที่ IT บันทึกคืนเครื่องของใบนี้แล้ว (null = ยังไม่คืน / ใบประเภทอื่น) */
   return_recorded_at: string | null;
   receipt_uploaded_at: string | null;
@@ -731,7 +739,13 @@ export const reviewDeviceRequest = (
   status: ReviewStatus,
   note: string | null,
   deviceSpecs?: Partial<Record<SpecField, string | null>>,
-  returnOptions?: { return_now?: boolean; returned_at?: string; mark_repair?: boolean },
+  returnOptions?: {
+    return_now?: boolean;
+    returned_at?: string;
+    mark_repair?: boolean;
+    /** ปิดใบแจ้งซ่อม: เครื่องกลับมาพร้อมใช้ */
+    device_available?: boolean;
+  },
 ) =>
   send<DeviceRequest>("PATCH", `/requests/${id}/review`, {
     status,
@@ -743,6 +757,18 @@ export const reviewDeviceRequest = (
 /** IT ขอให้ผู้ขออัปโหลดใบที่เซ็นใหม่ (ต้องมีเหตุผล) ไฟล์เดิมถูกลบ ใบกลับไปขั้นรอผู้ขอเซ็น */
 export const requestReupload = (id: number, note: string) =>
   send<DeviceRequest>("PATCH", `/requests/${id}/request-reupload`, { note });
+
+/** IT รับเรื่องแจ้งซ่อม markRepair = เปลี่ยนเครื่องเป็นส่งซ่อม */
+export const acceptRepair = (id: number, markRepair: boolean) =>
+  send<DeviceRequest>("PATCH", `/requests/${id}/repair-accept`, { mark_repair: markRepair });
+
+/** IT ออกใบคืนแทนพนักงาน (ลาออก / log in ไม่ได้) ใบละ 1 เครื่อง */
+export const createReturnOnBehalf = (input: {
+  employee_id: number;
+  device_id: number;
+  return_due?: string | null;
+  details?: string | null;
+}) => send<DeviceRequest>("POST", "/requests/on-behalf", input);
 
 /** IT ยกเลิกใบเบิก/ยืมที่อนุมัติแล้วแต่ยังไม่จับคู่ (ต้องมีเหตุผล) ปล่อยเครื่องที่จองไว้ */
 export const revokeDeviceRequest = (id: number, note: string) =>

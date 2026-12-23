@@ -9,12 +9,18 @@ import {
 import { NoPermission } from "@/components/ui/no-permission";
 import { HandleRequestsView } from "@/features/request-handling/handle-requests-view";
 
-async function HandleRequestsData() {
+async function HandleRequestsData({
+  searchParams,
+}: {
+  searchParams: PageProps<"/handle-request">["searchParams"];
+}) {
   // เฉพาะแผนก IT (API ก็ไม่ให้แผนกอื่นเห็นใบของคนอื่นหรืออนุมัติอยู่แล้ว)
   if (!(await getCanManage())) {
     return <NoPermission title="ไม่มีสิทธิ์เข้าหน้าจัดการใบขออุปกรณ์" />;
   }
   // แผนก IT ได้ใบขอเบิกของทุกคน
+  // ?return_for=id มาจากหน้าพนักงาน (เพิ่งเปลี่ยนเป็นออกแล้ว): เปิดหน้าต่างออกใบคืนแทนให้เลย
+  const { return_for: returnFor } = await searchParams;
   const [requests, devices, assignments, settings] = await Promise.all([
     getDeviceRequests(),
     getDevices(),
@@ -25,16 +31,21 @@ async function HandleRequestsData() {
   const inUse = new Set(assignments.filter((a) => a.returned_at === null).map((a) => a.device_id));
   const freeDevices = devices.filter((d) => d.status === "AVAILABLE" && !inUse.has(d.id));
   return (
-    <HandleRequestsView requests={requests} freeDevices={freeDevices} settings={settings} />
+    <HandleRequestsView
+      requests={requests}
+      freeDevices={freeDevices}
+      settings={settings}
+      returnForId={typeof returnFor === "string" && /^\d+$/.test(returnFor) ? Number(returnFor) : undefined}
+    />
   );
 }
 
-export default function HandleRequestsPage() {
+export default function HandleRequestsPage({ searchParams }: PageProps<"/handle-request">) {
   return (
     <Suspense
       fallback={<p className="text-sm text-muted-foreground">กำลังโหลด...</p>}
     >
-      <HandleRequestsData />
+      <HandleRequestsData searchParams={searchParams} />
     </Suspense>
   );
 }

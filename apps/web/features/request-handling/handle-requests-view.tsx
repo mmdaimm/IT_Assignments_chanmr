@@ -4,7 +4,11 @@ import { useMemo, Fragment, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  SIGNED_DOC_ACCEPT,
+  SIGNED_DOC_MAX_MB,
+  acceptRepair,
   issueDeviceRequest,
+  uploadSignedDocument,
   reviewDeviceRequest,
   requestReupload,
   signedDocumentUrl,
@@ -31,7 +35,9 @@ import {
   REQUEST_TYPE_LABEL,
   approvalDisplay,
   docName,
+  docStatusLabel,
   docStatusOf,
+  isRepair,
   docsAllowPairing,
   hasMonitor,
   hasReceipt,
@@ -50,7 +56,10 @@ import {
   EyeIcon,
   FileTextIcon,
   PencilIcon,
+  PlusIcon,
   PrinterIcon,
+  SettingsIcon,
+  UploadIcon,
   Undo2Icon,
   XIcon,
 } from "@/components/ui/icons";
@@ -66,6 +75,7 @@ import {
 } from "@/features/request-handling/device-picker";
 import { DocsWaivedInfo, ReviewInfo } from "@/features/requests/review-info";
 import { RequestDocModal } from "@/features/requests/request-doc-modal";
+import { ReturnOnBehalfDialog } from "@/features/request-handling/return-on-behalf-dialog";
 import {
   DocStatusPill,
   StepBar,
@@ -171,18 +181,20 @@ type Stage = "ISSUE" | "SIGN" | "APPROVE" | "AFTER" | "DONE" | "REJECTED" | "CAN
 const stageOf = (r: DeviceRequest): Stage => {
   if (r.status === "CANCELLED") return "CANCELLED";
   if (r.status === "REJECTED") return "REJECTED";
+  // แจ้งซ่อม: ยังไม่รับเรื่อง = รอ IT (ช่องเดียวกับรอออกใบ) · รับเรื่องแล้ว = รอปิดงาน (ช่องเดียวกับรออนุมัติ)
+  if (isRepair(r) && r.status === "PENDING") return r.repair_accepted_at ? "APPROVE" : "ISSUE";
   if (r.status === "PENDING") return !r.issued_at ? "ISSUE" : r.has_signed ? "APPROVE" : "SIGN";
   return isDone(r) ? "DONE" : "AFTER";
 };
 type StageCard = { key: Stage; label: string; hint: string; dot: string; owner?: "IT" | "ผู้ขอ" };
 const OPEN_STAGES: StageCard[] = [
-  { key: "ISSUE", label: "รอออกใบ", hint: "หาอุปกรณ์แล้วออกใบให้ผู้ขอ", dot: "bg-orange-500", owner: "IT" },
+  { key: "ISSUE", label: "รอออกใบ / รับเรื่อง", hint: "ออกใบให้ผู้ขอ · รับเรื่องแจ้งซ่อม", dot: "bg-orange-500", owner: "IT" },
   { key: "SIGN", label: "รอผู้ขอเซ็น", hint: "ผู้ขอพิมพ์ไปเซ็นแล้วอัปโหลดกลับ", dot: "bg-amber-500", owner: "ผู้ขอ" },
-  { key: "APPROVE", label: "รออนุมัติ", hint: "ตรวจใบที่เซ็น เซ็นส่งมอบ แล้วอนุมัติ", dot: "bg-sky-500", owner: "IT" },
+  { key: "APPROVE", label: "รออนุมัติ / กำลังซ่อม", hint: "ตรวจใบที่เซ็นแล้วอนุมัติ · ซ่อมแล้วปิดงาน", dot: "bg-sky-500", owner: "IT" },
   { key: "AFTER", label: "อนุมัติแล้ว รอปิดงาน", hint: "รอจับคู่อุปกรณ์ / บันทึกรับคืน", dot: "bg-violet-500", owner: "IT" },
 ];
 const DONE_STAGES: StageCard[] = [
-  { key: "DONE", label: "เสร็จสมบูรณ์", hint: "จับคู่ / รับคืน / อัพเกรดเรียบร้อย", dot: "bg-emerald-500" },
+  { key: "DONE", label: "เสร็จสมบูรณ์", hint: "จับคู่ / รับคืน / อัพเกรด / ซ่อมเรียบร้อย", dot: "bg-emerald-500" },
   { key: "REJECTED", label: "ไม่อนุมัติ", hint: "IT ไม่อนุมัติ พร้อมเหตุผล", dot: "bg-rose-500" },
   { key: "CANCELLED", label: "ยกเลิก", hint: "ผู้ขอยกเลิก หรือ IT ยกเลิกก่อนจับคู่", dot: "bg-slate-400" },
 ];
@@ -198,8 +210,17 @@ const waitingOf = (
   r: DeviceRequest,
 ): { who: "IT" | "ผู้ขอ"; what: string; since: string } | null => {
   if (isDone(r)) return null;
+  if (isRepair(r) && r.status === "PENDING") {
+    return r.repair_accepted_at
+      ? { who: "IT", what: "ซ่อมและปิดงาน", since: r.repair_accepted_at }
+      : { who: "IT", what: "รับเรื่องซ่อม", since: r.created_at };
+  }
   if (r.status === "PENDING") {
     if (!r.issued_at) return { who: "IT", what: `ออก${docName(r)}`, since: r.created_at };
+    // ใบที่ IT ออกแทน: IT เป็นคนให้พนักงานเซ็นแล้วอัปโหลดเอง
+    if (!r.has_signed && r.on_behalf_by_name) {
+      return { who: "IT", what: "ให้พนักงานเซ็นแล้วอัปโหลด", since: r.reupload_at ?? r.issued_at };
+    }
     if (!r.has_signed) {
       return r.reupload_at
         ? { who: "ผู้ขอ", what: "อัปโหลดใหม่", since: r.reupload_at }
@@ -337,12 +358,15 @@ export function HandleRequestsView({
   requests,
   freeDevices,
   settings,
+  returnForId,
 }: {
   requests: DeviceRequest[];
   /** อุปกรณ์ว่างในคลัง ให้เลือกใส่ใบเบิกตอนออกใบ */
   freeDevices: Device[];
   /** ตัวเลือกสเปค (CPU/RAM/...) ตอนอนุมัติใบอัพเกรด */
   settings: SettingOption[];
+  /** มาจากหน้าพนักงาน: เปิดหน้าต่างออกใบคืนแทนพนักงานคนนี้ทันที */
+  returnForId?: number;
 }) {
   const [items, setItems] = useServerState(requests);
   useRefreshOnReturn();
@@ -418,6 +442,16 @@ export function HandleRequestsView({
   const [viewing, setViewing] = useState<DeviceRequest | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // ออกใบคืนแทนพนักงาน (ลาออก / log in ไม่ได้)
+  const [onBehalfOpen, setOnBehalfOpen] = useState(returnForId !== undefined);
+  // IT อัปโหลดใบที่พนักงานเซ็นแทน (ใบที่ IT ออกแทน)
+  const [uploading, setUploading] = useState<DeviceRequest | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  // รับเรื่องแจ้งซ่อม: เปลี่ยนเครื่องเป็นส่งซ่อมด้วยไหม
+  const [accepting, setAccepting] = useState<DeviceRequest | null>(null);
+  const [markRepairOnAccept, setMarkRepairOnAccept] = useState(true);
+  // ปิดใบแจ้งซ่อม: เครื่องกลับมาพร้อมใช้
+  const [deviceAvailable, setDeviceAvailable] = useState(true);
 
   // อนุมัติใบอัพเกรดที่เลือกเครื่องจากรายชื่อ: แก้สเปคเครื่องได้ (เติมค่าปัจจุบันไว้ให้)
   const [specs, setSpecs] = useState<SpecForm | null>(null);
@@ -439,6 +473,8 @@ export function HandleRequestsView({
     setReturnNow(true);
     setReturnedAt(thaiToday());
     setMarkRepair(request.receipt_result === "PROBLEM");
+    // ไม่รับซ่อม: เครื่องอาจยังใช้งานได้หรือส่งซ่อมข้างนอกต่อ ให้ IT เลือกเอง
+    setDeviceAvailable(status === "APPROVED");
     setNote("");
     setError(null);
     const d = request.upgrade_device;
@@ -557,8 +593,9 @@ export function HandleRequestsView({
       return;
     }
     const trimmed = note.trim();
-    if (REVIEW[reviewing.status].noteRequired && !trimmed) {
-      setError("กรุณาระบุเหตุผล");
+    const repairing = isRepair(reviewing.request);
+    if ((REVIEW[reviewing.status].noteRequired || repairing) && !trimmed) {
+      setError(repairing && reviewing.status === "APPROVED" ? "กรุณาระบุผลการซ่อม" : "กรุณาระบุเหตุผล");
       return;
     }
     setBusy(true);
@@ -588,7 +625,9 @@ export function HandleRequestsView({
                   : {}),
                 ...(markRepair ? { mark_repair: true } : {}),
               }
-            : undefined,
+            : repairing && deviceAvailable
+              ? { device_available: true }
+              : undefined,
         ),
       );
       setReviewing(null);
@@ -596,6 +635,67 @@ export function HandleRequestsView({
       setError(errorMessage(err, "บันทึกไม่สำเร็จ"));
       // เช่น ใบถูกดำเนินการไปแล้ว (ข้อมูลในหน้าเก่า) โหลดรายการล่าสุดมาแสดง
       router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openAccept = (request: DeviceRequest) => {
+    setAccepting(request);
+    setMarkRepairOnAccept(true);
+    setError(null);
+  };
+
+  const handleAccept = async () => {
+    if (!accepting) return;
+    setBusy(true);
+    setError(null);
+    try {
+      saved(await acceptRepair(accepting.id, markRepairOnAccept));
+      setAccepting(null);
+    } catch (err) {
+      setError(errorMessage(err, "รับเรื่องไม่สำเร็จ"));
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openUpload = (request: DeviceRequest) => {
+    setUploading(request);
+    setFile(null);
+    setError(null);
+  };
+
+  // ตรวจชนิด/ขนาดไฟล์ก่อนส่ง (API ตรวจซ้ำอีกชั้น)
+  const pickFile = (f: File | null) => {
+    setError(null);
+    setFile(null);
+    if (!f) return;
+    if (!SIGNED_DOC_ACCEPT.split(",").includes(f.type)) {
+      setError("รองรับเฉพาะไฟล์ PDF, JPG และ PNG เท่านั้น");
+      return;
+    }
+    if (f.size > SIGNED_DOC_MAX_MB * 1024 * 1024) {
+      setError(`ไฟล์ใหญ่เกิน ${SIGNED_DOC_MAX_MB} MB`);
+      return;
+    }
+    setFile(f);
+  };
+
+  const handleUpload = async () => {
+    if (!uploading) return;
+    if (!file) {
+      setError("กรุณาเลือกไฟล์เอกสารที่เซ็นแล้ว");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      saved(await uploadSignedDocument(uploading.id, file, "signed"));
+      setUploading(null);
+    } catch (err) {
+      setError(errorMessage(err, "อัปโหลดไม่สำเร็จ"));
     } finally {
       setBusy(false);
     }
@@ -715,6 +815,7 @@ export function HandleRequestsView({
       <TableCardShell
         {...list.table}
         actions={
+          <>
           <div
             role="group"
             aria-label="ชุดคำขอที่แสดง"
@@ -746,6 +847,16 @@ export function HandleRequestsView({
               );
             })}
           </div>
+          <button
+            type="button"
+            onClick={() => setOnBehalfOpen(true)}
+            title="สำหรับพนักงานที่ลาออกหรือ log in ไม่ได้"
+            className={`${btnOutline} ml-1`}
+          >
+            <PlusIcon size={13} />
+            ออกใบคืนแทนพนักงาน
+          </button>
+        </>
         }
       >
         <table className="w-full min-w-[1100px] text-left text-[13px]">
@@ -788,6 +899,10 @@ export function HandleRequestsView({
                 const closed = cancelled || r.status === "REJECTED";
                 const reupload = pending && !r.has_signed && !!r.reupload_note;
                 const legacyReceipt = hasReceipt(r) || r.has_receipt;
+                // ใบแจ้งซ่อม: ไม่มีเอกสาร IT รับเรื่องแล้วปิดงาน
+                const repair = isRepair(r);
+                // ใบที่ IT ออกแทนพนักงาน: IT อัปโหลดใบที่เซ็นเอง
+                const onBehalf = !!r.on_behalf_by_name;
                 return (
                   <Fragment key={r.id}>
                     <tr
@@ -801,18 +916,28 @@ export function HandleRequestsView({
 
                       {/* เอกสาร */}
                       <td className="px-4 py-4">
-                        <button
-                          type="button"
-                          onClick={() => setViewing(r)}
-                          title={`ดู/พิมพ์${docName(r)}`}
-                          className={`whitespace-nowrap font-mono text-[13px] font-semibold tracking-tight hover:underline ${
-                            cancelled ? "text-muted-foreground line-through" : "text-primary"
-                          }`}
-                        >
-                          {r.request_no}
-                        </button>
+                        {repair ? (
+                          <span
+                            className={`whitespace-nowrap font-mono text-[13px] font-semibold tracking-tight ${
+                              cancelled ? "text-muted-foreground line-through" : "text-foreground"
+                            }`}
+                          >
+                            {r.request_no}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setViewing(r)}
+                            title={`ดู/พิมพ์${docName(r)}`}
+                            className={`whitespace-nowrap font-mono text-[13px] font-semibold tracking-tight hover:underline ${
+                              cancelled ? "text-muted-foreground line-through" : "text-primary"
+                            }`}
+                          >
+                            {r.request_no}
+                          </button>
+                        )}
                         <span className="mt-1 block whitespace-nowrap text-2xs text-muted-foreground">
-                          ขอเมื่อ {formatDate(r.created_at)}
+                          {repair ? "แจ้งเมื่อ" : "ขอเมื่อ"} {formatDate(r.created_at)}
                         </span>
                       </td>
 
@@ -824,6 +949,14 @@ export function HandleRequestsView({
                         <span className="mt-0.5 block whitespace-nowrap text-2xs text-muted-foreground">
                           {[r.employee_code, r.department].filter(Boolean).join(" · ")}
                         </span>
+                        {onBehalf && (
+                          <span
+                            title={`ออกแทนโดย ${r.on_behalf_by_name}`}
+                            className="mt-1 inline-block whitespace-nowrap rounded bg-indigo-500/10 px-1.5 py-0.5 text-2xs font-medium text-indigo-700 dark:text-indigo-300"
+                          >
+                            IT ออกแทน
+                          </span>
+                        )}
                       </td>
 
                       {/* คำขอ */}
@@ -854,6 +987,11 @@ export function HandleRequestsView({
                                 {r.receipt_device_name ?? r.receipt_upgrade_items}
                               </span>
                             )}
+                        {repair && r.details && (
+                          <span className="mt-0.5 block max-w-64 truncate text-2xs text-muted-foreground" title={r.details}>
+                            อาการ: {r.details}
+                          </span>
+                        )}
                         {(r.request_type === "BORROW" || r.request_type === "RETURN") &&
                           r.return_due && (
                             <span className="mt-0.5 block text-2xs text-muted-foreground">
@@ -864,7 +1002,7 @@ export function HandleRequestsView({
 
                       {/* ความคืบหน้า */}
                       <td className="w-64 px-4 py-4">
-                        <DocStatusPill doc={doc} />
+                        <DocStatusPill doc={doc} label={docStatusLabel(r, doc)} />
                         {!closed && (
                           <StepBar
                             request={r}
@@ -877,6 +1015,12 @@ export function HandleRequestsView({
                               )
                             }
                           />
+                        )}
+                        {repair && r.repair_accepted_at && (
+                          <span className="mt-1 block whitespace-nowrap text-2xs text-muted-foreground">
+                            รับเรื่อง {formatDate(r.repair_accepted_at)}
+                            {r.repair_accepted_by_name && ` · ${r.repair_accepted_by_name}`}
+                          </span>
                         )}
                         {!cancelled && r.issued_at && (
                           <span className="mt-1 block whitespace-nowrap text-2xs text-muted-foreground">
@@ -917,13 +1061,35 @@ export function HandleRequestsView({
                       {/* จัดการ: ปุ่มหลักตามขั้นตอน + ปุ่มไอคอน (ชี้เพื่อดูคำอธิบาย) */}
                       <td className="px-5 py-4">
                         <div className="flex items-center justify-end gap-1.5">
-                          {pending && !r.issued_at && (
+                          {repair && pending && !r.repair_accepted_at && (
+                            <button type="button" onClick={() => openAccept(r)} className={btnPrimary}>
+                              <SettingsIcon size={13} />
+                              รับเรื่องซ่อม
+                            </button>
+                          )}
+                          {repair && pending && r.repair_accepted_at && (
+                            <button
+                              type="button"
+                              onClick={() => openReview(r, "APPROVED")}
+                              className={btnSuccess}
+                            >
+                              <CheckCircleIcon size={13} />
+                              ปิดงานซ่อม
+                            </button>
+                          )}
+                          {!repair && pending && !r.issued_at && (
                             <button type="button" onClick={() => openIssue(r)} className={btnPrimary}>
                               <FileTextIcon size={13} />
                               ออก{docName(r)}
                             </button>
                           )}
                           {/* แก้ใบได้จนกว่าผู้ขอจะอัปโหลดใบที่เซ็น */}
+                          {onBehalf && pending && r.issued_at && !r.has_signed && (
+                            <button type="button" onClick={() => openUpload(r)} className={btnPrimary}>
+                              <UploadIcon size={13} />
+                              อัปโหลดใบที่เซ็น
+                            </button>
+                          )}
                           {pending && r.issued_at && !r.has_signed && (
                             <button type="button" onClick={() => openIssue(r)} className={btnOutline}>
                               <PencilIcon size={13} />
@@ -962,19 +1128,23 @@ export function HandleRequestsView({
                               ปิดใบเก่า
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => setViewing(r)}
-                            title={`ดู/พิมพ์${docName(r)}`}
-                            aria-label={`ดู${docName(r)} ${r.request_no}`}
-                            className={btnIcon}
-                          >
-                            <FileTextIcon size={15} />
-                          </button>
-                          <SignedFileIcon
-                            href={r.has_signed ? signedDocumentUrl(r.id, "signed") : null}
-                            label={`${docName(r)}ที่เซ็นแล้ว`}
-                          />
+                          {!repair && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setViewing(r)}
+                                title={`ดู/พิมพ์${docName(r)}`}
+                                aria-label={`ดู${docName(r)} ${r.request_no}`}
+                                className={btnIcon}
+                              >
+                                <FileTextIcon size={15} />
+                              </button>
+                              <SignedFileIcon
+                                href={r.has_signed ? signedDocumentUrl(r.id, "signed") : null}
+                                label={`${docName(r)}ที่เซ็นแล้ว`}
+                              />
+                            </>
+                          )}
                           {pending && r.issued_at && r.has_signed && (
                             <button
                               type="button"
@@ -989,8 +1159,8 @@ export function HandleRequestsView({
                           {pending && (
                             <button
                               type="button"
-                              title="ไม่อนุมัติ"
-                              aria-label={`ไม่อนุมัติ ${r.request_no}`}
+                              title={repair ? "ไม่รับซ่อม" : "ไม่อนุมัติ"}
+                              aria-label={`${repair ? "ไม่รับซ่อม" : "ไม่อนุมัติ"} ${r.request_no}`}
                               onClick={() => openReview(r, "REJECTED")}
                               className={btnIconDanger}
                             >
@@ -1047,6 +1217,92 @@ export function HandleRequestsView({
         </table>
       </TableCardShell>
 
+      {onBehalfOpen && (
+        <ReturnOnBehalfDialog
+          initialEmployeeId={returnForId}
+          onCreated={(created) => {
+            setItems((all) => [...created, ...all]);
+            if (showHistory) switchView(false);
+          }}
+          onClose={() => setOnBehalfOpen(false)}
+        />
+      )}
+
+      {accepting && (
+        <ConfirmDialog
+          tone="info"
+          icon={SettingsIcon}
+          title="รับเรื่องแจ้งซ่อม?"
+          subject={
+            <DialogSubject
+              title={accepting.request_no}
+              subtitle={`${accepting.requester_name} · ${accepting.upgrade_device ? upgradeDeviceText(accepting.upgrade_device) : accepting.device_type}`}
+            />
+          }
+          note={accepting.details ? `อาการที่แจ้ง: ${accepting.details}` : undefined}
+          error={error}
+          confirmLabel="รับเรื่อง"
+          busyLabel="กำลังบันทึก..."
+          cancelLabel="ปิด"
+          busy={busy}
+          onConfirm={handleAccept}
+          onClose={() => !busy && setAccepting(null)}
+        >
+          <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-lg border border-border p-3 text-xs text-foreground">
+            <input
+              type="checkbox"
+              checked={markRepairOnAccept}
+              onChange={(e) => setMarkRepairOnAccept(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+            />
+            <span>
+              <span className="font-semibold">เปลี่ยนสถานะเครื่องเป็น &quot;ส่งซ่อม&quot;</span>
+              <span className="block text-muted-foreground">
+                เช่น รับเครื่องมาซ่อมหรือส่งศูนย์ ไม่ติ๊กถ้าแก้ได้ทันทีโดยไม่ต้องเอาเครื่องไป (ปิดงานแล้วเปลี่ยนกลับเป็นพร้อมใช้ได้)
+              </span>
+            </span>
+          </label>
+        </ConfirmDialog>
+      )}
+
+      {uploading && (
+        <ConfirmDialog
+          tone="info"
+          icon={UploadIcon}
+          title={`อัปโหลด${docName(uploading)}ที่พนักงานเซ็นแล้ว`}
+          description="ใบนี้ IT ออกแทนพนักงาน จึงอัปโหลดใบที่เซ็นแทนได้ อัปโหลดแล้วอนุมัติได้เลย"
+          subject={
+            <DialogSubject
+              title={uploading.request_no}
+              subtitle={`${uploading.requester_name} · ${requestSummary(uploading)}`}
+            />
+          }
+          error={error}
+          confirmLabel="อัปโหลด"
+          busyLabel="กำลังอัปโหลด..."
+          cancelLabel="ปิด"
+          busy={busy}
+          onConfirm={handleUpload}
+          onClose={() => !busy && setUploading(null)}
+        >
+          <label className="mt-4 block">
+            <span className="mb-1.5 block text-xs font-semibold text-foreground">
+              ไฟล์เอกสาร<span className="ml-0.5 text-rose-500">*</span>
+            </span>
+            <input
+              type="file"
+              accept={SIGNED_DOC_ACCEPT}
+              onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+              className="block w-full cursor-pointer rounded-lg border border-border bg-background text-xs text-foreground file:mr-3 file:cursor-pointer file:border-0 file:bg-muted file:px-3 file:py-2.5 file:text-xs file:font-medium file:text-foreground hover:file:bg-muted/70"
+            />
+            <span className="mt-1 block text-2xs text-muted-foreground">
+              PDF, JPG หรือ PNG ขนาดไม่เกิน {SIGNED_DOC_MAX_MB} MB
+              {file && ` · เลือกแล้ว: ${file.name}`}
+            </span>
+          </label>
+        </ConfirmDialog>
+      )}
+
       {viewing && (
         <RequestDocModal request={viewing} fillOnPrint onClose={() => setViewing(null)} />
       )}
@@ -1054,10 +1310,13 @@ export function HandleRequestsView({
       {reviewing && (
         <ConfirmDialog
           tone={REVIEW[reviewing.status].tone}
-          title={REVIEW[reviewing.status].title.replace(
-            "{doc}",
-            docName(reviewing.request),
-          )}
+          title={
+            isRepair(reviewing.request)
+              ? reviewing.status === "APPROVED"
+                ? "ปิดงานซ่อม?"
+                : "ไม่รับซ่อม?"
+              : REVIEW[reviewing.status].title.replace("{doc}", docName(reviewing.request))
+          }
           subject={
             <DialogSubject
               title={reviewing.request.request_no}
@@ -1065,7 +1324,11 @@ export function HandleRequestsView({
             />
           }
           note={
-            reviewing.status !== "APPROVED"
+            isRepair(reviewing.request)
+              ? reviewing.status === "APPROVED"
+                ? "ผู้แจ้งจะเห็นผลการซ่อมในรายการใบขอของตัวเอง และบันทึกไว้ในประวัติการซ่อมของเครื่อง"
+                : "ผู้แจ้งจะเห็นเหตุผลในรายการใบขอของตัวเอง"
+              : reviewing.status !== "APPROVED"
               ? undefined
               : reviewing.request.request_type === "UPGRADE"
                 ? "ตรวจใบที่ผู้ขอเซ็นแล้ว พิมพ์ใบอัพเกรด และเซ็นส่งมอบก่อนอนุมัติ ใบอัพเกรดไม่ต้องจับคู่ใหม่ (ผู้ขอใช้เครื่องเดิม)"
@@ -1076,7 +1339,13 @@ export function HandleRequestsView({
                   : `ตรวจใบที่ผู้ขอเซ็นแล้ว พิมพ์${docName(reviewing.request)} (ระบบใส่วันที่ส่งมอบเป็นวันที่พิมพ์) และเซ็นส่งมอบก่อนอนุมัติ อนุมัติแล้วใบจะไปรอที่หน้าจับคู่อุปกรณ์${reviewing.request.request_type === "BORROW" ? " (จับคู่แล้วระบบใส่กำหนดคืนตามใบยืมให้)" : ""}`
           }
           error={error}
-          confirmLabel={REVIEW[reviewing.status].confirm}
+          confirmLabel={
+            isRepair(reviewing.request)
+              ? reviewing.status === "APPROVED"
+                ? "ปิดงาน"
+                : "ไม่รับซ่อม"
+              : REVIEW[reviewing.status].confirm
+          }
           busyLabel={REVIEW[reviewing.status].busy}
           cancelLabel="ปิด"
           busy={busy}
@@ -1133,6 +1402,22 @@ export function HandleRequestsView({
               </label>
             </div>
           )}
+          {isRepair(reviewing.request) && reviewing.request.upgrade_device_id && (
+            <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-lg border border-border p-3 text-xs text-foreground">
+              <input
+                type="checkbox"
+                checked={deviceAvailable}
+                onChange={(e) => setDeviceAvailable(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+              />
+              <span>
+                <span className="font-semibold">เครื่องกลับมาใช้งานได้</span>
+                <span className="block text-muted-foreground">
+                  ถ้าเครื่องอยู่ในสถานะ &quot;ส่งซ่อม&quot; จะเปลี่ยนกลับเป็นพร้อมใช้ (ไม่ติ๊ก = คงสถานะเดิม)
+                </span>
+              </span>
+            </label>
+          )}
           {specDevice && specs && specRows.length > 0 && (
             <SpecUpdateFields
               rows={specRows}
@@ -1144,10 +1429,12 @@ export function HandleRequestsView({
           )}
           <label className="mt-4 block">
             <span className="mb-1.5 block text-xs font-semibold text-foreground">
-              {REVIEW[reviewing.status].noteRequired
-                ? "เหตุผล"
-                : "หมายเหตุ (ถ้ามี)"}
-              {REVIEW[reviewing.status].noteRequired && (
+              {isRepair(reviewing.request) && reviewing.status === "APPROVED"
+                ? "ผลการซ่อม"
+                : REVIEW[reviewing.status].noteRequired || isRepair(reviewing.request)
+                  ? "เหตุผล"
+                  : "หมายเหตุ (ถ้ามี)"}
+              {(REVIEW[reviewing.status].noteRequired || isRepair(reviewing.request)) && (
                 <span className="ml-0.5 text-rose-500">*</span>
               )}
             </span>
@@ -1157,9 +1444,11 @@ export function HandleRequestsView({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder={
-                REVIEW[reviewing.status].noteRequired
-                  ? "ผู้ขอจะเห็นเหตุผลนี้ในรายการใบขอของตัวเอง"
-                  : "เช่น ส่งมอบอุปกรณ์แล้ว"
+                isRepair(reviewing.request) && reviewing.status === "APPROVED"
+                  ? "เช่น เปลี่ยนแบตเตอรี่ใหม่ / ลง Windows ใหม่ / ส่งศูนย์เปลี่ยนจอ"
+                  : REVIEW[reviewing.status].noteRequired || isRepair(reviewing.request)
+                    ? "ผู้ขอจะเห็นเหตุผลนี้ในรายการใบขอของตัวเอง"
+                    : "เช่น ส่งมอบอุปกรณ์แล้ว"
               }
               className={`${inputClass("sm")} h-auto py-2 leading-relaxed`}
             />

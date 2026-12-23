@@ -41,6 +41,7 @@ import {
   ShapesIcon,
   ShieldCheckIcon,
   UserIcon,
+  SettingsIcon,
   TrendingUpIcon,
 } from "@/components/ui/icons";
 import { ZoomableImage } from "@/components/ui/image-lightbox";
@@ -1049,14 +1050,14 @@ export function DevicesView({
                 ),
             },
             {
-              title: `ประวัติการอัพเกรด${Array.isArray(upgrades) ? ` (${upgrades.length})` : ""}`,
+              title: `ประวัติการอัพเกรดและซ่อม${Array.isArray(upgrades) ? ` (${upgrades.length})` : ""}`,
               content:
                 upgrades === null ? (
                   <DetailEmpty>กำลังโหลด...</DetailEmpty>
                 ) : upgrades === "error" ? (
-                  <DetailEmpty>โหลดประวัติการอัพเกรดไม่สำเร็จ</DetailEmpty>
+                  <DetailEmpty>โหลดประวัติการอัพเกรดและซ่อมไม่สำเร็จ</DetailEmpty>
                 ) : upgrades.length === 0 ? (
-                  <DetailEmpty>ยังไม่เคยขออัพเกรด</DetailEmpty>
+                  <DetailEmpty>ยังไม่เคยขออัพเกรดหรือแจ้งซ่อม</DetailEmpty>
                 ) : (
                   <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
                     {upgrades.map((u) => (
@@ -1138,26 +1139,42 @@ function UpgradeHistoryItem({ upgrade: u }: { upgrade: DeviceUpgradeHistory }) {
   const accessories = ACCESSORIES.filter((a) =>
     u.receipt_accessories.includes(a.value),
   ).map((a) => a.label);
+  const repair = u.request_type === "REPAIR";
+  // ใบแจ้งซ่อม: สถานะตามขั้นตอนซ่อม
+  const status = repair
+    ? u.status === "PENDING"
+      ? u.repair_accepted_at
+        ? "กำลังซ่อม"
+        : "รอ IT รับเรื่อง"
+      : u.status === "APPROVED"
+        ? "ซ่อมเสร็จ"
+        : u.status === "REJECTED"
+          ? "ไม่รับซ่อม"
+          : REQUEST_STATUS_LABEL[u.status]
+    : REQUEST_STATUS_LABEL[u.status];
   return (
     <li className="flex gap-3 bg-muted/40 px-4 py-3">
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground ring-1 ring-border">
-        <TrendingUpIcon size={16} />
+        {repair ? <SettingsIcon size={16} /> : <TrendingUpIcon size={16} />}
       </div>
       <div className="min-w-0 flex-1 space-y-1 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-[13px] font-medium text-foreground">
             {u.request_no}
           </span>
+          <span className="rounded-md bg-card px-1.5 py-0.5 text-2xs font-semibold text-muted-foreground ring-1 ring-border">
+            {repair ? "แจ้งซ่อม" : "อัพเกรด"}
+          </span>
           <span
             className={`rounded-full px-2 py-0.5 text-2xs font-medium ${REQUEST_STATUS_STYLE[u.status]}`}
           >
-            {REQUEST_STATUS_LABEL[u.status]}
+            {status}
           </span>
         </div>
         <p className="text-muted-foreground">
-          {u.requester_name} ({u.employee_code}) · ขอเมื่อ {u.created_at}
+          {u.requester_name} ({u.employee_code}) · {repair ? "แจ้งเมื่อ" : "ขอเมื่อ"} {u.created_at}
           {u.reviewed_at &&
-            ` · ${u.status === "APPROVED" ? "อนุมัติ" : "พิจารณา"} ${u.reviewed_at}`}
+            ` · ${u.status === "APPROVED" ? (repair ? "ปิดงาน" : "อนุมัติ") : "พิจารณา"} ${u.reviewed_at}`}
           {u.reviewed_by_name && ` โดย ${u.reviewed_by_name}`}
         </p>
         {u.changes.length > 0 && (
@@ -1176,7 +1193,11 @@ function UpgradeHistoryItem({ upgrade: u }: { upgrade: DeviceUpgradeHistory }) {
             ))}
           </ul>
         )}
-        {u.details && <p className="text-foreground">ขอ: {u.details}</p>}
+        {u.details && (
+          <p className="text-foreground">
+            {repair ? "อาการ" : "ขอ"}: {u.details}
+          </p>
+        )}
         {(u.receipt_upgrade_items || accessories.length > 0) && (
           <p className="text-foreground">
             รับมอบ:{" "}
@@ -1186,7 +1207,9 @@ function UpgradeHistoryItem({ upgrade: u }: { upgrade: DeviceUpgradeHistory }) {
           </p>
         )}
         {u.review_note && (
-          <p className="text-muted-foreground">หมายเหตุ: {u.review_note}</p>
+          <p className="text-muted-foreground">
+            {repair && u.status === "APPROVED" ? "ผลการซ่อม" : "หมายเหตุ"}: {u.review_note}
+          </p>
         )}
       </div>
     </li>
