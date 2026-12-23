@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import {
+  transferToText,
   upgradeDeviceText,
   type DeviceRequest,
   type RequestType,
@@ -16,6 +17,11 @@ import {
   COMPANY_TH,
 } from "@/features/requests/documents/document-parts";
 
+/** ตัวอักษรต่อบรรทัดโดยประมาณที่ขนาด 8px (ช่องรายละเอียดการรับมอบของใบหลายเครื่องมี 4 บรรทัด) */
+const SMALL_CHARS_PER_LINE = 140;
+/** แถวต่อหน้าของรายการแนบท้าย (A4 หนึ่งหน้า) */
+const ROWS_PER_PAGE = 40;
+
 /* ========================================================================== */
 /* ใบคำขอคอมพิวเตอร์และอุปกรณ์ IT (แบบฟอร์ม v9) ขนาด A4 หน้าเดียว                      */
 /* ผู้ขอพิมพ์ไปเซ็น ให้ผู้อนุมัติ/ผู้จัดการแผนกลงนาม แล้วอัปโหลดกลับเข้าระบบ               */
@@ -24,6 +30,8 @@ import {
 /* ข้อความยาวเกินช่องถูกตัด (ฟอร์มจำกัดความยาวไว้แล้ว ดู REQUEST_TEXT_MAX)              */
 /* ใบยืม/ใบคืนใช้แบบฟอร์มเดียวกัน: ใบคืน = เครื่องที่นำมาคืน + ผลการรับมอบที่ IT ตรวจ          */
 /* ใบที่ขอหลายเครื่อง (ออกใบแล้ว): ไม่มีช่อง Asset Code/Serial ทุกเครื่องอยู่ในรายละเอียดการรับมอบ */
+/* ใบโอนย้าย: ผู้รับโอนแทนช่องโปรแกรม · ส่วนรับมอบ = ผู้โอนส่งมอบให้ผู้รับ เซ็น 3 ฝ่าย (ผู้โอน ผู้รับ IT)  */
+/* เครื่องเยอะจนเกินช่อง: ช่องรายละเอียดเขียนจำนวนรวม แล้วพิมพ์ "รายการอุปกรณ์แนบท้าย" เพิ่มหน้า    */
 /* ========================================================================== */
 
 /** ช่องประเภทคำขอบนใบ (อัพเกรดเป็นประเภทของระบบนี้ เพิ่มจากแบบฟอร์มต้นฉบับ) */
@@ -67,13 +75,18 @@ const handoverDetail = (r: DeviceRequest) => {
   return parts.filter((v) => v?.trim()).join(", ");
 };
 
-/** เครื่องทั้งหมดในใบที่ขอหลายเครื่อง (เครื่องแรกจากช่อง receipt_* + เครื่องเพิ่ม) */
-const handoverDevices = (r: DeviceRequest) => [
-  { no: 1, name: r.receipt_device_name, serial: r.receipt_serial, spec: r.receipt_spec },
-  ...[...(r.receipt_items ?? [])]
-    .sort((a, b) => a.item_no - b.item_no)
-    .map((i) => ({ no: i.item_no, name: i.device_name, serial: i.serial, spec: i.spec })),
-];
+/** เครื่องทั้งหมดในใบที่ขอหลายเครื่อง (เครื่องแรกจากช่อง receipt_* + เครื่องเพิ่ม) · ใบโอนย้าย = เครื่องที่โอน */
+const handoverDevices = (r: DeviceRequest) => {
+  const items = (list: DeviceRequest["receipt_items"]) =>
+    [...(list ?? [])]
+      .sort((a, b) => a.item_no - b.item_no)
+      .map((i) => ({ no: i.item_no, name: i.device_name, serial: i.serial, spec: i.spec }));
+  if (r.request_type === "TRANSFER") return items(r.transfer_items);
+  return [
+    { no: 1, name: r.receipt_device_name, serial: r.receipt_serial, spec: r.receipt_spec },
+    ...items(r.receipt_items),
+  ];
+};
 
 /** ไม่เกินกี่เครื่องที่ยังใส่สเปคย่อต่อท้ายชื่อ (เกินนี้ใส่แค่ชื่อ + S/N ให้พอดีช่อง) */
 const SPEC_UP_TO = 3;
@@ -98,6 +111,12 @@ const multiHandoverDetail = (r: DeviceRequest) => {
     )
     .filter(Boolean)
     .join(", ");
+};
+
+/** ใบโอนย้าย: เครื่องที่โอน + หมายเหตุ/สภาพเครื่องที่ IT กรอกตอนออกใบ */
+const transferHandoverDetail = (r: DeviceRequest) => {
+  const note = (r.receipt_upgrade_items ?? "").replace(/\s*\r?\n\s*/g, ", ").trim();
+  return [multiHandoverDetail(r), note && `หมายเหตุ: ${note}`].filter(Boolean).join(" · ");
 };
 
 /** ตัวอักษรต่อบรรทัดโดยประมาณที่ขนาด 10px (เกินความจุของช่อง = ย่อตัวอักษรให้พอดีขึ้น) */
@@ -242,9 +261,26 @@ export function RequestDocument({
 }) {
   // รายละเอียดอุปกรณ์จากตอน IT ออกใบเบิก (ยังไม่ออก = เว้นว่าง)
   const issued = !!r.issued_at;
-  // ขอหลายเครื่องและ IT ออกใบแล้ว: ส่วนรับมอบเป็นตารางเครื่อง
-  const multi = issued && (r.receipt_items?.length ?? 0) > 0;
-  return (
+  // ใบโอนย้าย: ผู้โอน (ผู้ขอ) ส่งมอบให้ผู้รับโดยตรง เครื่องรู้ตั้งแต่ตอนส่งใบ
+  const transfer = r.request_type === "TRANSFER";
+  // ขอหลายเครื่องและ IT ออกใบแล้ว / ใบโอนย้าย: เครื่องทั้งหมดอยู่ในรายละเอียดการรับมอบ
+  const multi = transfer || (issued && (r.receipt_items?.length ?? 0) > 0);
+  // ข้อความรายการเครื่อง (หลายเครื่อง) ยาวเกิน 4 บรรทัดที่ 8px = ย้ายรายการไปหน้าแนบท้าย
+  const multiText = transfer ? transferHandoverDetail(r) : multi ? multiHandoverDetail(r) : "";
+  const attachDevices =
+    multiText.length > 4 * SMALL_CHARS_PER_LINE ? handoverDevices(r) : [];
+  const attachPages = Array.from(
+    { length: Math.ceil(attachDevices.length / ROWS_PER_PAGE) },
+    (_, i) => attachDevices.slice(i * ROWS_PER_PAGE, (i + 1) * ROWS_PER_PAGE),
+  );
+  const transferNote = (r.receipt_upgrade_items ?? "").replace(/\s*\r?\n\s*/g, ", ").trim();
+  const attachSummary = [
+    `รวม ${attachDevices.length} เครื่อง รายละเอียดตามรายการอุปกรณ์แนบท้าย (${attachPages.length} หน้า)`,
+    transfer && transferNote && `หมายเหตุ: ${transferNote}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const main = (
     <A4Page cancelled={r.status === "CANCELLED"}>
       <div className="flex h-full flex-col text-[11px] leading-snug">
         {/* หัวเอกสาร */}
@@ -324,11 +360,13 @@ export function RequestDocument({
             <BoxText text={r.return_due && formatDate(r.return_due)} />
           </Box>
         </div>
-        <Box label="ประเภทอุปกรณ์ / รายละเอียด" className="mt-1.5">
+        <Box label={transfer ? "ประเภทอุปกรณ์ / จำนวนที่โอน" : "ประเภทอุปกรณ์ / รายละเอียด"} className="mt-1.5">
           {/* ขออัพเกรด: ประเภท + เครื่องที่ขออัพเกรด */}
           <BoxText
             text={
-              r.upgrade_device
+              transfer
+                ? `${r.device_type} · ${r.quantity ?? 0} เครื่อง (รายการเครื่องอยู่ในส่วนการส่งมอบด้านล่าง)`
+                : r.upgrade_device
                 ? [r.device_type, upgradeDeviceText(r.upgrade_device)]
                     .filter(Boolean)
                     .join(" · ")
@@ -340,9 +378,23 @@ export function RequestDocument({
           <Box label="รายละเอียด / เหตุผล">
             <BoxText text={r.details} lines={3} />
           </Box>
-          <Box label="โปรแกรมที่ต้องใช้ / ข้อกำหนดเพิ่มเติม">
-            <BoxText text={r.programs} lines={3} />
-          </Box>
+          {transfer ? (
+            <Box label="ผู้รับโอน">
+              <BoxText
+                text={[
+                  transferToText(r),
+                  r.transfer_to_department && `แผนก ${r.transfer_to_department}`,
+                ]
+                  .filter(Boolean)
+                  .join("\n")}
+                lines={3}
+              />
+            </Box>
+          ) : (
+            <Box label="โปรแกรมที่ต้องใช้ / ข้อกำหนดเพิ่มเติม">
+              <BoxText text={r.programs} lines={3} />
+            </Box>
+          )}
         </div>
         <p className="mt-1.5 rounded-md border border-dashed border-slate-400 px-2 py-0.5 text-[9px] text-slate-600">
           กรณีอุปกรณ์ที่มี Serial Number กรุณาระบุ S/N ให้ครบถ้วน
@@ -391,17 +443,17 @@ export function RequestDocument({
         </div>
 
         {/* การรับมอบ (กรอกด้วยมือตอนส่งมอบ) */}
-        <SectionTitle>การรับมอบอุปกรณ์จากแผนก IT</SectionTitle>
+        <SectionTitle>{transfer ? "การส่งมอบอุปกรณ์ (โอนย้าย)" : "การรับมอบอุปกรณ์จากแผนก IT"}</SectionTitle>
         <div className="space-y-1 rounded-md border border-slate-500 p-1.5 text-[9.5px]">
           <div className="grid grid-cols-4 gap-1.5">
             <Box label="วันที่ส่งมอบ">
               <BlankLine value={handoverDate && formatDate(handoverDate)} />
             </Box>
-            <Box label="เจ้าหน้าที่ IT ผู้ส่งมอบ">
+            <Box label={transfer ? "เจ้าหน้าที่ IT ผู้ตรวจ" : "เจ้าหน้าที่ IT ผู้ส่งมอบ"}>
               <BlankLine value={issued ? r.issued_by_name : null} />
             </Box>
             <Box label="ผู้รับมอบ">
-              <BlankLine value={issued ? r.requester_name : null} />
+              <BlankLine value={transfer ? r.transfer_to_name : issued ? r.requester_name : null} />
             </Box>
             <Box label="ผลการรับมอบ">
               {/* ใบคืน: IT เลือกตอนออกใบ · ใบอื่นเว้นให้ติ๊กเอง */}
@@ -439,16 +491,33 @@ export function RequestDocument({
           {/* หลายเครื่อง: ทุกเครื่องเรียงต่อกันคั่นด้วย ", " ใช้พื้นที่ช่อง Asset Code/Serial ที่ซ่อนไว้เป็นบรรทัดเพิ่ม */}
           <Box label="รายละเอียดการรับมอบอุปกรณ์">
             <FlowLines
-              text={issued ? (multi ? multiHandoverDetail(r) : handoverDetail(r)) : null}
+              text={
+                attachPages.length > 0
+                  ? attachSummary
+                  : transfer
+                  ? transferHandoverDetail(r)
+                  : issued
+                    ? multi
+                      ? multiHandoverDetail(r)
+                      : handoverDetail(r)
+                    : null
+              }
               lines={multi ? 4 : 2}
             />
           </Box>
-          <div className="grid grid-cols-2 gap-2">
-            {/* วันที่ตอนพิมพ์ใส่ให้เฉพาะฝั่งผู้ส่งมอบ ผู้รับมอบเขียนวันที่เอง */}
-            {[
-              { title: "ผู้ส่งมอบจากแผนก IT", date: handoverDate },
-              { title: "ผู้รับมอบอุปกรณ์", date: null },
-            ].map(({ title, date }) => (
+          <div className={`grid gap-2 ${transfer ? "grid-cols-3" : "grid-cols-2"}`}>
+            {/* วันที่ตอนพิมพ์ใส่ให้เฉพาะฝั่ง IT ผู้ส่งมอบ/ผู้ตรวจ ที่เหลือเขียนวันที่เอง */}
+            {(transfer
+              ? [
+                  { title: "ผู้ส่งมอบ (ผู้โอน)", date: null },
+                  { title: "ผู้รับมอบ (ผู้รับโอน)", date: null },
+                  { title: "เจ้าหน้าที่ IT ผู้ตรวจ", date: handoverDate },
+                ]
+              : [
+                  { title: "ผู้ส่งมอบจากแผนก IT", date: handoverDate },
+                  { title: "ผู้รับมอบอุปกรณ์", date: null },
+                ]
+            ).map(({ title, date }) => (
               <div
                 key={title}
                 className="rounded-md border border-slate-400 px-3 py-1 text-center"
@@ -463,7 +532,104 @@ export function RequestDocument({
 
         <footer className="mt-auto flex justify-between border-t border-slate-300 pt-1 text-[8px] text-slate-500">
           <span>เอกสารควบคุมภายใน - แผนกเทคโนโลยีสารสนเทศ</span>
-          <span>เลขที่ {r.request_no} | ฉบับระบบ</span>
+          <span>
+            เลขที่ {r.request_no} | ฉบับระบบ{attachPages.length > 0 && ` | หน้า 1/${attachPages.length + 1}`}
+          </span>
+        </footer>
+      </div>
+    </A4Page>
+  );
+  if (attachPages.length === 0) return main;
+  const total = attachPages.length + 1;
+  return (
+    <div className="doc-pages space-y-4 print:space-y-0">
+      {/* พิมพ์หลายหน้า: ให้หน้ากระดาษสูงพอดีจำนวนหน้า (globals.css ตั้งไว้หน้าเดียว) */}
+      <style>{`@media print { html, body { height: ${total * 297}mm !important; } }`}</style>
+      {main}
+      {attachPages.map((rows, i) => (
+        <AttachmentPage
+          key={i}
+          request={r}
+          rows={rows}
+          page={i + 2}
+          total={total}
+          count={attachDevices.length}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** หน้ารายการอุปกรณ์แนบท้าย (ใบที่มีเครื่องเยอะเกินช่องในหน้าแรก) ลงชื่อกำกับทุกหน้า */
+function AttachmentPage({
+  request: r,
+  rows,
+  page,
+  total,
+  count,
+}: {
+  request: DeviceRequest;
+  rows: ReturnType<typeof handoverDevices>;
+  page: number;
+  total: number;
+  count: number;
+}) {
+  const cell = "border border-slate-400 px-1.5 truncate";
+  return (
+    <A4Page cancelled={r.status === "CANCELLED"}>
+      <div className="flex h-full flex-col text-[11px] leading-snug">
+        <header className="flex items-end justify-between gap-4 border-b-2 border-blue-700 pb-1.5">
+          <div className="min-w-0">
+            <p className="text-[14px] font-bold">
+              รายการอุปกรณ์แนบท้าย{r.request_type === "TRANSFER" ? "ใบโอนย้าย" : "ใบคำขอ"}
+            </p>
+            <p className="truncate text-[10px] text-slate-600">
+              {COMPANY_TH} · ผู้ขอ {r.requester_name}
+              {r.request_type === "TRANSFER" && r.transfer_to_name && ` · ผู้รับโอน ${transferToText(r)}`}
+            </p>
+          </div>
+          <div className="shrink-0 text-right text-[10px] leading-[14px]">
+            <p>
+              <b>เลขที่เอกสาร</b> {r.request_no}
+            </p>
+            <p>รวม {count} เครื่อง</p>
+          </div>
+        </header>
+        <table className="mt-2 w-full table-fixed border-collapse text-[10px]">
+          <thead>
+            <tr className="h-[22px] bg-slate-100">
+              <th className="w-10 border border-slate-400">ลำดับ</th>
+              <th className="border border-slate-400">ชื่ออุปกรณ์</th>
+              <th className="w-[140px] border border-slate-400">S/N</th>
+              <th className="w-[210px] border border-slate-400">รายละเอียด</th>
+              <th className="w-12 border border-slate-400">ตรวจรับ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((d) => (
+              <tr key={d.no} className="h-[22px]">
+                <td className="border border-slate-400 text-center tabular-nums">{d.no}</td>
+                <td className={cell}>{d.name}</td>
+                <td className={cell}>{d.serial}</td>
+                <td className={cell}>{d.spec}</td>
+                <td className="border border-slate-400 text-center">☐</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="mt-auto grid grid-cols-2 gap-8 pt-3 text-[10px]">
+          {["ผู้ส่งมอบ ลงชื่อกำกับ", "ผู้รับมอบ ลงชื่อกำกับ"].map((t) => (
+            <p key={t} className="flex items-end gap-2">
+              <span className="shrink-0">{t}</span>
+              <span className="h-4 flex-1 border-b border-dashed border-slate-500" />
+            </p>
+          ))}
+        </div>
+        <footer className="mt-2 flex justify-between border-t border-slate-300 pt-1 text-[8px] text-slate-500">
+          <span>เอกสารควบคุมภายใน - แผนกเทคโนโลยีสารสนเทศ</span>
+          <span>
+            เลขที่ {r.request_no} | ฉบับระบบ | หน้า {page}/{total}
+          </span>
         </footer>
       </div>
     </A4Page>

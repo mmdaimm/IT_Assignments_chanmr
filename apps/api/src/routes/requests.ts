@@ -52,6 +52,10 @@ import { assertKnownDeviceType } from './devices';
 /*   หรือติ๊ก "บันทึกรับคืนเลย" ตอนอนุมัติ (return_now) และเปลี่ยนเครื่องเป็นส่งซ่อม (mark_repair)    */
 /* - ไฟล์ที่ผู้ขออัปโหลดผิด IT ขอให้อัปโหลดใหม่ได้ (PATCH /:id/request-reupload) ใบเดิม เลขเดิม       */
 /* - กำหนดคืนใช้กับคำขอยืมเท่านั้น (ประเภทอื่นบันทึกเป็น null)                                 */
+/* - ขอโอนย้าย: ผู้ถือ (A) หรือ IT (ออกแทน POST /transfer-on-behalf) เลือกเครื่องที่ A ถืออยู่        */
+/*   (ได้หลายเครื่อง ไม่รวมเครื่องยืม) และผู้รับ (B) ที่ยังทำงานอยู่ เครื่องเก็บใน device_request_items */
+/*   IT ออกใบ → A, B, IT เซ็นบนกระดาษ → A หรือ IT อัปโหลดใบที่เซ็น → IT อนุมัติ                   */
+/*   อนุมัติ = ปิดการถือครองของ A และจับคู่ให้ B วันนี้ทันที (ไม่ผ่านคลัง ไม่ต้องจับคู่ที่หน้าจับคู่)    */
 /* ========================================================================== */
 
 /**
@@ -71,6 +75,7 @@ const SELECT_SQL = `
   SELECT id, request_no, employee_id, requester_name, employee_code, department, position,
          location, phone, email, request_type, device_type, upgrade_device_id,
          upgrade_device_name, upgrade_device_serial, return_assignment_id,
+         transfer_to_id, transfer_to_name, transfer_to_code, transfer_to_department,
          CASE
            WHEN upgrade_device_id IS NOT NULL THEN
              (SELECT JSON_OBJECT('id', d.id, 'device_type', d.device_type, 'device_name', d.device_name,
@@ -99,7 +104,13 @@ const SELECT_SQL = `
          (SELECT JSON_ARRAYAGG(JSON_OBJECT('item_no', i.item_no, 'device_id', i.device_id,
                                            'device_name', i.device_name, 'brand', i.brand, 'model', i.model,
                                            'serial', i.serial, 'code', i.code, 'spec', i.spec))
-            FROM device_request_items i WHERE i.request_id = device_requests.id) AS receipt_items,
+            FROM device_request_items i
+           WHERE i.request_id = device_requests.id AND device_requests.request_type <> 'TRANSFER') AS receipt_items,
+         (SELECT JSON_ARRAYAGG(JSON_OBJECT('item_no', i.item_no, 'device_id', i.device_id,
+                                           'device_name', i.device_name, 'brand', i.brand, 'model', i.model,
+                                           'serial', i.serial, 'code', i.code, 'spec', i.spec))
+            FROM device_request_items i
+           WHERE i.request_id = device_requests.id AND device_requests.request_type = 'TRANSFER') AS transfer_items,
          receipt_file IS NOT NULL AS has_receipt,
          ${DOCS_LOCKED_SQL} AS docs_locked,
          docs_waived_by_name, docs_waived_note,
@@ -126,13 +137,16 @@ type SpecField = (typeof SPEC_FIELDS)[number];
  * ประเภทที่ยังไม่เปิดให้ส่งคำขอใหม่ (หน้าเว็บปิดช่องไว้ด้วย) ใบเก่าที่มีอยู่แล้วยังทำงานต่อได้ตามปกติ
  * เปิดใช้: เอาออกจากรายการนี้ และลบ disabled ใน apps/web/features/requests/request-form.tsx
  */
-const DISABLED_REQUEST_TYPES: readonly (typeof REQUEST_TYPES)[number][] = ['TRANSFER'];
+const DISABLED_REQUEST_TYPES: readonly (typeof REQUEST_TYPES)[number][] = [];
 
 /** ประเภทที่ขอได้หลายเครื่องในใบเดียว (IT เลือกเครื่องจากคลังให้ครบตามจำนวนตอนออกใบ) */
 const MULTI_DEVICE_TYPES: readonly string[] = ['WITHDRAW', 'BORROW'];
 
-/** จำนวนเครื่องสูงสุดต่อใบ (ให้ตารางเครื่องในส่วนรับมอบพอดีเอกสาร A4 หน้าเดียว) */
-export const MAX_QUANTITY = 10;
+/**
+ * เพดานจำนวนเครื่องต่อใบ กันค่าผิดปกติเท่านั้น (ไม่แสดงในหน้าเว็บ ผู้ใช้ขอได้ตามจริง)
+ * เครื่องเกินช่องในเอกสาร หน้าเว็บพิมพ์เป็นรายการแนบท้ายเพิ่มหน้า
+ */
+export const MAX_QUANTITY = 1000;
 
 /** ประเภทที่ผู้ขอเลือกอุปกรณ์ที่ตัวเองถืออยู่ (upgrade_device_id) */
 const HELD_DEVICE_TYPES: readonly string[] = ['UPGRADE', 'RETURN', 'REPAIR'];
@@ -173,6 +187,18 @@ const bodyProps = {
 
 type BlankableField = 'department' | 'location' | 'phone';
 
+/** ใบโอนย้าย: ผู้รับโอน + เครื่องที่ผู้โอนถืออยู่ (ไม่ใช่คอลัมน์ตรง ๆ ระบบเติมข้อมูลจาก DB เอง) */
+const transferProps = {
+  transfer_to_id: { type: ['integer', 'null'], minimum: 1, maximum: ID_MAX },
+  transfer_device_ids: {
+    type: 'array',
+    minItems: 1,
+    maxItems: MAX_QUANTITY,
+    uniqueItems: true,
+    items: { type: 'integer', minimum: 1, maximum: ID_MAX },
+  },
+} as const;
+
 type RequestBody = {
   blank_fields?: BlankableField[];
   position?: string | null;
@@ -186,6 +212,8 @@ type RequestBody = {
   return_due?: string | null;
   details?: string | null;
   programs?: string | null;
+  transfer_to_id?: number | null;
+  transfer_device_ids?: number[];
 };
 
 const COLUMNS = [
@@ -202,6 +230,28 @@ const COLUMNS = [
   // ขอคืน: ระบบหาเอง ไม่รับจาก client
   'return_assignment_id',
 ];
+
+/** คอลัมน์ของใบโอนย้าย (ข้อมูลผู้รับโอนดึงจาก DB) และใบที่ IT ออกแทน */
+const TRANSFER_COLUMNS = [
+  ...COLUMNS,
+  'transfer_to_id',
+  'transfer_to_name',
+  'transfer_to_code',
+  'transfer_to_department',
+  'on_behalf_by',
+  'on_behalf_by_name',
+];
+
+/**
+ * เก็บข้อมูลเครื่อง ณ ตอนนี้ลง device_request_items (พารามิเตอร์: request_id, item_no, device_id)
+ * สเปคแบบเดียวกับที่หน้าเว็บเติมให้เครื่องแรกของใบเบิก (CPU, การ์ดจอ, RAM, ดิสก์)
+ */
+const INSERT_ITEM_SQL = `INSERT INTO device_request_items (request_id, item_no, device_id, device_name, brand, model, serial, code, spec)
+  SELECT ?, ?, id, LEFT(COALESCE(device_name, NULLIF(TRIM(CONCAT_WS(' ', brand, model)), ''), device_type), 150),
+         brand, model, serial_number, asset_code,
+         LEFT(NULLIF(CONCAT_WS(', ', NULLIF(TRIM(cpu), ''), NULLIF(TRIM(vga), ''),
+                               NULLIF(TRIM(ram), ''), NULLIF(TRIM(hdd), '')), ''), 255)
+    FROM devices WHERE id = ?`;
 
 /** รายละเอียดใบรับที่ IT กรอกตอนอนุมัติ (ความยาวตรงกับคอลัมน์ใน DB และช่องในเอกสาร) */
 const receiptProps = {
@@ -318,6 +368,13 @@ const lockHeldDevice = async (
     if (open[0]) throw conflict(`อุปกรณ์นี้มีใบแจ้งซ่อมที่ยังไม่ปิดอยู่ (${open[0].request_no})`);
     return { device_type };
   }
+  // เครื่องที่อยู่ในใบโอนย้ายที่รออนุมัติ: ขอคืน/อัพเกรดไม่ได้จนกว่าใบโอนย้ายจะจบ
+  const openTransfer = await openTransferRequest(conn, deviceId);
+  if (openTransfer) {
+    throw conflict(
+      `อุปกรณ์นี้อยู่ในใบโอนย้ายที่รออนุมัติ (${openTransfer}) จึง${requestType === 'RETURN' ? 'ขอคืน' : 'ขออัพเกรด'}ไม่ได้`,
+    );
+  }
   // การจับคู่นี้มีใบขอคืนที่ยังไม่จบอยู่ (รออนุมัติ หรืออนุมัติแล้วรอ IT บันทึกคืน)
   // ขอคืนซ้ำไม่ได้ และขออัพเกรดเครื่องที่กำลังคืนก็ไม่ได้
   const openReturn = await openReturnRequest(conn, assignmentId);
@@ -342,6 +399,186 @@ const lockHeldDevice = async (
     );
   }
   return { device_type, return_assignment_id: assignmentId };
+};
+
+/** ใบโอนย้ายที่มีเครื่องนี้และยังรออนุมัติ (กันโอนซ้ำ และกันขอคืน/อัพเกรดเครื่องที่กำลังโอน) */
+const openTransferRequest = async (conn: PoolConnection, deviceId: number) => {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT r.request_no FROM device_request_items i
+       JOIN device_requests r ON r.id = i.request_id
+      WHERE i.device_id = ? AND r.request_type = 'TRANSFER' AND r.status = 'PENDING'
+      ORDER BY r.id LIMIT 1`,
+    [deviceId],
+  );
+  return rows[0]?.request_no as string | undefined;
+};
+
+/** ชื่อเครื่องในข้อความแจ้ง (Asset Code หรือชื่อเครื่อง) */
+const deviceLabel = async (conn: PoolConnection, deviceId: number) => {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    'SELECT COALESCE(asset_code, device_name) AS label FROM devices WHERE id = ?',
+    [deviceId],
+  );
+  return (rows[0]?.label as string | undefined) ?? `อุปกรณ์ #${deviceId}`;
+};
+
+/**
+ * ใบโอนย้าย: เครื่องต้องอยู่กับผู้โอน ไม่ใช่เครื่องยืม และไม่มีใบคืน/อัพเกรด/โอนย้ายของเครื่องนี้ค้างอยู่
+ * เครื่องยืมโอนไม่ได้ ต้องคืนก่อนแล้วให้ผู้รับส่งใบขอยืมเอง (กำหนดคืนเป็นของผู้ยืมแต่ละคน)
+ * ล็อกแถวอุปกรณ์ก่อนอ่าน คืนประเภทอุปกรณ์
+ */
+const lockTransferDevice = async (conn: PoolConnection, deviceId: number, ownerId: number) => {
+  await conn.query('SELECT id FROM devices WHERE id = ? FOR UPDATE', [deviceId]);
+  const [own] = await conn.query<RowDataPacket[]>(
+    `SELECT a.id AS assignment_id, a.due_date, d.device_type
+       FROM device_assignments a JOIN devices d ON d.id = a.device_id
+      WHERE a.device_id = ? AND a.employee_id = ? AND a.returned_at IS NULL`,
+    [deviceId, ownerId],
+  );
+  const held = own[0];
+  const label = await deviceLabel(conn, deviceId);
+  if (!held) throw badRequest(`${label} ไม่ได้อยู่ในความดูแลของผู้โอน`);
+  if (held.due_date) {
+    throw badRequest(`${label} เป็นเครื่องยืม โอนย้ายไม่ได้ ต้องคืนก่อนแล้วให้ผู้รับส่งใบขอยืมเอง`);
+  }
+  const openReturn = await openReturnRequest(conn, held.assignment_id);
+  if (openReturn) throw conflict(`${label} มีใบขอคืนค้างอยู่ (${openReturn.request_no}) จึงโอนย้ายไม่ได้`);
+  const openUpgrade = await openUpgradeRequest(conn, deviceId, ownerId);
+  if (openUpgrade) throw conflict(`${label} มีใบขออัพเกรดรออนุมัติอยู่ (${openUpgrade}) จึงโอนย้ายไม่ได้`);
+  const openTransfer = await openTransferRequest(conn, deviceId);
+  if (openTransfer) throw conflict(`${label} อยู่ในใบโอนย้ายที่รออนุมัติแล้ว (${openTransfer})`);
+  return held.device_type as string;
+};
+
+type TransferInput = {
+  ownerId: number;
+  toId: number | null | undefined;
+  deviceIds: number[] | undefined;
+  details: string | null | undefined;
+  position?: string | null;
+  blank?: readonly BlankableField[];
+  /** IT ออกแทนผู้โอน (null = ผู้โอนส่งเอง) */
+  onBehalf?: { id: number; name: string } | null;
+};
+
+/**
+ * สร้างใบโอนย้าย: ตรวจผู้รับ (ยังทำงานอยู่ ไม่ใช่ผู้โอน) และทุกเครื่อง (lockTransferDevice)
+ * เก็บข้อมูลผู้โอน/ผู้รับ ณ วันที่ขอ เครื่องเรียงตามที่เลือก (item_no 1..N) คืน id ของใบ
+ */
+const createTransfer = async (t: TransferInput) => {
+  const deviceIds = t.deviceIds ?? [];
+  if (!t.toId) throw badRequest('กรุณาเลือกผู้รับโอน');
+  if (deviceIds.length === 0) throw badRequest('กรุณาเลือกอุปกรณ์ที่ต้องการโอนย้ายอย่างน้อย 1 เครื่อง');
+  if (new Set(deviceIds).size !== deviceIds.length) throw badRequest('เลือกอุปกรณ์ซ้ำกัน');
+  if (t.toId === t.ownerId) throw badRequest('ผู้รับโอนต้องไม่ใช่ผู้โอน');
+  const details = t.details?.trim() || null;
+  if (!details) throw badRequest('กรุณาระบุเหตุผลการโอนย้าย');
+
+  const [emps] = await pool.query<RowDataPacket[]>(
+    `SELECT id, first_name, last_name, employee_code, department, location, phone, email, status
+       FROM employees WHERE id IN (?, ?)`,
+    [t.ownerId, t.toId],
+  );
+  const find = (id: number) => {
+    const e = emps.find((x) => x.id === id);
+    return e && decryptRow('employees', e);
+  };
+  const owner = find(t.ownerId);
+  const to = find(t.toId);
+  if (!owner) throw notFound('ไม่พบข้อมูลพนักงาน');
+  if (!to) throw badRequest('ไม่พบผู้รับโอน');
+  if (to.status !== 'ACTIVE') throw badRequest('ผู้รับโอนต้องเป็นพนักงานที่ยังทำงานอยู่');
+
+  const blank = new Set(t.blank ?? []);
+  const fill = (field: BlankableField) => (blank.has(field) ? null : owner[field]);
+  const row = {
+    request_type: 'TRANSFER',
+    position: t.position?.trim() || null,
+    upgrade_device_id: deviceIds[0],
+    quantity: deviceIds.length,
+    details,
+    employee_id: owner.id,
+    requester_name: `${owner.first_name} ${owner.last_name}`,
+    employee_code: owner.employee_code,
+    department: fill('department'),
+    location: fill('location'),
+    phone: fill('phone'),
+    email: owner.email,
+    transfer_to_id: to.id,
+    transfer_to_name: `${to.first_name} ${to.last_name}`,
+    transfer_to_code: to.employee_code,
+    transfer_to_department: to.department,
+    on_behalf_by: t.onBehalf?.id ?? null,
+    on_behalf_by_name: t.onBehalf?.name ?? null,
+  };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await withTransaction(async (conn) => {
+        // ล็อกตามลำดับ id กัน deadlock เมื่อมี 2 ใบเลือกเครื่องชุดเดียวกันพร้อมกัน
+        const types = new Map<number, string>();
+        for (const id of [...deviceIds].sort((a, b) => a - b)) {
+          types.set(id, await lockTransferDevice(conn, id, owner.id));
+        }
+        const deviceType = [...new Set(deviceIds.map((id) => types.get(id)))].join(', ').slice(0, 100);
+        const id = await insertRow(
+          'device_requests',
+          { ...row, device_type: deviceType, request_no: newRequestNo() },
+          TRANSFER_COLUMNS,
+          conn,
+        );
+        for (const [i, deviceId] of deviceIds.entries()) {
+          await conn.execute(INSERT_ITEM_SQL, [id, i + 1, deviceId]);
+        }
+        return id;
+      });
+    } catch (err) {
+      if (!isDuplicate(err) || attempt >= 4) throw err;
+    }
+  }
+};
+
+/**
+ * อนุมัติใบโอนย้าย (เรียกใน transaction): ปิดการถือครองของผู้โอนและจับคู่ให้ผู้รับวันนี้ ทีละเครื่อง
+ * เครื่องไหนไม่อยู่กับผู้โอนแล้ว (คืน/ย้ายไประหว่างรอ) หรือผู้รับไม่ได้ทำงานอยู่แล้ว = ไม่โอนเลยสักเครื่อง
+ * คืนจำนวนเครื่องที่โอน
+ */
+const transferDevices = async (
+  conn: PoolConnection,
+  r: { id: number; request_no: string; employee_id: number; requester_name: string; transfer_to_id: number | null },
+) => {
+  if (!r.transfer_to_id) throw conflict('ใบโอนย้ายนี้ไม่มีผู้รับโอน');
+  const [to] = await conn.query<RowDataPacket[]>('SELECT status FROM employees WHERE id = ?', [r.transfer_to_id]);
+  if (to[0]?.status !== 'ACTIVE') {
+    throw conflict('ผู้รับโอนไม่ได้เป็นพนักงานที่ทำงานอยู่แล้ว จึงอนุมัติไม่ได้ กรุณาเลือกไม่อนุมัติ');
+  }
+  const [items] = await conn.query<RowDataPacket[]>(
+    'SELECT device_id FROM device_request_items WHERE request_id = ? ORDER BY device_id',
+    [r.id],
+  );
+  if (items.length === 0) throw conflict('ไม่พบอุปกรณ์ในใบโอนย้ายนี้');
+  const today = todayThai();
+  for (const { device_id: deviceId } of items) {
+    await conn.query('SELECT id FROM devices WHERE id = ? FOR UPDATE', [deviceId]);
+    const [held] = await conn.query<RowDataPacket[]>(
+      `SELECT id, employee_id, due_date, DATE_FORMAT(assigned_at, '%Y-%m-%d') AS assigned_at
+         FROM device_assignments WHERE device_id = ? AND returned_at IS NULL FOR UPDATE`,
+      [deviceId],
+    );
+    const h = held[0];
+    if (!h || h.employee_id !== r.employee_id || h.due_date) {
+      throw conflict(
+        `${await deviceLabel(conn, deviceId)} ไม่ได้อยู่กับผู้โอนแล้ว (อาจคืนหรือย้ายไประหว่างรอ) จึงอนุมัติไม่ได้ กรุณาเลือกไม่อนุมัติแล้วส่งใบใหม่`,
+      );
+    }
+    assertReturnedAt(h.assigned_at, today);
+    await conn.execute('UPDATE device_assignments SET returned_at = ? WHERE id = ?', [today, h.id]);
+    await conn.execute(
+      `INSERT INTO device_assignments (device_id, employee_id, assigned_at, note, request_id)
+       VALUES (?, ?, ?, ?, ?)`,
+      [deviceId, r.transfer_to_id, today, `รับโอนจาก ${r.requester_name} (${r.request_no})`.slice(0, 255), r.id],
+    );
+  }
+  return items.length;
 };
 
 const requireUser = (req: FastifyRequest) => {
@@ -484,7 +721,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     {
       config: { anyEmployee: true, rateLimit: { max: 20, windowSec: 600 } },
       schema: {
-        body: createBody(bodyProps, ['request_type']),
+        body: createBody({ ...bodyProps, ...transferProps }, ['request_type']),
       },
     },
     async (req, reply) => {
@@ -492,6 +729,33 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       const body = req.body;
       if (DISABLED_REQUEST_TYPES.includes(body.request_type)) {
         throw badRequest('ประเภทคำขอนี้ยังไม่เปิดใช้งาน');
+      }
+      // ขอโอนย้าย: ผู้ขอ = ผู้โอน (เครื่องที่ตัวเองถืออยู่) ใบละหลายเครื่องได้
+      if (body.request_type === 'TRANSFER') {
+        const id = await createTransfer({
+          ownerId: user.id,
+          toId: body.transfer_to_id,
+          deviceIds: body.transfer_device_ids,
+          details: body.details,
+          position: body.position,
+          blank: body.blank_fields,
+        });
+        const created = await findRequest(id);
+        if (created) {
+          await notifyIT(
+            {
+              kind: 'REQUEST_NEW',
+              title: `${created.requester_name} ส่งใบขอโอนย้ายให้ ${created.transfer_to_name}`,
+              body: `${created.request_no} · ${created.device_type} × ${created.quantity}`,
+              link: '/handle-request',
+            },
+            user.id,
+          );
+        }
+        return reply.code(201).send(created);
+      }
+      if (body.transfer_to_id || body.transfer_device_ids) {
+        throw badRequest('ผู้รับโอนและเครื่องที่โอนใช้กับใบโอนย้ายเท่านั้น');
       }
       // ขออัพเกรด: เลือกอุปกรณ์ที่จับคู่กับผู้ขออยู่ (ประเภทใช้ของเครื่องนั้น ไม่รับจาก client)
       // หรือกรอกประเภท/ชื่อ/S/N เอง (ไม่บังคับ) กรณีอุปกรณ์ไม่มีในรายชื่ออุปกรณ์
@@ -680,14 +944,19 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       const detail = Object.fromEntries(
         RECEIPT_KEYS.map((k) => [k, req.body[k]?.trim() || null]),
       ) as Record<ReceiptKey, string | null>;
+      const isTransfer = row.request_type === 'TRANSFER';
       if (row.request_type === 'UPGRADE') {
         if (!detail.receipt_upgrade_items) throw badRequest('กรุณากรอกรายละเอียดการรับมอบอุปกรณ์');
-      } else if (!detail.receipt_device_name) {
+      } else if (!detail.receipt_device_name && !isTransfer) {
         throw badRequest('กรุณากรอกชื่ออุปกรณ์');
       }
+      // ใบโอนย้าย: เครื่องเลือกไว้ตั้งแต่ตอนส่งใบ (device_request_items) IT กรอกแค่หมายเหตุ/ผลการตรวจ/อุปกรณ์เสริม
+      if (isTransfer) {
+        for (const k of RECEIPT_KEYS) if (k !== 'receipt_upgrade_items') detail[k] = null;
+      }
       // อุปกรณ์ที่เลือกจากคลัง (เบิก/ยืม) ต้องยังว่างอยู่
-      // ใบอัพเกรด/คืนเป็นเครื่องที่ผู้ขอถืออยู่ ไม่เลือกจากคลัง
-      const fromStock = !HELD_DEVICE_TYPES.includes(row.request_type);
+      // ใบอัพเกรด/คืน/โอนย้ายเป็นเครื่องที่ผู้ขอถืออยู่ ไม่เลือกจากคลัง
+      const fromStock = !HELD_DEVICE_TYPES.includes(row.request_type) && !isTransfer;
       const deviceId = fromStock ? (req.body.receipt_device_id ?? null) : null;
       // ขอหลายเครื่อง: เลือกจากคลังให้ครบตามจำนวน (เครื่องแรก + เครื่องเพิ่ม) ไม่ซ้ำกัน
       const quantity = fromStock ? Math.max(1, row.quantity ?? 1) : 1;
@@ -702,8 +971,9 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       }
       // อุปกรณ์เสริม (ไม่ได้ติ๊ก = NULL) ใบอัพเกรดติ๊กได้ด้วย เช่น ส่งมอบ Adapter ใหม่ · ใบคืน = ที่ได้รับคืน
       const accessories = (req.body.receipt_accessories ?? []).join(',') || null;
-      // ผลการรับมอบใช้กับใบคืนเท่านั้น (ใบอื่นเว้นช่องให้ติ๊กเองในใบ)
-      const result = row.request_type === 'RETURN' ? (req.body.receipt_result ?? null) : null;
+      // ผลการรับมอบใช้กับใบคืนและใบโอนย้าย (IT ตรวจเครื่องที่ส่งต่อ) ใบอื่นเว้นช่องให้ติ๊กเองในใบ
+      const result =
+        row.request_type === 'RETURN' || isTransfer ? (req.body.receipt_result ?? null) : null;
 
       const issuer = req.user ? `${req.user.first_name} ${req.user.last_name}` : null;
       await withTransaction(async (conn) => {
@@ -726,19 +996,12 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           ],
         );
         if (res.affectedRows === 0) throw conflict('ใบนี้ถูกดำเนินการไปแล้ว');
+        // ใบโอนย้าย: เครื่องในใบเลือกไว้ตอนส่งใบ ไม่แตะ
+        if (isTransfer) return;
         // เครื่องเพิ่ม: เก็บข้อมูลเครื่อง ณ ตอนออกใบ (แก้ใบ = แทนที่ทั้งชุด)
         await conn.execute('DELETE FROM device_request_items WHERE request_id = ?', [id]);
         for (const [i, extraId] of extraIds.entries()) {
-          await conn.execute(
-            `INSERT INTO device_request_items (request_id, item_no, device_id, device_name, brand, model, serial, code, spec)
-             SELECT ?, ?, id, LEFT(COALESCE(device_name, NULLIF(TRIM(CONCAT_WS(' ', brand, model)), ''), device_type), 150),
-                    brand, model, serial_number, asset_code,
-                    -- สเปคแบบเดียวกับที่หน้าเว็บเติมให้เครื่องแรก (CPU, การ์ดจอ, RAM, ดิสก์)
-                    LEFT(NULLIF(CONCAT_WS(', ', NULLIF(TRIM(cpu), ''), NULLIF(TRIM(vga), ''),
-                                          NULLIF(TRIM(ram), ''), NULLIF(TRIM(hdd), '')), ''), 255)
-               FROM devices WHERE id = ?`,
-            [id, i + 2, extraId],
-          );
+          await conn.execute(INSERT_ITEM_SQL, [id, i + 2, extraId]);
         }
       });
       // ออกใบครั้งแรก: บอกผู้ขอให้พิมพ์ไปเซ็น (แก้รายละเอียดภายหลังไม่ต้องแจ้งซ้ำ)
@@ -786,7 +1049,9 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       const { status } = req.body;
       const note = stripText(req.body.note ?? '') || null;
       const [rows] = await pool.query<RowDataPacket[]>(
-        'SELECT status, request_type, upgrade_device_id, employee_id, issued_at, signed_file, receipt_device_id, return_assignment_id FROM device_requests WHERE id = ?',
+        `SELECT id, request_no, requester_name, status, request_type, upgrade_device_id, employee_id, issued_at,
+                signed_file, receipt_device_id, return_assignment_id, transfer_to_id
+           FROM device_requests WHERE id = ?`,
         [id],
       );
       const row = rows[0];
@@ -821,6 +1086,8 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const reviewer = req.user ? `${req.user.first_name} ${req.user.last_name}` : null;
+      // ใบโอนย้ายที่อนุมัติ: จำนวนเครื่องที่โอนให้ผู้รับ (แจ้งผู้รับหลังบันทึกเสร็จ)
+      let transferred = 0;
       await withTransaction(async (conn) => {
         // อุปกรณ์ที่เลือกไว้ตอนออกใบต้องยังว่างอยู่ (อาจถูกจับคู่ให้คนอื่น/ใบอื่นไประหว่างรอ)
         if (status === 'APPROVED' && row.receipt_device_id) {
@@ -851,6 +1118,10 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           [status, note, req.user?.id ?? null, reviewer, id],
         );
         if (res.affectedRows === 0) throw conflict('ใบนี้ถูกดำเนินการไปแล้ว');
+        // ใบโอนย้าย: โอนการถือครองให้ผู้รับทันที (ไม่ผ่านหน้าจับคู่)
+        if (status === 'APPROVED' && row.request_type === 'TRANSFER') {
+          transferred = await transferDevices(conn, row as Parameters<typeof transferDevices>[1]);
+        }
         if (approveReturn) {
           // บันทึกคืนการจับคู่ที่ใบผูกไว้ (บันทึกคืนไปแล้ว = ไม่ต้องทำอะไร)
           if (returnNow && row.return_assignment_id) {
@@ -929,6 +1200,14 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           : `${r.doc} ${status === 'APPROVED' ? 'อนุมัติแล้ว' : 'ไม่ได้รับอนุมัติ'}`,
         body: [r.request_no, note].filter(Boolean).join(' · '),
       }));
+      if (transferred > 0 && row.transfer_to_id) {
+        await notifyEmployee(row.transfer_to_id, {
+          kind: 'TRANSFER_IN',
+          title: `คุณได้รับโอนอุปกรณ์ ${transferred} เครื่องจาก ${row.requester_name}`,
+          body: row.request_no,
+          link: '/request',
+        });
+      }
       return findRequest(id);
     },
   );
@@ -1036,6 +1315,48 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           if (!isDuplicate(err) || attempt >= 4) throw err;
         }
       }
+    },
+  );
+
+  // แผนก IT ออกใบโอนย้ายแทนผู้ถือเครื่อง (เช่น ผู้ถือลาออก/ย้ายแผนก หรือ log in ไม่ได้)
+  // ใบเหมือนใบโอนย้ายปกติ IT อัปโหลดใบที่เซ็นแทนได้ · ไม่ใช่ anyEmployee = เฉพาะแผนก IT
+  app.post<{
+    Body: { employee_id: number; transfer_to_id: number; device_ids: number[]; details: string };
+  }>(
+    '/transfer-on-behalf',
+    {
+      schema: {
+        body: createBody(
+          {
+            employee_id: { type: 'integer', minimum: 1, maximum: ID_MAX },
+            transfer_to_id: transferProps.transfer_to_id,
+            device_ids: transferProps.transfer_device_ids,
+            details: text(200),
+          },
+          ['employee_id', 'transfer_to_id', 'device_ids', 'details'],
+        ),
+      },
+    },
+    async (req, reply) => {
+      const it = requireUser(req);
+      const id = await createTransfer({
+        ownerId: req.body.employee_id,
+        toId: req.body.transfer_to_id,
+        deviceIds: req.body.device_ids,
+        details: req.body.details,
+        onBehalf: { id: it.id, name: `${it.first_name} ${it.last_name}` },
+      });
+      const created = await findRequest(id);
+      // บอกผู้โอนว่ามีใบโอนย้ายเครื่องของเขา (ถ้า IT ออกใบของตัวเองไม่ต้องแจ้ง)
+      if (created && created.employee_id !== it.id) {
+        await notifyEmployee(created.employee_id, {
+          kind: 'REQUEST_NEW',
+          title: `ฝ่าย IT ออกใบโอนย้ายอุปกรณ์ของคุณให้ ${created.transfer_to_name}`,
+          body: created.request_no,
+          link: '/request',
+        });
+      }
+      return reply.code(201).send(created);
     },
   );
 
@@ -1269,7 +1590,11 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     );
     const row = found[0];
     // ใบที่ IT ออกแทนพนักงาน: IT อัปโหลดใบที่พนักงานเซ็นแทนได้ (พนักงานอาจลาออก/log in ไม่ได้)
-    const allowed = row && (row.employee_id === user.id || (row.on_behalf_by && canReview(user)));
+    // ใบโอนย้าย: IT เซ็นในใบด้วย จึงอัปโหลดใบที่เซ็นครบแทนผู้โอนได้เสมอ
+    const allowed =
+      row &&
+      (row.employee_id === user.id ||
+        ((row.on_behalf_by || row.request_type === 'TRANSFER') && canReview(user)));
     if (!allowed) throw notFound('ไม่พบใบขอ');
     if (row.request_type === 'REPAIR') throw conflict('ใบแจ้งซ่อมไม่มีเอกสารให้อัปโหลด');
     if (!(k.statuses as readonly string[]).includes(row.status)) throw conflict(k.notAllowed);

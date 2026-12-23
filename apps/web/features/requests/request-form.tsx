@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   MAX_QUANTITY,
   createDeviceRequest,
+  getEmployees,
+  type Employee,
   type DeviceRequest,
   type BlankableRequestField,
   type DeviceRequestInput,
@@ -29,6 +31,11 @@ import {
   type IconProps,
 } from "@/components/ui/icons";
 import { RequestDocument } from "@/features/requests/documents/request-document";
+import {
+  TransferFields,
+  recipientOptions,
+  transferLock,
+} from "@/features/requests/transfer-fields";
 
 type Form = {
   position: string;
@@ -45,6 +52,9 @@ type Form = {
   return_due: string;
   details: string;
   programs: string;
+  /** ขอโอนย้าย: ผู้รับโอน (employees.id) และเครื่องที่จะโอน */
+  transfer_to_id: string;
+  transfer_device_ids: number[];
 };
 
 const EMPTY: Form = {
@@ -60,6 +70,8 @@ const EMPTY: Form = {
   return_due: "",
   details: "",
   programs: "",
+  transfer_to_id: "",
+  transfer_device_ids: [],
 };
 
 /**
@@ -72,8 +84,8 @@ const REQUEST_TYPES: { value: NewRequestType; label: string; disabled?: boolean 
   { value: "UPGRADE", label: "ขออัพเกรด" },
   { value: "BORROW", label: "ขอยืม" },
   { value: "RETURN", label: "ขอคืน" },
+  { value: "TRANSFER", label: "ขอโอนย้าย" },
   { value: "REPAIR", label: "แจ้งซ่อม" },
-  { value: "TRANSFER", label: "ขอโอนย้าย", disabled: true },
 ];
 
 /** วันนี้ตามเวลาเครื่อง (YYYY-MM-DD) ใช้เป็นวันแรกที่เลือกได้ */
@@ -129,8 +141,10 @@ export function RequestForm({
   const isBorrow = form.request_type === "BORROW";
   // แจ้งซ่อม: เลือกเครื่องที่ถืออยู่ + บอกอาการ ไม่มีเอกสาร (ส่งแล้วรอ IT รับเรื่อง)
   const isRepair = form.request_type === "REPAIR";
+  // ขอโอนย้าย: ติ๊กเครื่องที่ถืออยู่ (หลายเครื่องได้) + เลือกผู้รับ + เหตุผล
+  const isTransfer = form.request_type === "TRANSFER";
   // ไม่มีวันที่ต้องการใช้งาน/โปรแกรม
-  const noUsage = isReturn || isRepair;
+  const noUsage = isReturn || isRepair || isTransfer;
   // เบิก/ยืมขอได้หลายเครื่องในใบเดียว (IT เลือกเครื่องให้ครบตอนออกใบ) ใบอื่นผูกกับเครื่องที่ถืออยู่ = 1 เครื่อง
   const multiDevice = form.request_type === "WITHDRAW" || isBorrow;
   const quantity = Number(form.quantity);
@@ -161,6 +175,8 @@ export function RequestForm({
   const heldLock = (d: (typeof myDevices)[number]) =>
     isRepair
       ? null
+      : d.open_transfer_no
+      ? `อยู่ในใบโอนย้าย ${d.open_transfer_no}`
       : d.open_return_no
       ? `มีใบขอคืนค้างอยู่ ${d.open_return_no}`
       : isReturn && d.open_upgrade_no
@@ -171,9 +187,34 @@ export function RequestForm({
     : (myDevices.find((d) => d.id === upgradeDevice?.id) ?? null);
   const heldLockText = heldDevice ? heldLock(heldDevice) : null;
 
+  // ขอโอนย้าย: รายชื่อผู้รับ โหลดครั้งแรกที่เลือกประเภทนี้
+  const [employees, setEmployees] = useState<Employee[] | null>(null);
+  useEffect(() => {
+    if (!isTransfer || employees) return;
+    let alive = true;
+    getEmployees()
+      .then((list) => alive && setEmployees(list))
+      .catch((err) => alive && setError(errorMessage(err, "โหลดรายชื่อพนักงานไม่สำเร็จ")));
+    return () => {
+      alive = false;
+    };
+  }, [isTransfer, employees]);
+  const recipients = employees ? recipientOptions(employees, profile.id) : null;
+  const recipient = employees?.find((e) => String(e.id) === form.transfer_to_id) ?? null;
+  const transferDevices = myDevices.filter((d) => form.transfer_device_ids.includes(d.id));
+  const toggleTransferDevice = (id: number) =>
+    set(
+      "transfer_device_ids",
+      form.transfer_device_ids.includes(id)
+        ? form.transfer_device_ids.filter((x) => x !== id)
+        : [...form.transfer_device_ids, id],
+    );
+
   const set = <K extends keyof Form>(key: K, value: Form[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
-  const field = (key: Exclude<keyof Form, "request_type" | "upgrade_manual">) => ({
+  const field = (
+    key: Exclude<keyof Form, "request_type" | "upgrade_manual" | "transfer_device_ids">,
+  ) => ({
     value: form[key],
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
       set(key, e.target.value),
@@ -183,18 +224,26 @@ export function RequestForm({
     position: nullIfBlank(form.position),
     request_type: form.request_type,
     // ขออัพเกรด: ประเภทของอุปกรณ์ที่เลือก (API ใช้ของจริงจาก DB อยู่แล้ว)
-    device_type: pickHeld && !upgradeManual ? (upgradeDevice?.device_type ?? "") : form.device_type,
+    device_type: isTransfer
+      ? [...new Set(transferDevices.map((d) => d.device_type))].join(", ").slice(0, 100)
+      : pickHeld && !upgradeManual
+        ? (upgradeDevice?.device_type ?? "")
+        : form.device_type,
     upgrade_device_id: pickHeld && !upgradeManual ? (upgradeDevice?.id ?? null) : null,
     upgrade_device_name: upgradeManual ? manualName : null,
     upgrade_device_serial: upgradeManual ? manualSerial : null,
     // ขอคืน: ไม่มีวันที่ต้องการใช้งาน/โปรแกรม (ช่องในใบเว้นว่าง) แต่มีจำนวนและกำหนดคืน
-    quantity: isRepair ? null : multiDevice ? quantity : 1,
+    quantity: isRepair ? null : isTransfer ? form.transfer_device_ids.length : multiDevice ? quantity : 1,
     needed_date: noUsage ? null : form.needed_date || null,
     // กำหนดคืน: ขอยืม = วันที่ต้องคืน, ขอคืน = วันที่จะนำเครื่องมาคืน
     return_due: isBorrow || isReturn ? form.return_due || null : null,
     details: nullIfBlank(form.details),
     programs: noUsage ? null : nullIfBlank(form.programs),
     blank_fields: blanks,
+    ...(isTransfer && {
+      transfer_to_id: form.transfer_to_id ? Number(form.transfer_to_id) : null,
+      transfer_device_ids: form.transfer_device_ids,
+    }),
   });
 
   // ช่องที่ยาวเกิน REQUEST_TEXT_MAX (ช่องในเอกสาร A4 มีขนาดตายตัว)
@@ -231,6 +280,20 @@ export function RequestForm({
       );
       return;
     }
+    if (isTransfer) {
+      if (form.transfer_device_ids.length === 0) {
+        setError("กรุณาเลือกอุปกรณ์ที่ต้องการโอนย้ายอย่างน้อย 1 เครื่อง");
+        return;
+      }
+      if (!form.transfer_to_id) {
+        setError("กรุณาเลือกผู้รับโอน");
+        return;
+      }
+      if (!form.details.trim()) {
+        setError("กรุณาระบุเหตุผลการโอนย้าย");
+        return;
+      }
+    }
     if (isRepair) {
       if (!form.details.trim()) {
         setError("กรุณาระบุอาการหรือปัญหาที่พบ");
@@ -241,7 +304,11 @@ export function RequestForm({
       return;
     }
     if (multiDevice && !quantityValid) {
-      setError(`จำนวนต้องเป็นจำนวนเต็ม 1 ถึง ${MAX_QUANTITY} เครื่อง`);
+      setError(
+        quantity > MAX_QUANTITY
+          ? `จำนวนมากเกินไป (ไม่เกิน ${MAX_QUANTITY} เครื่องต่อใบ)`
+          : "จำนวนต้องเป็นจำนวนเต็มตั้งแต่ 1 เครื่องขึ้นไป",
+      );
       return;
     }
     if ((isBorrow || isReturn) && !form.return_due) {
@@ -357,6 +424,29 @@ export function RequestForm({
       receipt_accessories: [],
       receipt_result: null,
       return_assignment_id: null,
+      transfer_to_id: recipient?.id ?? null,
+      transfer_to_name: recipient ? `${recipient.first_name} ${recipient.last_name}` : null,
+      transfer_to_code: recipient?.employee_code ?? null,
+      transfer_to_department: recipient?.department ?? null,
+      transfer_items: isTransfer
+        ? form.transfer_device_ids.flatMap((id, i) => {
+            const d = myDevices.find((x) => x.id === id);
+            return d
+              ? [
+                  {
+                    item_no: i + 1,
+                    device_id: d.id,
+                    device_name: upgradeDeviceText({ ...d, serial_number: null }),
+                    brand: d.brand,
+                    model: d.model,
+                    serial: d.serial_number,
+                    code: d.asset_code,
+                    spec: null,
+                  },
+                ]
+              : [];
+          })
+        : null,
       receipt_upgrade_items: null,
       has_receipt: false,
       docs_locked: false,
@@ -522,6 +612,20 @@ export function RequestForm({
                   />
                 </Field>
               </>
+            ) : isTransfer ? (
+              <TransferFields
+                className="sm:col-span-2 lg:col-span-4"
+                devices={myDevices.map((d) => ({
+                  id: d.id,
+                  label: `${d.device_type} · ${upgradeDeviceText(d)}${d.asset_code ? ` · ${d.asset_code}` : ""}`,
+                  lock: transferLock(d),
+                }))}
+                picked={form.transfer_device_ids}
+                onToggle={toggleTransferDevice}
+                recipients={recipients}
+                recipientId={form.transfer_to_id}
+                onRecipient={(id) => set("transfer_to_id", id)}
+              />
             ) : pickHeld && !(noUsage && myDevices.length === 0) ? (
               <Field
                 label={
@@ -543,7 +647,9 @@ export function RequestForm({
                     {heldLockText && (
                       <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">
                         อุปกรณ์นี้{heldLockText} จึง{isReturn ? "ขอคืน" : "ขออัพเกรด"}ไม่ได้
-                        {heldDevice?.open_return_no
+                        {heldDevice?.open_transfer_no
+                          ? " (รอ IT ดำเนินการใบโอนย้าย)"
+                          : heldDevice?.open_return_no
                           ? " (รอ IT ดำเนินการใบขอคืน)"
                           : " (ยกเลิกใบขออัพเกรดก่อนจึงจะขอคืนได้)"}
                       </p>
@@ -615,21 +721,20 @@ export function RequestForm({
                 )}
               </div>
             )}
-            {/* เบิก/ยืมเลือกจำนวนได้ 1-10 เครื่อง · คืน/อัพเกรดผูกกับเครื่องที่ถืออยู่ = ใบละ 1 เครื่อง */}
-            {!isRepair &&
+            {/* เบิก/ยืมกรอกจำนวนได้ตั้งแต่ 1 เครื่อง (ไม่จำกัด) · คืน/อัพเกรดผูกกับเครื่องที่ถืออยู่ = ใบละ 1 เครื่อง */}
+            {!isRepair && !isTransfer &&
               (multiDevice ? (
-                <Field label={`จำนวน (1-${MAX_QUANTITY} เครื่อง)`} required>
+                <Field label="จำนวน" required>
                   <TextInput
                     type="number"
                     min={1}
-                    max={MAX_QUANTITY}
                     step={1}
                     required
                     {...field("quantity")}
                   />
                 </Field>
               ) : (
-                <Field label="จำนวน (ใบละ 1 เครื่อง)">
+                <Field label="จำนวน">
                   <TextInput type="number" value="1" disabled readOnly />
                 </Field>
               ))}
@@ -652,8 +757,13 @@ export function RequestForm({
 
           <div className="grid gap-4 md:grid-cols-2">
             <Field
-              label={<>{isRepair ? "อาการ / ปัญหาที่พบ" : "รายละเอียด"} <Counter value={form.details} /></>}
-              required={isRepair}
+              label={
+                <>
+                  {isRepair ? "อาการ / ปัญหาที่พบ" : isTransfer ? "เหตุผลการโอนย้าย" : "รายละเอียด"}{" "}
+                  <Counter value={form.details} />
+                </>
+              }
+              required={isRepair || isTransfer}
             >
               <textarea
                 rows={4}
@@ -662,6 +772,8 @@ export function RequestForm({
                 placeholder={
                   isRepair
                     ? "เช่น เปิดไม่ติด, จอมีเส้น, แบตเตอรี่เสื่อม ชาร์จไม่เข้า (บอกว่าเริ่มเป็นเมื่อไร และเป็นตลอดหรือบางครั้ง)"
+                    : isTransfer
+                    ? "เช่น ย้ายแผนก ส่งต่องานให้ผู้รับ, ลาออก ส่งมอบเครื่องให้คนที่มาแทน"
                     : isUpgrade
                     ? "เช่น ต้องการเพิ่ม RAM เป็น 32 GB เพราะเครื่องช้าเวลาเปิดโปรแกรมออกแบบ"
                     : isReturn

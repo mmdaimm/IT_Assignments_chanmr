@@ -47,6 +47,7 @@ const ROUTES: Record<string, Described> = {
   'PATCH /requests/:id/request-reupload': { action: 'UPDATE', text: 'ขอให้ผู้ขออัปโหลดใบที่เซ็นใหม่' },
   'PATCH /requests/:id/repair-accept': { action: 'UPDATE', text: 'รับเรื่องแจ้งซ่อม' },
   'POST /requests/on-behalf': { action: 'CREATE', text: 'ออกใบคืนแทนพนักงาน' },
+  'POST /requests/transfer-on-behalf': { action: 'CREATE', text: 'ออกใบโอนย้ายแทนพนักงาน' },
   'POST /requests/repair-by-device': { action: 'CREATE', text: 'แจ้งซ่อมจากหน้าสแกน QR' },
   'POST /extensions': { action: 'CREATE', text: 'ขอขยายเวลายืม' },
   'POST /extensions/:id/cancel': { action: 'UPDATE', text: 'ยกเลิกคำขอขยายเวลายืม' },

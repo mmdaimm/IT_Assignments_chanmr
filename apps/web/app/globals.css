@@ -245,4 +245,17 @@ body {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
+  /* ใบขอที่มีรายการอุปกรณ์แนบท้าย: หลายหน้า เรียงต่อกัน ขึ้นหน้าใหม่ทุกแผ่น */
+  .doc-pages {
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+  .doc-pages .print-area {
+    position: static;
+    break-after: page;
+  }
+  .doc-pages > :last-child .print-area {
+    break-after: auto;
+  }
 }

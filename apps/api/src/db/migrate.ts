@@ -538,7 +538,7 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       CREATE TABLE IF NOT EXISTS device_request_items (
         id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         request_id  INT UNSIGNED NOT NULL,
-        item_no     TINYINT UNSIGNED NOT NULL,
+        item_no     SMALLINT UNSIGNED NOT NULL,
         device_id   INT UNSIGNED NOT NULL,
         device_name VARCHAR(150) NULL,
         brand       VARCHAR(100) NULL,
@@ -554,6 +554,29 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
     // DB ที่สร้างตารางนี้ก่อนมีคอลัมน์สเปค
     run: async () => {
       await addColumnIfMissing('device_request_items', 'spec', 'VARCHAR(255) NULL AFTER code');
+    },
+  },
+  {
+    // ไม่จำกัดจำนวนเครื่องต่อใบแล้ว (เดิมสูงสุด 10) ลำดับเครื่องเกิน 255 ได้
+    name: 'request_item_no_smallint',
+    run: async () => {
+      const info = await columnInfo('device_request_items', 'item_no');
+      if (!info || info.COLUMN_TYPE.startsWith('smallint')) return;
+      await pool.query('ALTER TABLE device_request_items MODIFY COLUMN item_no SMALLINT UNSIGNED NOT NULL');
+    },
+  },
+  {
+    // ใบโอนย้าย: ผู้รับโอน (ค่า ณ วันที่ขอ) เครื่องที่โอนเก็บใน device_request_items
+    name: 'transfer_request',
+    run: async () => {
+      await addColumnIfMissing('device_requests', 'transfer_to_id', 'INT UNSIGNED NULL AFTER return_assignment_id');
+      await addColumnIfMissing('device_requests', 'transfer_to_name', 'VARCHAR(201) NULL AFTER transfer_to_id');
+      await addColumnIfMissing('device_requests', 'transfer_to_code', 'VARCHAR(20) NULL AFTER transfer_to_name');
+      await addColumnIfMissing(
+        'device_requests',
+        'transfer_to_department',
+        'VARCHAR(100) NULL AFTER transfer_to_code',
+      );
     },
   },
 ];

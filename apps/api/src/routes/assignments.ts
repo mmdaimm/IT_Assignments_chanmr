@@ -183,7 +183,7 @@ const requestDueDate = async (
     `SELECT request_no, request_type, DATE_FORMAT(return_due, '%Y-%m-%d') AS return_due,
             EXISTS (SELECT 1 FROM device_assignments a WHERE a.request_id = r.id AND a.device_id = ?) AS paired
        FROM device_requests r
-      WHERE id = ? AND status = 'APPROVED' AND employee_id = ?
+      WHERE id = ? AND status = 'APPROVED' AND employee_id = ? AND request_type <> 'TRANSFER'
         AND (receipt_device_id = ?
              OR EXISTS (SELECT 1 FROM device_request_items i WHERE i.request_id = r.id AND i.device_id = ?))
         FOR UPDATE`,

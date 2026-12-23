@@ -28,6 +28,7 @@ import {
   type UpgradeDevice,
   isManualUpgradeDevice,
   requestDeviceIds,
+  transferToText,
   upgradeDeviceText,
 } from "@/lib/api";
 import {
@@ -49,10 +50,11 @@ import { errorMessage } from "@/lib/utils";
 import { ConfirmDialog, DialogSubject } from "@/components/ui/confirm-dialog";
 import { Field, TextInput, inputClass } from "@/components/ui/form-fields";
 import { ALL, useRefreshOnReturn, useServerState, useTableList } from "@/hooks";
-import { downloadXlsx } from "@/lib/xlsx";
+import { downloadXlsx, oldestFirst } from "@/lib/xlsx";
 import { REQUEST_EXPORT_COLUMNS } from "@/lib/export-columns";
 import {
   AlertTriangleIcon,
+  ArrowRightLeftIcon,
   CheckCircleIcon,
   EyeIcon,
   FileTextIcon,
@@ -78,6 +80,7 @@ import { DocsWaivedInfo, ReviewInfo } from "@/features/requests/review-info";
 import { RequestDocModal } from "@/features/requests/request-doc-modal";
 import { ReturnOnBehalfDialog } from "@/features/request-handling/return-on-behalf-dialog";
 import { ExtraDevicesFields } from "@/features/request-handling/extra-devices-fields";
+import { TransferOnBehalfDialog } from "@/features/request-handling/transfer-on-behalf-dialog";
 import {
   DocStatusPill,
   StepBar,
@@ -104,6 +107,8 @@ import {
 /* - ใบยืม: เหมือนใบเบิก (เลือกอุปกรณ์จากคลัง) อนุมัติแล้วไปรอจับคู่ พร้อมกำหนดคืน            */
 /* - ใบคืน: เครื่องที่ผู้ขอถืออยู่ IT กรอกผลการรับมอบ/อุปกรณ์เสริมที่ได้รับคืน                  */
 /*   อนุมัติแล้วไปรอที่หน้าจับคู่ให้กดบันทึกคืน                                               */
+/* - ใบโอนย้าย: เครื่องที่ผู้โอนถืออยู่ IT กรอกผลการตรวจ/หมายเหตุ IT อัปโหลดใบที่เซ็นแทนได้       */
+/*   อนุมัติแล้วระบบย้ายเครื่องไปอยู่กับผู้รับทันที (ไม่ต้องจับคู่)                                */
 /* ========================================================================== */
 
 /** ตัวกรองประเภทใบ (รวมประเภทที่ปิดรับคำขอใหม่แล้ว เพราะอาจมีใบเก่าอยู่) */
@@ -354,7 +359,15 @@ const requestSummary = (r: DeviceRequest) =>
 
 /** ใบที่เป็นเครื่องที่ผู้ขอถืออยู่ (ไม่เลือกอุปกรณ์จากคลัง) */
 const isHeldDeviceRequest = (r: Pick<DeviceRequest, "request_type">) =>
-  r.request_type === "UPGRADE" || r.request_type === "RETURN";
+  r.request_type === "UPGRADE" || r.request_type === "RETURN" || r.request_type === "TRANSFER";
+
+const isTransfer = (r: Pick<DeviceRequest, "request_type">) => r.request_type === "TRANSFER";
+
+/** เครื่องในใบโอนย้าย เช่น "NB-0001 Dell Latitude, MS-0003 Logitech M90" */
+const transferDevicesText = (r: DeviceRequest) =>
+  (r.transfer_items ?? [])
+    .map((i) => [i.code, i.device_name].filter(Boolean).join(" "))
+    .join(", ");
 
 export function HandleRequestsView({
   requests,
@@ -400,6 +413,9 @@ export function HandleRequestsView({
       r.department,
       r.device_type,
       upgradeDeviceText(r.upgrade_device),
+      r.transfer_to_name,
+      r.transfer_to_code,
+      transferDevicesText(r),
       REQUEST_TYPE_LABEL[r.request_type],
       r.details,
       r.programs,
@@ -448,6 +464,8 @@ export function HandleRequestsView({
   const [error, setError] = useState<string | null>(null);
   // ออกใบคืนแทนพนักงาน (ลาออก / log in ไม่ได้)
   const [onBehalfOpen, setOnBehalfOpen] = useState(returnForId !== undefined);
+  // ออกใบโอนย้ายแทนผู้ถือเครื่อง
+  const [transferOpen, setTransferOpen] = useState(false);
   // IT อัปโหลดใบที่พนักงานเซ็นแทน (ใบที่ IT ออกแทน)
   const [uploading, setUploading] = useState<DeviceRequest | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -562,6 +580,7 @@ export function HandleRequestsView({
     if (!issuing) return;
     const isUpgrade = issuing.request_type === "UPGRADE";
     const isReturn = issuing.request_type === "RETURN";
+    const transfer = isTransfer(issuing);
     const detail = Object.fromEntries(
       Object.entries(receipt).map(([k, v]) => [k, v.trim() || null]),
     ) as ReceiptInput;
@@ -569,7 +588,7 @@ export function HandleRequestsView({
       setError("กรุณากรอกรายละเอียดการรับมอบอุปกรณ์");
       return;
     }
-    if (!isUpgrade && !detail.receipt_device_name) {
+    if (!isUpgrade && !transfer && !detail.receipt_device_name) {
       setError("กรุณากรอกชื่ออุปกรณ์");
       return;
     }
@@ -589,7 +608,7 @@ export function HandleRequestsView({
             : (receiptDevice?.id ?? null),
           receipt_items: extraDevices.map((d) => ({ device_id: d!.id })),
           receipt_accessories: accessories,
-          receipt_result: isReturn ? receiptResult : null,
+          receipt_result: isReturn || transfer ? receiptResult : null,
         }),
       );
       setIssuing(null);
@@ -825,7 +844,7 @@ export function HandleRequestsView({
           downloadXlsx(
             showHistory ? "ใบขออุปกรณ์-เสร็จสิ้น" : "ใบขออุปกรณ์-รอดำเนินการ",
             REQUEST_EXPORT_COLUMNS,
-            list.allRows,
+            oldestFirst(list.allRows),
           )
         }
       />
@@ -873,6 +892,15 @@ export function HandleRequestsView({
           >
             <PlusIcon size={13} />
             ออกใบคืนแทนพนักงาน
+          </button>
+          <button
+            type="button"
+            onClick={() => setTransferOpen(true)}
+            title="ผู้ถือเครื่องลาออก ย้ายแผนก หรือ log in ไม่ได้"
+            className={btnOutline}
+          >
+            <ArrowRightLeftIcon size={13} />
+            ออกใบโอนย้ายแทนพนักงาน
           </button>
         </>
         }
@@ -986,11 +1014,25 @@ export function HandleRequestsView({
                             {r.quantity ? ` × ${r.quantity}` : ""}
                           </span>
                         </div>
-                        {r.upgrade_device && (
-                          <span className="mt-1 block max-w-64 truncate text-2xs text-muted-foreground">
-                            เครื่อง: {upgradeDeviceText(r.upgrade_device)}
-                            {isManualUpgradeDevice(r.upgrade_device) && " (กรอกเอง)"}
-                          </span>
+                        {isTransfer(r) ? (
+                          <>
+                            <span className="mt-1 block max-w-64 truncate text-2xs font-medium text-foreground">
+                              โอนให้: {transferToText(r)}
+                            </span>
+                            <span
+                              className="mt-0.5 block max-w-64 truncate text-2xs text-muted-foreground"
+                              title={transferDevicesText(r)}
+                            >
+                              เครื่อง: {transferDevicesText(r)}
+                            </span>
+                          </>
+                        ) : (
+                          r.upgrade_device && (
+                            <span className="mt-1 block max-w-64 truncate text-2xs text-muted-foreground">
+                              เครื่อง: {upgradeDeviceText(r.upgrade_device)}
+                              {isManualUpgradeDevice(r.upgrade_device) && " (กรอกเอง)"}
+                            </span>
+                          )
                         )}
                         {r.request_type === "UPGRADE"
                           ? r.issued_at &&
@@ -1102,7 +1144,7 @@ export function HandleRequestsView({
                             </button>
                           )}
                           {/* แก้ใบได้จนกว่าผู้ขอจะอัปโหลดใบที่เซ็น */}
-                          {onBehalf && pending && r.issued_at && !r.has_signed && (
+                          {(onBehalf || isTransfer(r)) && pending && r.issued_at && !r.has_signed && (
                             <button type="button" onClick={() => openUpload(r)} className={btnPrimary}>
                               <UploadIcon size={13} />
                               อัปโหลดใบที่เซ็น
@@ -1246,6 +1288,16 @@ export function HandleRequestsView({
         />
       )}
 
+      {transferOpen && (
+        <TransferOnBehalfDialog
+          onCreated={(created) => {
+            setItems((all) => [created, ...all]);
+            if (showHistory) switchView(false);
+          }}
+          onClose={() => setTransferOpen(false)}
+        />
+      )}
+
       {accepting && (
         <ConfirmDialog
           tone="info"
@@ -1288,7 +1340,11 @@ export function HandleRequestsView({
           tone="info"
           icon={UploadIcon}
           title={`อัปโหลด${docName(uploading)}ที่พนักงานเซ็นแล้ว`}
-          description="ใบนี้ IT ออกแทนพนักงาน จึงอัปโหลดใบที่เซ็นแทนได้ อัปโหลดแล้วอนุมัติได้เลย"
+          description={
+            isTransfer(uploading)
+              ? "อัปโหลดใบโอนย้ายที่ผู้โอน ผู้รับ และ IT เซ็นครบแล้ว อัปโหลดแล้วอนุมัติได้เลย"
+              : "ใบนี้ IT ออกแทนพนักงาน จึงอัปโหลดใบที่เซ็นแทนได้ อัปโหลดแล้วอนุมัติได้เลย"
+          }
           subject={
             <DialogSubject
               title={uploading.request_no}
@@ -1350,6 +1406,8 @@ export function HandleRequestsView({
               ? undefined
               : reviewing.request.request_type === "UPGRADE"
                 ? "ตรวจใบที่ผู้ขอเซ็นแล้ว พิมพ์ใบอัพเกรด และเซ็นส่งมอบก่อนอนุมัติ ใบอัพเกรดไม่ต้องจับคู่ใหม่ (ผู้ขอใช้เครื่องเดิม)"
+                : isTransfer(reviewing.request)
+                  ? `ตรวจใบที่ผู้โอน ผู้รับ และ IT เซ็นครบแล้วก่อนอนุมัติ อนุมัติแล้วระบบย้ายเครื่อง ${reviewing.request.quantity ?? 0} เครื่องจาก ${reviewing.request.requester_name} ไปอยู่กับ ${transferToText(reviewing.request)} วันนี้ทันที (ไม่ต้องจับคู่) ถ้ามีเครื่องที่ไม่ได้อยู่กับผู้โอนแล้ว จะไม่โอนเลยสักเครื่อง`
                 : reviewing.request.request_type === "RETURN"
                   ? reviewing.request.return_recorded_at
                     ? `เครื่องนี้บันทึกคืนแล้วเมื่อ ${formatDate(reviewing.request.return_recorded_at)} อนุมัติแล้วไม่ต้องบันทึกคืนอีก (ใบจะไม่ขึ้นที่หน้าจับคู่อุปกรณ์)`
@@ -1546,8 +1604,11 @@ export function HandleRequestsView({
                 ? "upgrade"
                 : issuing.request_type === "RETURN"
                   ? "return"
-                  : "stock"
+                  : isTransfer(issuing)
+                    ? "transfer"
+                    : "stock"
             }
+            request={issuing}
             result={receiptResult}
             onResultChange={setReceiptResult}
             upgradeDevice={issuing.upgrade_device}
@@ -1637,9 +1698,11 @@ function ReceiptFields({
   onUnpick,
   accessories,
   onToggleAccessory,
+  request,
 }: {
-  /** stock = เลือกอุปกรณ์จากคลัง (เบิก/ยืม) · upgrade = รายการอัพเกรด · return = เครื่องที่รับคืน */
-  kind: "stock" | "upgrade" | "return";
+  /** stock = เลือกอุปกรณ์จากคลัง (เบิก/ยืม) · upgrade = รายการอัพเกรด · return = เครื่องที่รับคืน · transfer = โอนย้าย */
+  kind: "stock" | "upgrade" | "return" | "transfer";
+  request: DeviceRequest;
   result: ReceiptResult | null;
   onResultChange: (v: ReceiptResult | null) => void;
   /** ใบอัพเกรด/คืน: เครื่องที่ผู้ขอเลือก (null = ใบรุ่นก่อนที่ไม่ได้เลือกเครื่อง) */
@@ -1656,6 +1719,18 @@ function ReceiptFields({
   onToggleAccessory: (a: Accessory) => void;
 }) {
   const upgrade = kind === "upgrade";
+  if (kind === "transfer")
+    return (
+      <TransferIssueFields
+        request={request}
+        value={value}
+        onChange={onChange}
+        result={result}
+        onResultChange={onResultChange}
+        accessories={accessories}
+        onToggleAccessory={onToggleAccessory}
+      />
+    );
   if (kind === "return")
     return (
       <ReturnFields
@@ -1820,10 +1895,6 @@ function ReturnFields({
   accessories: Accessory[];
   onToggleAccessory: (a: Accessory) => void;
 }) {
-  const choices: { value: ReceiptResult | null; label: string }[] = [
-    ...RECEIPT_RESULTS,
-    { value: null, label: "ไม่ระบุ (ติ๊กเองในใบ)" },
-  ];
   return (
     <fieldset className="rounded-xl border border-border p-4 text-left">
       <legend className="px-1 text-xs font-semibold text-foreground">
@@ -1865,35 +1936,7 @@ function ReturnFields({
             onChange={(e) => onChange("receipt_serial", e.target.value)}
           />
         </Field>
-        <fieldset className="sm:col-span-2">
-          <legend className="mb-1.5 text-xs font-semibold text-foreground">
-            ผลการรับมอบ
-          </legend>
-          <div className="flex flex-wrap gap-2">
-            {choices.map((c) => {
-              const checked = result === c.value;
-              return (
-                <label
-                  key={c.label}
-                  className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                    checked
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-border text-foreground hover:bg-muted"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="receipt_result"
-                    checked={checked}
-                    onChange={() => onResultChange(c.value)}
-                    className="accent-primary"
-                  />
-                  {c.label}
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+        <ResultChoices result={result} onResultChange={onResultChange} />
         <Field
           label={
             <>
@@ -1917,6 +1960,124 @@ function ReturnFields({
         </Field>
         <AccessoryChecks
           label="อุปกรณ์เสริมที่ได้รับคืน"
+          accessories={accessories}
+          onToggle={onToggleAccessory}
+        />
+      </div>
+    </fieldset>
+  );
+}
+
+/** ช่อง "ผลการรับมอบ" (ใบคืน/ใบโอนย้าย) null = เว้นให้ติ๊กเองในใบ */
+function ResultChoices({
+  result,
+  onResultChange,
+}: {
+  result: ReceiptResult | null;
+  onResultChange: (v: ReceiptResult | null) => void;
+}) {
+  const choices: { value: ReceiptResult | null; label: string }[] = [
+    ...RECEIPT_RESULTS,
+    { value: null, label: "ไม่ระบุ (ติ๊กเองในใบ)" },
+  ];
+  return (
+    <fieldset className="sm:col-span-2">
+      <legend className="mb-1.5 text-xs font-semibold text-foreground">ผลการรับมอบ</legend>
+      <div className="flex flex-wrap gap-2">
+        {choices.map((c) => {
+          const checked = result === c.value;
+          return (
+            <label
+              key={c.label}
+              className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                checked
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border text-foreground hover:bg-muted"
+              }`}
+            >
+              <input
+                type="radio"
+                name="receipt_result"
+                checked={checked}
+                onChange={() => onResultChange(c.value)}
+                className="accent-primary"
+              />
+              {c.label}
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+/** ใบโอนย้าย: เครื่องที่โอน + ผู้รับ (เลือกไว้ตอนส่งใบ) IT กรอกผลการตรวจ/หมายเหตุ/อุปกรณ์เสริมที่ส่งต่อ */
+function TransferIssueFields({
+  request,
+  value,
+  onChange,
+  result,
+  onResultChange,
+  accessories,
+  onToggleAccessory,
+}: {
+  request: DeviceRequest;
+  value: ReceiptForm;
+  onChange: (key: keyof ReceiptInput, v: string) => void;
+  result: ReceiptResult | null;
+  onResultChange: (v: ReceiptResult | null) => void;
+  accessories: Accessory[];
+  onToggleAccessory: (a: Accessory) => void;
+}) {
+  const items = [...(request.transfer_items ?? [])].sort((a, b) => a.item_no - b.item_no);
+  return (
+    <fieldset className="rounded-xl border border-border p-4 text-left">
+      <legend className="px-1 text-xs font-semibold text-foreground">รายละเอียดการโอนย้าย</legend>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-lg bg-muted/40 px-3 py-2 text-xs sm:col-span-2">
+          <p>
+            <span className="text-muted-foreground">ผู้โอน: </span>
+            <span className="font-medium text-foreground">
+              {request.requester_name} ({request.employee_code})
+            </span>
+            <span className="mx-1.5 text-muted-foreground">→</span>
+            <span className="text-muted-foreground">ผู้รับ: </span>
+            <span className="font-medium text-foreground">
+              {transferToText(request)}
+              {request.transfer_to_department && ` · ${request.transfer_to_department}`}
+            </span>
+          </p>
+          <ul className="mt-1.5 space-y-0.5">
+            {items.map((i) => (
+              <li key={i.item_no} className="text-foreground">
+                {i.item_no}. {[i.code, i.device_name, i.serial && `S/N ${i.serial}`].filter(Boolean).join(" · ")}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <ResultChoices result={result} onResultChange={onResultChange} />
+        <Field
+          label={
+            <>
+              หมายเหตุ / สภาพเครื่อง
+              <span className="ml-1 font-normal text-muted-foreground">
+                ({value.receipt_upgrade_items.trim().length}/{UPGRADE_ITEMS_MAX})
+              </span>
+            </>
+          }
+          className="sm:col-span-2"
+        >
+          <textarea
+            rows={3}
+            maxLength={UPGRADE_ITEMS_MAX}
+            value={value.receipt_upgrade_items}
+            onChange={(e) => onChange("receipt_upgrade_items", e.target.value)}
+            placeholder="เช่น ตัวเครื่องมีรอยขีดข่วนเล็กน้อย, ล้างข้อมูลผู้ใช้เดิมแล้ว"
+            className={`${inputClass("sm")} h-auto py-2 leading-relaxed`}
+          />
+        </Field>
+        <AccessoryChecks
+          label="อุปกรณ์เสริมที่ส่งต่อพร้อมเครื่อง"
           accessories={accessories}
           onToggle={onToggleAccessory}
         />

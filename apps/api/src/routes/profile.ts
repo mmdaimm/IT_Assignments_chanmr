@@ -59,6 +59,11 @@ async function loadProfile(employeeId: number) {
               WHERE r.request_type = 'UPGRADE' AND r.upgrade_device_id = a.device_id
                 AND r.employee_id = a.employee_id AND r.status = 'PENDING'
               ORDER BY r.id LIMIT 1) AS open_upgrade_no,
+            -- ใบโอนย้ายที่มีเครื่องนี้และยังรออนุมัติ (ขอคืน/อัพเกรด/โอนซ้ำไม่ได้)
+            (SELECT r.request_no FROM device_request_items i
+               JOIN device_requests r ON r.id = i.request_id
+              WHERE i.device_id = a.device_id AND r.request_type = 'TRANSFER' AND r.status = 'PENDING'
+              ORDER BY r.id LIMIT 1) AS open_transfer_no,
             -- คำขอขยายเวลายืมที่รอ IT อยู่ (ขอซ้ำไม่ได้จนกว่าจะตรวจหรือยกเลิก)
             (SELECT x.id FROM due_extension_requests x
               WHERE x.assignment_id = a.id AND x.status = 'PENDING' LIMIT 1) AS pending_extension_id,

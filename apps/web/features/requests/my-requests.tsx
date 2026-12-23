@@ -9,6 +9,7 @@ import {
   SIGNED_DOC_MAX_MB,
   cancelDeviceRequest,
   signedDocumentUrl,
+  transferToText,
   uploadSignedDocument,
   upgradeDeviceText,
   type DeviceRequest,
@@ -299,10 +300,16 @@ export function MyRequests({
                           <TypeBadge type={r.request_type} />
                           <span className="font-medium text-foreground">{r.device_type}</span>
                         </div>
-                        {r.upgrade_device && (
+                        {r.request_type === "TRANSFER" ? (
                           <span className="mt-1 block max-w-72 truncate text-2xs text-muted-foreground">
-                            {upgradeDeviceText(r.upgrade_device)}
+                            {r.quantity ?? 0} เครื่อง · โอนให้ {transferToText(r)}
                           </span>
+                        ) : (
+                          r.upgrade_device && (
+                            <span className="mt-1 block max-w-72 truncate text-2xs text-muted-foreground">
+                              {upgradeDeviceText(r.upgrade_device)}
+                            </span>
+                          )
                         )}
                         {r.return_due && (
                           <span className="mt-0.5 block text-2xs text-muted-foreground">

@@ -270,7 +270,13 @@ CREATE TABLE IF NOT EXISTS device_requests (
   upgrade_device_serial   VARCHAR(100) NULL,             -- อุปกรณ์ที่ไม่มีในรายชื่อ: S/N ที่ผู้ขอกรอกเอง
   return_assignment_id    INT UNSIGNED NULL,             -- คืน: device_assignments.id ที่ถืออยู่ตอนส่งใบ
 
-  quantity                SMALLINT UNSIGNED NULL,       -- เบิก/ยืมขอได้หลายเครื่อง (สูงสุด 10) · ประเภทอื่น = 1
+  -- โอนย้าย: ผู้รับโอน (ค่า ณ วันที่ขอ) · เครื่องที่โอนอยู่ใน device_request_items (item_no 1..N)
+  transfer_to_id          INT UNSIGNED NULL,             -- employees.id [ไม่ทำ FK]
+  transfer_to_name        VARCHAR(201) NULL,
+  transfer_to_code        VARCHAR(20)  NULL,
+  transfer_to_department  VARCHAR(100) NULL,
+
+  quantity                SMALLINT UNSIGNED NULL,       -- เบิก/ยืม/โอนย้ายได้หลายเครื่อง (ไม่จำกัด) · ประเภทอื่น = 1
   needed_date             DATE         NULL,
   return_due              DATE         NULL,             -- ยืม = กำหนดคืน · คืน = วันที่จะนำมาคืน
   details                 TEXT         NULL,             -- ซ่อม = อาการ (บังคับ)
@@ -343,10 +349,11 @@ CREATE TABLE IF NOT EXISTS device_requests (
 
 -- ใบเบิก/ยืมที่ขอหลายเครื่อง: เครื่องที่ 2 เป็นต้นไปที่ IT เลือกจากคลังตอนออกใบ
 -- เก็บข้อมูลเครื่อง ณ ตอนออกใบไว้พิมพ์ในส่วนรับมอบ · จับคู่ทีละเครื่องที่หน้าจับคู่อุปกรณ์ (อ้างใบเดียวกัน)
+-- ใบโอนย้าย: ทุกเครื่องที่โอน (เริ่มที่ 1) เก็บตอนส่งใบ · อนุมัติแล้วระบบโอนการถือครองให้ทันที
 CREATE TABLE IF NOT EXISTS device_request_items (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   request_id  INT UNSIGNED NOT NULL,
-  item_no     TINYINT UNSIGNED NOT NULL,                 -- ลำดับเครื่องในใบ (เริ่มที่ 2 · เครื่องที่ 1 = receipt_*)
+  item_no     SMALLINT UNSIGNED NOT NULL,                -- ลำดับเครื่องในใบ (เบิก/ยืม เริ่มที่ 2 · เครื่องที่ 1 = receipt_* · โอนย้าย เริ่มที่ 1)
   device_id   INT UNSIGNED NOT NULL,                     -- devices.id [ไม่ทำ FK]
   device_name VARCHAR(150) NULL,
   brand       VARCHAR(100) NULL,

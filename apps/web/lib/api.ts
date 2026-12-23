@@ -544,6 +544,8 @@ export type ProfileDevice = Device & {
   open_return_status: "PENDING" | "APPROVED" | null;
   /** ใบขออัพเกรดเครื่องนี้ที่รออนุมัติ (ขอคืนไม่ได้จนกว่าจะยกเลิก) */
   open_upgrade_no: string | null;
+  /** ใบโอนย้ายที่มีเครื่องนี้และรออนุมัติ (ขอคืน/อัพเกรด/โอนซ้ำไม่ได้) */
+  open_transfer_no: string | null;
   /** กำหนดคืน (เฉพาะการยืม) */
   due_date: string | null;
   /** คำขอขยายเวลายืมที่รอ IT อยู่ */
@@ -585,7 +587,7 @@ export const CURRENT_USER_CHANGED = "current-user-changed";
 
 /* ------------------------------ ใบขอเบิก ------------------------------ */
 
-/** ประเภทคำขอ (โอนย้าย ยังไม่เปิดให้ส่งใหม่ ดู REQUEST_TYPES ใน request-form) · REPAIR = แจ้งซ่อม (ไม่มีเอกสาร) */
+/** ประเภทคำขอ · REPAIR = แจ้งซ่อม (ไม่มีเอกสาร) · TRANSFER = โอนย้ายเครื่องที่ถืออยู่ให้พนักงานอื่น */
 export type RequestType =
   "WITHDRAW" | "UPGRADE" | "BORROW" | "RETURN" | "TRANSFER" | "REPAIR";
 /** ประเภทที่เลือกได้ในฟอร์มปัจจุบัน */
@@ -616,6 +618,13 @@ export type DeviceRequest = {
   upgrade_device_serial: string | null;
   /** ขอคืน: การจับคู่ที่ผู้ขอถืออยู่ตอนส่งใบ (ใช้หาว่ารอบันทึกคืนอยู่ไหม) */
   return_assignment_id: number | null;
+  /** ใบโอนย้าย: ผู้รับโอน (ค่า ณ วันที่ขอ) null = ใบประเภทอื่น */
+  transfer_to_id: number | null;
+  transfer_to_name: string | null;
+  transfer_to_code: string | null;
+  transfer_to_department: string | null;
+  /** ใบโอนย้าย: เครื่องที่โอน (ข้อมูลเครื่อง ณ ตอนส่งใบ item_no เริ่มที่ 1) */
+  transfer_items: ReceiptItem[] | null;
   /**
    * อุปกรณ์ที่ขออัพเกรด: จากรายชื่ออุปกรณ์ (ข้อมูลปัจจุบัน) หรือที่ผู้ขอกรอกเอง (id = null)
    * null = ใบประเภทอื่น / อุปกรณ์ถูกลบไปแล้ว
@@ -721,6 +730,9 @@ export type DeviceRequestInput = Pick<
   request_type: NewRequestType;
   /** ช่องข้อมูลผู้ขอที่ให้เว้นว่างในใบ (ผู้ขอเขียนเองด้วยมือ) */
   blank_fields?: BlankableRequestField[];
+  /** ใบโอนย้าย: ผู้รับโอน และเครื่องที่ผู้ขอถืออยู่ที่จะโอน */
+  transfer_to_id?: number | null;
+  transfer_device_ids?: number[];
 };
 
 /** ช่องข้อมูลผู้ขอที่เลือกเว้นว่างได้ (ชื่อและรหัสพนักงานต้องมีเสมอ) */
@@ -799,8 +811,8 @@ export type ReceiptItem = {
   spec: string | null;
 };
 
-/** เบิก/ยืมขอได้หลายเครื่องในใบเดียว (ตรงกับ MAX_QUANTITY ของ API) */
-export const MAX_QUANTITY = 10;
+/** เพดานจำนวนเครื่องต่อใบ กันค่าผิดปกติเท่านั้น ไม่แสดงในฟอร์ม (ตรงกับ MAX_QUANTITY ของ API) */
+export const MAX_QUANTITY = 1000;
 
 /** เครื่องทั้งหมดในใบที่ IT เลือกจากคลัง (เครื่องแรก + เครื่องเพิ่ม) */
 export const requestDeviceIds = (r: Pick<DeviceRequest, "receipt_device_id" | "receipt_items">) =>
@@ -868,6 +880,20 @@ export const createReturnOnBehalf = (input: {
   return_due?: string | null;
   details?: string | null;
 }) => send<DeviceRequest>("POST", "/requests/on-behalf", input);
+
+/** IT ออกใบโอนย้ายแทนผู้ถือเครื่อง (ใบละหลายเครื่องได้ ไม่รวมเครื่องยืม) */
+export const createTransferOnBehalf = (input: {
+  employee_id: number;
+  transfer_to_id: number;
+  device_ids: number[];
+  details: string;
+}) => send<DeviceRequest>("POST", "/requests/transfer-on-behalf", input);
+
+/** ผู้รับโอน เช่น "สมชาย ใจดี (EMP002)" */
+export const transferToText = (r: Pick<DeviceRequest, "transfer_to_name" | "transfer_to_code">) =>
+  r.transfer_to_name
+    ? `${r.transfer_to_name}${r.transfer_to_code ? ` (${r.transfer_to_code})` : ""}`
+    : "";
 
 /** IT ยกเลิกใบเบิก/ยืมที่อนุมัติแล้วแต่ยังไม่จับคู่ (ต้องมีเหตุผล) ปล่อยเครื่องที่จองไว้ */
 export const revokeDeviceRequest = (id: number, note: string) =>

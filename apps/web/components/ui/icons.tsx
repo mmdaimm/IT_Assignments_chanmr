@@ -464,6 +464,16 @@ export const PlusIcon = createIcon(
   </>,
 );
 
+/** โอนย้าย (ลูกศรสองทาง) */
+export const ArrowRightLeftIcon = createIcon(
+  <>
+    <path d="m16 3 4 4-4 4" />
+    <path d="M20 7H4" />
+    <path d="m8 21-4-4 4-4" />
+    <path d="M4 17h16" />
+  </>,
+);
+
 export const PencilIcon = createIcon(
   <>
     <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
