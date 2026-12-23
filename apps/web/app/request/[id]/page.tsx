@@ -103,7 +103,12 @@ async function DocumentData({ params }: { params: Promise<{ id: string }> }) {
           </p>
         </div>
       )}
-      <PrintableRequest request={request} fillOnPrint={itPrint} />
+      <PrintableRequest
+        request={request}
+        fillOnPrint={itPrint}
+        // ผู้ขอพิมพ์ใบคืนที่ IT ออกแล้ว: ใส่วันที่ช่องผู้รับมอบ
+        fillReceiverOnPrint={!canManage && request.request_type === "RETURN" && !!request.issued_at}
+      />
     </div>
   );
 }

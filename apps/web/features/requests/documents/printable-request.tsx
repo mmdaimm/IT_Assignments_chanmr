@@ -13,18 +13,21 @@ const todayYmd = () => new Date().toLocaleDateString("en-CA");
  * ใส่วันที่ส่งมอบ และวันที่ใต้ลายเซ็นผู้ส่งมอบ เป็นวันที่กดพิมพ์ทุกครั้ง (ผู้รับมอบเขียนวันที่เอง)
  * ไม่ได้บันทึกลงระบบ · ใช้ได้ทั้งปุ่มพิมพ์และ Ctrl+P (event beforeprint)
  * fillOnPrint = false: แสดงใบตามปกติ (ผู้ขอพิมพ์ = วันที่เว้นว่าง)
+ * fillReceiverOnPrint = ผู้ขอพิมพ์ใบคืนที่ IT ออกแล้ว: ใส่วันที่พิมพ์ใต้ลายเซ็นผู้รับมอบ (ช่องที่ผู้ขอเซ็น)
  */
 export function PrintableRequest({
   request,
   fillOnPrint,
+  fillReceiverOnPrint = false,
 }: {
   request: DeviceRequest;
   fillOnPrint: boolean;
+  fillReceiverOnPrint?: boolean;
 }) {
   const [printDate, setPrintDate] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!fillOnPrint) return;
+    if (!fillOnPrint && !fillReceiverOnPrint) return;
     // flushSync: ให้วันที่อยู่ในหน้าก่อน browser จับภาพไปพิมพ์
     const before = () => flushSync(() => setPrintDate(todayYmd()));
     const after = () => setPrintDate(null);
@@ -34,7 +37,13 @@ export function PrintableRequest({
       window.removeEventListener("beforeprint", before);
       window.removeEventListener("afterprint", after);
     };
-  }, [fillOnPrint]);
+  }, [fillOnPrint, fillReceiverOnPrint]);
 
-  return <RequestDocument request={request} handoverDate={printDate} />;
+  return (
+    <RequestDocument
+      request={request}
+      handoverDate={fillOnPrint ? printDate : null}
+      receiverDate={fillReceiverOnPrint ? printDate : null}
+    />
+  );
 }

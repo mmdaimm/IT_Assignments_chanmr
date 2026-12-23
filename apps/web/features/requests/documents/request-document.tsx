@@ -254,10 +254,13 @@ function ApproveChoices() {
 export function RequestDocument({
   request: r,
   handoverDate,
+  receiverDate,
 }: {
   request: DeviceRequest;
   /** วันที่ส่งมอบ YYYY-MM-DD (ใส่ให้ตอน IT พิมพ์) ไม่มี = เว้นว่าง */
   handoverDate?: string | null;
+  /** วันที่ใต้ลายเซ็นผู้รับมอบ (ใบคืน: ใส่ให้ตอนผู้ขอพิมพ์) ไม่มี = เว้นว่าง */
+  receiverDate?: string | null;
 }) {
   // รายละเอียดอุปกรณ์จากตอน IT ออกใบเบิก (ยังไม่ออก = เว้นว่าง)
   const issued = !!r.issued_at;
@@ -506,7 +509,7 @@ export function RequestDocument({
             />
           </Box>
           <div className={`grid gap-2 ${transfer ? "grid-cols-3" : "grid-cols-2"}`}>
-            {/* วันที่ตอนพิมพ์ใส่ให้เฉพาะฝั่ง IT ผู้ส่งมอบ/ผู้ตรวจ ที่เหลือเขียนวันที่เอง */}
+            {/* วันที่ตอนพิมพ์: IT พิมพ์ = ช่อง IT ผู้ส่งมอบ/ผู้ตรวจ · ผู้ขอพิมพ์ใบคืน = ช่องผู้รับมอบ ที่เหลือเขียนเอง */}
             {(transfer
               ? [
                   { title: "ผู้ส่งมอบ (ผู้โอน)", date: null },
@@ -515,7 +518,7 @@ export function RequestDocument({
                 ]
               : [
                   { title: "ผู้ส่งมอบจากแผนก IT", date: handoverDate },
-                  { title: "ผู้รับมอบอุปกรณ์", date: null },
+                  { title: "ผู้รับมอบอุปกรณ์", date: receiverDate ?? null },
                 ]
             ).map(({ title, date }) => (
               <div
