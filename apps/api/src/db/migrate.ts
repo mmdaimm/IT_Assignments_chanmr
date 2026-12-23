@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '.';
 import { assetPrefix } from '../lib/asset-code';
+import { decryptText } from '../lib/crypto';
 
 // MySQL ไม่มี ADD COLUMN IF NOT EXISTS จึงเช็กจาก information_schema ก่อน
 /** ข้อมูลคอลัมน์จาก information_schema (undefined = ยังไม่มีคอลัมน์นี้) */
@@ -577,6 +578,30 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
         'transfer_to_department',
         'VARCHAR(100) NULL AFTER transfer_to_code',
       );
+    },
+  },
+  {
+    // คอมประกอบ (Computer PC) ที่ยี่ห้อ/รุ่นไม่ครบ ใช้เลข TeamViewer เป็นชื่อ (กติกาเดียวกับหน้าเว็บ getDeviceDisplayName)
+    // เครื่องที่บันทึกไว้ก่อนเปลี่ยนกติกา ชื่อยังเป็นแบบเดิม · รันซ้ำได้ (แก้เฉพาะชื่อที่ยังไม่ตรง)
+    // teamview_id เข้ารหัสอยู่ จึงต้องถอดใน Node ไม่ใช้ UPDATE ตรง ๆ
+    name: 'computer_pc_teamviewer_name',
+    run: async () => {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, device_name, teamview_id FROM devices
+          WHERE LOWER(TRIM(device_type)) REGEXP '^computer[[:space:]]+pc$'
+            AND teamview_id IS NOT NULL AND teamview_id <> ''
+            AND NOT (COALESCE(TRIM(brand), '') <> '' AND COALESCE(TRIM(model), '') <> '')`,
+      );
+      for (const row of rows) {
+        let teamviewer: string;
+        try {
+          teamviewer = decryptText(row.teamview_id, 'devices.teamview_id').trim();
+        } catch {
+          continue; // ถอดรหัสไม่ได้ (ข้อมูลเสีย) ข้ามเครื่องนี้ ไม่ให้ API เปิดไม่ขึ้น
+        }
+        if (!teamviewer || teamviewer === row.device_name) continue;
+        await pool.query('UPDATE devices SET device_name = ? WHERE id = ?', [teamviewer.slice(0, 100), row.id]);
+      }
     },
   },
 ];
