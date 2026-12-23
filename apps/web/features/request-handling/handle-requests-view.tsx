@@ -27,8 +27,6 @@ import {
 } from "@/lib/api";
 import {
   ACCESSORIES,
-  DOC_STATUSES,
-  DOC_STATUS_LABEL,
   RECEIPT_RESULTS,
   REQUEST_TYPE_LABEL,
   approvalDisplay,
@@ -39,7 +37,6 @@ import {
   hasReceipt,
   hasSpecs,
   optionValues,
-  type DocStatus,
 } from "@/lib/constants";
 import { errorMessage } from "@/lib/utils";
 import { ConfirmDialog, DialogSubject } from "@/components/ui/confirm-dialog";
@@ -96,17 +93,6 @@ import {
 /* - ใบคืน: เครื่องที่ผู้ขอถืออยู่ IT กรอกผลการรับมอบ/อุปกรณ์เสริมที่ได้รับคืน                  */
 /*   อนุมัติแล้วไปรอที่หน้าจับคู่ให้กดบันทึกคืน                                               */
 /* ========================================================================== */
-
-const DOC_CARD: Record<DocStatus, string> = {
-  WAIT_ISSUE: "border-orange-500/40 text-orange-700 dark:text-orange-300",
-  WAIT_REQUEST: "border-amber-500/40 text-amber-700 dark:text-amber-300",
-  WAIT_APPROVAL: "border-sky-500/40 text-sky-700 dark:text-sky-300",
-  WAIT_RECEIPT: "border-violet-500/40 text-violet-700 dark:text-violet-300",
-  COMPLETE: "border-emerald-500/40 text-emerald-700 dark:text-emerald-300",
-  WAIVED: "border-teal-500/40 text-teal-700 dark:text-teal-300",
-  REJECTED: "border-rose-500/40 text-rose-700 dark:text-rose-300",
-  CANCELLED: "border-slate-400/40 text-slate-600 dark:text-slate-300",
-};
 
 /** ตัวกรองประเภทใบ (รวมประเภทที่ปิดรับคำขอใหม่แล้ว เพราะอาจมีใบเก่าอยู่) */
 const REQUEST_TYPE_FILTER = (
@@ -179,6 +165,27 @@ const isDone = (r: DeviceRequest) =>
   r.status === "REJECTED" ||
   r.status === "CANCELLED" ||
   (r.docs_locked && (!!r.receipt_device_id || !docsMissing(r)));
+
+/** ขั้นตอนของใบ ใช้กับการ์ดสรุปด้านบน (กดเพื่อกรอง) */
+type Stage = "ISSUE" | "SIGN" | "APPROVE" | "AFTER" | "DONE" | "REJECTED" | "CANCELLED";
+const stageOf = (r: DeviceRequest): Stage => {
+  if (r.status === "CANCELLED") return "CANCELLED";
+  if (r.status === "REJECTED") return "REJECTED";
+  if (r.status === "PENDING") return !r.issued_at ? "ISSUE" : r.has_signed ? "APPROVE" : "SIGN";
+  return isDone(r) ? "DONE" : "AFTER";
+};
+type StageCard = { key: Stage; label: string; hint: string; dot: string; owner?: "IT" | "ผู้ขอ" };
+const OPEN_STAGES: StageCard[] = [
+  { key: "ISSUE", label: "รอออกใบ", hint: "หาอุปกรณ์แล้วออกใบให้ผู้ขอ", dot: "bg-orange-500", owner: "IT" },
+  { key: "SIGN", label: "รอผู้ขอเซ็น", hint: "ผู้ขอพิมพ์ไปเซ็นแล้วอัปโหลดกลับ", dot: "bg-amber-500", owner: "ผู้ขอ" },
+  { key: "APPROVE", label: "รออนุมัติ", hint: "ตรวจใบที่เซ็น เซ็นส่งมอบ แล้วอนุมัติ", dot: "bg-sky-500", owner: "IT" },
+  { key: "AFTER", label: "อนุมัติแล้ว รอปิดงาน", hint: "รอจับคู่อุปกรณ์ / บันทึกรับคืน", dot: "bg-violet-500", owner: "IT" },
+];
+const DONE_STAGES: StageCard[] = [
+  { key: "DONE", label: "เสร็จสมบูรณ์", hint: "จับคู่ / รับคืน / อัพเกรดเรียบร้อย", dot: "bg-emerald-500" },
+  { key: "REJECTED", label: "ไม่อนุมัติ", hint: "IT ไม่อนุมัติ พร้อมเหตุผล", dot: "bg-rose-500" },
+  { key: "CANCELLED", label: "ยกเลิก", hint: "ผู้ขอยกเลิก หรือ IT ยกเลิกก่อนจับคู่", dot: "bg-slate-400" },
+];
 
 /** ใบค้างตั้งแต่กี่วันขึ้นไปถือว่าค้างนาน (ขึ้นสีเตือน และกรองดูได้) */
 const STALE_DAYS = 3;
@@ -372,8 +379,8 @@ export function HandleRequestsView({
       r.programs,
     ],
     filter1: (r, type) => r.request_type === type,
-    // สถานะเอกสารกรองจากการ์ดสรุปด้านบน ไม่มี dropdown
-    filter2: (r, doc) => docStatusOf(r) === doc,
+    // ขั้นตอนกรองจากการ์ดสรุปด้านบน ไม่มี dropdown
+    filter2: (r, stage) => stageOf(r) === stage,
     sortBy: (r) => [r.created_at, r.id],
     // ประวัติเรียงตามวันที่อย่างเดียว
     groupBy: (r) => (showHistory ? 0 : APPROVAL_ORDER[r.status]),
@@ -622,54 +629,74 @@ export function HandleRequestsView({
 
   return (
     <>
-      {/* งานค้าง: รอใครกี่ใบ และใบที่ค้างนาน (กดเพื่อกรอง) */}
-      {!showHistory && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-semibold text-foreground">งานค้าง</span>
-          <span className="rounded-full bg-sky-500/10 px-2.5 py-1 font-medium text-sky-700 dark:text-sky-300">
-            รอ IT {waiting.it} ใบ
-          </span>
-          <span className="rounded-full bg-amber-500/10 px-2.5 py-1 font-medium text-amber-700 dark:text-amber-300">
-            รอผู้ขอ {waiting.requester} ใบ
-          </span>
-          <button
-            type="button"
-            aria-pressed={onlyStale}
-            onClick={() => setOnlyStale((v) => !v)}
-            disabled={waiting.stale === 0 && !onlyStale}
-            className={`rounded-full border px-2.5 py-1 font-medium transition-colors disabled:opacity-50 ${
-              onlyStale
-                ? "border-rose-500 bg-rose-500 text-white"
-                : "border-rose-300 text-rose-600 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-400 dark:hover:bg-rose-500/10"
-            }`}
-          >
-            ค้างเกิน {STALE_DAYS} วัน {waiting.stale} ใบ{onlyStale && " ✕"}
-          </button>
+      {/* ภาพรวมตามขั้นตอนของชุดที่แสดงอยู่ กดเพื่อกรอง · ชุดรอดำเนินการมีงานค้างรอใครและใบที่ค้างนาน */}
+      <section className="mb-4 overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        <div
+          className={`grid grid-cols-2 gap-px bg-border ${
+            showHistory ? "sm:grid-cols-3" : "lg:grid-cols-4"
+          }`}
+        >
+          {(showHistory ? DONE_STAGES : OPEN_STAGES).map((st) => {
+            const n = visible.filter((r) => stageOf(r) === st.key).length;
+            const active = list.appliedFilter2 === st.key;
+            return (
+              <button
+                key={st.key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => list.applyFilter2(active ? ALL : st.key)}
+                className={`relative bg-card px-5 py-4 text-left transition-colors hover:bg-muted/40 ${
+                  active ? "bg-primary/[0.04]" : ""
+                }`}
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    <span className={`h-2 w-2 rounded-full ${st.dot}`} />
+                    {st.label}
+                  </span>
+                  {st.owner && (
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">
+                      {st.owner}
+                    </span>
+                  )}
+                </span>
+                <span
+                  className={`mt-1.5 block text-2xl font-bold tabular-nums ${
+                    n > 0 ? "text-foreground" : "text-muted-foreground/50"
+                  }`}
+                >
+                  {n}
+                </span>
+                <span className="block text-2xs text-muted-foreground">{st.hint}</span>
+                {active && <span className={`absolute inset-x-0 bottom-0 h-0.5 ${st.dot}`} />}
+              </button>
+            );
+          })}
         </div>
-      )}
-
-      {/* สรุปจำนวนตามสถานะเอกสารของชุดที่แสดงอยู่ กดเพื่อกรอง */}
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
-        {DOC_STATUSES.map((doc) => {
-          const n = visible.filter((r) => docStatusOf(r) === doc).length;
-          const active = list.appliedFilter2 === doc;
-          return (
+        {!showHistory && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-2.5 text-xs">
+            <span className="text-muted-foreground">
+              งานค้าง: รอ IT{" "}
+              <span className="font-semibold text-foreground">{waiting.it}</span> ใบ · รอผู้ขอ{" "}
+              <span className="font-semibold text-foreground">{waiting.requester}</span> ใบ
+            </span>
             <button
-              key={doc}
               type="button"
-              onClick={() => list.applyFilter2(active ? ALL : doc)}
-              className={`rounded-xl border bg-card px-4 py-3 text-left shadow-card transition-colors hover:bg-muted/50 ${
-                DOC_CARD[doc]
-              } ${active ? "ring-2 ring-current" : ""}`}
+              aria-pressed={onlyStale}
+              onClick={() => setOnlyStale((v) => !v)}
+              disabled={waiting.stale === 0 && !onlyStale}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-3 font-medium transition-colors disabled:cursor-default disabled:border-border disabled:text-muted-foreground disabled:hover:bg-transparent ${
+                onlyStale
+                  ? "border-rose-500 bg-rose-500 text-white"
+                  : "border-rose-300 text-rose-600 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-400 dark:hover:bg-rose-500/10"
+              }`}
             >
-              <p className="text-xs font-medium">{DOC_STATUS_LABEL[doc]}</p>
-              <p className="mt-0.5 text-2xl font-bold tabular-nums text-foreground">
-                {n}
-              </p>
+              <AlertTriangleIcon size={12} />
+              ค้างเกิน {STALE_DAYS} วัน {waiting.stale} ใบ{onlyStale && " ✕"}
             </button>
-          );
-        })}
-      </div>
+          </div>
+        )}
+      </section>
 
       <FilterToolbarCard
         {...list.toolbar}
