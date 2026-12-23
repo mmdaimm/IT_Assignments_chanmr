@@ -20,9 +20,7 @@ import { REQUEST_TEXT_MAX, optionValues } from "@/lib/constants";
 import { errorMessage, nullIfBlank } from "@/lib/utils";
 import { Field, FormError, SelectInput, TextInput, inputClass } from "@/components/ui/form-fields";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import Link from "next/link";
 import {
-  AlertTriangleIcon,
   BriefcaseIcon,
   HashIcon,
   MapPinIcon,
@@ -123,6 +121,8 @@ export function RequestForm({
   const [saving, setSaving] = useState(false);
   // true = แสดงตัวอย่างเอกสาร (ยังไม่บันทึก) กดยืนยันแล้วจึงบันทึกและออกเลขที่เอกสาร
   const [previewing, setPreviewing] = useState(false);
+  // ขั้นตอนกรอก: 1 = ตรวจข้อมูลผู้ขอ (+ กรอกตำแหน่ง), 2 = รายละเอียดคำขอ · ขั้น 3 = ตัวอย่างเอกสาร (previewing)
+  const [step, setStep] = useState<1 | 2>(1);
   // แจ้งเตือนข้อความยาวเกิน (ออกเอกสารไม่ได้จนกว่าจะแก้)
   const [tooLong, setTooLong] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -261,6 +261,11 @@ export function RequestForm({
   // ขั้นที่ 1: ตรวจฟอร์มแล้วแสดงตัวอย่างเอกสาร (ยังไม่ส่งอะไรไป API)
   const handlePreview = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // กด Enter ในช่องตำแหน่ง (ขั้นที่ 1) = ไปขั้นถัดไป ยังไม่ตรวจรายละเอียดคำขอ
+    if (step === 1) {
+      setStep(2);
+      return;
+    }
     setError(null);
     if (overLimit.length > 0) {
       setTooLong(overLimit);
@@ -362,6 +367,7 @@ export function RequestForm({
       // ไม่ล้าง = กลับมาแล้วค้างที่หน้าตัวอย่าง "กำลังบันทึก..."
       setForm(initialForm);
       setPreviewing(false);
+      setStep(1);
       setSaving(false);
       // ไปหน้าเอกสาร พิมพ์หรือบันทึกเป็น PDF ได้จากหน้านั้น
       router.push(`/request/${created.id}`);
@@ -464,6 +470,7 @@ export function RequestForm({
     };
     return (
       <div className="space-y-4">
+        <FormSteps current={3} />
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-50 px-5 py-3 dark:bg-amber-500/10">
           <div className="text-xs text-amber-800 dark:text-amber-300">
             <p className="text-sm font-semibold">ตัวอย่างเอกสาร (ยังไม่ได้บันทึก)</p>
@@ -497,41 +504,21 @@ export function RequestForm({
   return (
     <>
     <form onSubmit={handlePreview} className="space-y-5">
-      {/* รายละเอียดคำขอ: ข้อมูลผู้ขออยู่ใต้หัวข้อ แล้วตามด้วยรายละเอียดของคำขอ */}
+      <FormSteps current={step} onBack={step === 2 ? () => setStep(1) : undefined} />
+      {/* ขั้น 1 ข้อมูลผู้ขอ → ขั้น 2 รายละเอียดคำขอ (ฟอร์มเดียวกัน แสดงทีละขั้น ค่าที่กรอกไม่หาย) */}
       <section className="rounded-2xl border border-border bg-card shadow-card">
         <div className="border-b border-border px-6 py-4">
-          <h2 className="text-sm font-semibold text-foreground">รายละเอียดคำขอ</h2>
+          <h2 className="text-sm font-semibold text-foreground">
+            {step === 1 ? "ข้อมูลผู้ขอ" : "รายละเอียดคำขอ"}
+          </h2>
         </div>
-        {/* ข้อมูลผู้ขอ: มาจากโปรไฟล์ แก้ได้ที่หน้าโปรไฟล์ · กรอบสีเด่นให้ผู้ขออ่านตรวจก่อนส่ง (ข้อมูลนี้พิมพ์ลงใบ) */}
-        <div className="px-6 pt-5">
-        <div className="rounded-xl border border-amber-400/60 bg-amber-50/70 p-4 sm:p-5 dark:border-amber-500/30 dark:bg-amber-500/[0.06]">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white shadow-sm">
-                <AlertTriangleIcon size={18} />
-              </span>
-              <div className="min-w-0">
-                <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                  ข้อมูลผู้ขอ
-                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-2xs font-semibold text-amber-800 dark:text-amber-300">
-                    กรุณาตรวจสอบก่อนส่ง
-                  </span>
-                </h3>
-                <p className="mt-1 text-xs leading-relaxed text-amber-900/80 dark:text-amber-200/80">
-                  ข้อมูลนี้จะพิมพ์ลงในใบ ดึงมาจากโปรไฟล์ของคุณ ถ้าไม่ถูกต้องแก้ไขได้ที่หน้าโปรไฟล์
-                  (ยกเว้นตำแหน่งที่กรอกในใบนี้) · ติ๊ก &quot;เว้นว่างไว้เขียนเอง&quot;
-                  ถ้าไม่ต้องการให้ระบบใส่ช่องนั้นในใบ
-                </p>
-              </div>
-            </div>
-            <Link
-              href="/profile"
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-amber-400/60 bg-card px-3 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-500/40 dark:text-amber-300 dark:hover:bg-amber-500/10"
-            >
-              <PencilIcon size={12} />
-              แก้ไขที่หน้าโปรไฟล์
-            </Link>
-          </div>
+        {/* ข้อมูลผู้ขอ: มาจากโปรไฟล์ แก้ได้ที่หน้าโปรไฟล์ */}
+        {step === 1 ? (
+        <div className="px-6 py-5">
+          <p className="text-xs text-muted-foreground">
+            ดึงจากโปรไฟล์ของคุณ ถ้าไม่ถูกต้องแก้ไขได้ที่หน้าโปรไฟล์ (ยกเว้นตำแหน่งที่กรอกในใบนี้)
+            · ติ๊ก &quot;เว้นว่างไว้เขียนเอง&quot; ถ้าไม่ต้องการให้ระบบใส่ช่องนั้นในใบ
+          </p>
         {/* การ์ดขนาดเท่ากัน 3 คอลัมน์: แถวแรก รหัส ชื่อ แผนก / แถวสอง ตำแหน่ง(กรอก) ไซต์ เบอร์ */}
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {requester.slice(0, 3).map((r) => (
@@ -543,7 +530,7 @@ export function RequestForm({
             />
           ))}
           {/* ตำแหน่ง: ช่องเดียวที่กรอกในใบนี้ */}
-          <label className="flex cursor-text gap-3 rounded-xl border-2 border-primary/60 bg-card px-4 py-2.5 shadow-sm ring-primary/20 transition focus-within:border-primary focus-within:ring-4">
+          <label className="flex cursor-text gap-3 rounded-xl border-2 border-primary/60 bg-primary/5 px-4 py-2.5 shadow-sm ring-primary/20 transition focus-within:border-primary focus-within:ring-4">
             <BriefcaseIcon size={16} className="mt-0.5 shrink-0 text-primary" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
@@ -570,10 +557,40 @@ export function RequestForm({
             />
           ))}
         </div>
+          <div className="mt-5 flex justify-end border-t border-border pt-4">
+            <button
+              type="button"
+              onClick={() => {
+                setStep(2);
+                window.scrollTo({ top: 0 });
+              }}
+              className="h-10 rounded-lg bg-primary px-5 text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90"
+            >
+              ถัดไป →
+            </button>
+          </div>
         </div>
-        </div>
-
+        ) : (
         <div className="space-y-5 px-6 py-5">
+          {/* สรุปผู้ขอจากขั้นที่ 1 กดแก้ไขเพื่อย้อนกลับ */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-4 py-2.5 text-xs">
+            <span className="text-muted-foreground">
+              ผู้ขอ:{" "}
+              <span className="font-medium text-foreground">
+                {profile.first_name} {profile.last_name}
+              </span>
+              {" · "}
+              {[profile.employee_code, form.position.trim() || "ยังไม่กรอกตำแหน่ง"].join(" · ")}
+            </span>
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+            >
+              <PencilIcon size={11} />
+              แก้ไขข้อมูลผู้ขอ
+            </button>
+          </div>
           <fieldset>
             <legend className="mb-2 text-xs font-semibold text-foreground">
               ประเภทคำขอ<span className="ml-0.5 text-rose-500">*</span>
@@ -738,10 +755,6 @@ export function RequestForm({
                       <span className="block text-[13px] font-semibold text-amber-800 dark:text-amber-300">
                         อุปกรณ์ที่ต้องการอัพเกรดไม่มีในรายการ
                       </span>
-                      <span className="mt-0.5 block text-xs text-amber-700/90 dark:text-amber-300/80">
-                        อุปกรณ์นอก หรืออุปกรณ์ที่ยังไม่ได้ลงทะเบียน ติ๊กเพื่อกรอกข้อมูลเอง (ไม่กรอก =
-                        เว้นว่างไว้เขียนเองในใบ)
-                      </span>
                     </span>
                   </label>
                 )}
@@ -837,7 +850,16 @@ export function RequestForm({
             </p>
           )}
 
-          <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-4">
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              disabled={saving}
+              className="h-10 rounded-lg border border-border px-4 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+            >
+              ← ย้อนกลับ
+            </button>
+            <div className="flex gap-2">
             <button
               type="button"
               onClick={() => {
@@ -858,8 +880,10 @@ export function RequestForm({
             >
               {isRepair ? (saving ? "กำลังส่ง..." : "ส่งใบแจ้งซ่อม") : "ดูตัวอย่างเอกสาร"}
             </button>
+            </div>
           </div>
         </div>
+        )}
       </section>
     </form>
       {tooLong && (
@@ -913,7 +937,7 @@ function RequesterTile({
   return (
     <div
       className={`flex gap-3 rounded-xl border px-4 py-3 transition-colors ${
-        isBlank ? "border-dashed border-amber-400/60 bg-transparent" : "border-border bg-card"
+        isBlank ? "border-dashed border-border bg-transparent" : "border-border bg-muted/40"
       }`}
     >
       <Icon size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
@@ -941,5 +965,60 @@ function RequesterTile({
         </p>
       </div>
     </div>
+  );
+}
+
+/** ขั้นตอนการกรอกใบขอ: ข้อมูลผู้ขอ → รายละเอียดคำขอ → ตัวอย่างเอกสาร */
+const FORM_STEPS = ["ข้อมูลผู้ขอ", "รายละเอียดคำขอ", "ตัวอย่างเอกสาร"] as const;
+
+function FormSteps({ current, onBack }: { current: 1 | 2 | 3; onBack?: () => void }) {
+  return (
+    <ol className="flex items-center gap-2 rounded-2xl border border-border bg-card px-5 py-3.5 shadow-card">
+      {FORM_STEPS.map((label, i) => {
+        const n = i + 1;
+        const done = n < current;
+        const active = n === current;
+        // ขั้นที่ 1 กดย้อนกลับได้จากขั้นที่ 2
+        const clickable = done && n === 1 && onBack;
+        const content = (
+          <>
+            <span
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-2xs font-semibold ${
+                active
+                  ? "bg-primary text-primary-foreground"
+                  : done
+                    ? "bg-emerald-500 text-white"
+                    : "bg-muted text-muted-foreground"
+              }`}
+            >
+              {done ? "✓" : n}
+            </span>
+            <span
+              className={`whitespace-nowrap text-xs ${
+                active ? "font-semibold text-foreground" : "text-muted-foreground"
+              } ${active ? "" : "hidden sm:inline"}`}
+            >
+              {label}
+            </span>
+          </>
+        );
+        return (
+          <li key={label} className="flex min-w-0 flex-1 items-center gap-2 last:flex-none">
+            {clickable ? (
+              <button type="button" onClick={onBack} className="flex items-center gap-2 hover:underline">
+                {content}
+              </button>
+            ) : (
+              <span className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
+                {content}
+              </span>
+            )}
+            {n < FORM_STEPS.length && (
+              <span className={`h-px flex-1 ${done ? "bg-emerald-500" : "bg-border"}`} />
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
