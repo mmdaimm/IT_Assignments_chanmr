@@ -336,13 +336,6 @@ export default function DashboardShell({
                     </span>
                     <ChevronRightIcon size={14} className="shrink-0 text-muted-foreground" />
                   </Link>
-                  <Link
-                    href="/setting"
-                    onClick={() => setUserMenuOpen(false)}
-                    className="mt-0.5 block w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted"
-                  >
-                    ตั้งค่าระบบ
-                  </Link>
                   <button
                     type="button"
                     onClick={handleLogout}
