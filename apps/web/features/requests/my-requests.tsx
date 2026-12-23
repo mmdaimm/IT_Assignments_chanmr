@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useRefreshOnReturn, useServerState } from "@/hooks";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -15,8 +15,6 @@ import {
   type SignedKind,
 } from "@/lib/api";
 import {
-  DOC_STATUS_LABEL,
-  DOC_STATUS_STYLE,
   REQUEST_TYPE_LABEL,
   approvalDisplay,
   canUploadSigned,
@@ -26,17 +24,32 @@ import {
 } from "@/lib/constants";
 import { errorMessage } from "@/lib/utils";
 import { ConfirmDialog, DialogSubject } from "@/components/ui/confirm-dialog";
-import { EyeIcon, FileTextIcon, PrinterIcon, UploadIcon, XIcon } from "@/components/ui/icons";
+import {
+  AlertTriangleIcon,
+  EyeIcon,
+  FileTextIcon,
+  PrinterIcon,
+  UploadIcon,
+  XIcon,
+} from "@/components/ui/icons";
 import { formatDate } from "@/features/requests/format";
 import { DocsWaivedInfo, ReviewInfo } from "@/features/requests/review-info";
 import { RequestDocModal } from "@/features/requests/request-doc-modal";
+import {
+  DocStatusPill,
+  StepBar,
+  TypeBadge,
+  btnIcon,
+  btnIconDanger,
+  btnOutline,
+  btnPrimary,
+  theadRow,
+} from "@/features/requests/request-table-ui";
 
 const kindLabel = (r: DeviceRequest, kind: SignedKind) => (kind === "signed" ? docName(r) : "ใบรับ");
 
-const btnPrimary =
-  "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md bg-primary px-2 text-2xs font-medium text-primary-foreground transition-colors hover:bg-primary/90";
-const btnOutline =
-  "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 text-2xs font-medium text-foreground transition-colors hover:bg-muted";
+type Tab = "all" | "open" | "done";
+const isOpen = (r: DeviceRequest) => r.status === "PENDING";
 
 /**
  * ใบขอเบิกที่เคยส่ง กดเลขที่เอกสารเพื่อเปิดเอกสารพิมพ์ซ้ำได้
@@ -67,7 +80,7 @@ export function MyRequests({
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
+  const [tab, setTab] = useState<Tab>("all");
 
   const replace = (updated: DeviceRequest) =>
     setList((all) => all.map((r) => (r.id === updated.id ? updated : r)));
@@ -148,38 +161,92 @@ export function MyRequests({
     />
   );
 
+  const counts = {
+    all: list.length,
+    open: list.filter(isOpen).length,
+    done: list.filter((r) => !isOpen(r)).length,
+  };
+  const rows = useMemo(
+    () => list.filter((r) => (tab === "all" ? true : tab === "open" ? isOpen(r) : !isOpen(r))),
+    [list, tab],
+  );
+
   return (
-    <section className="rounded-2xl border border-border bg-card shadow-card">
-      <div className="border-b border-border px-6 py-4">
-        <h2 className="text-sm font-semibold text-foreground">ใบขอของฉัน</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          รอฝ่าย IT ออกใบ แล้วพิมพ์ไปเซ็น อัปโหลดใบที่เซ็นแล้ว
-          จากนั้นรอฝ่าย IT อนุมัติ
-        </p>
+    <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-6 py-4">
+        <div>
+          <h2 className="text-sm font-semibold text-foreground">ใบขอของฉัน</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            ส่งคำขอ → ฝ่าย IT ออกใบ → พิมพ์ไปเซ็นแล้วอัปโหลด → ฝ่าย IT อนุมัติ
+          </p>
+        </div>
+        {list.length > 0 && (
+          <div
+            role="tablist"
+            aria-label="กรองใบขอ"
+            className="inline-flex rounded-lg border border-border bg-muted/50 p-0.5"
+          >
+            {(
+              [
+                ["all", "ทั้งหมด"],
+                ["open", "กำลังดำเนินการ"],
+                ["done", "เสร็จสิ้น"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
+                  tab === key
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+                <span
+                  className={`rounded-full px-1.5 text-2xs tabular-nums ${
+                    tab === key ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {counts[key]}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {list.length === 0 ? (
-        <p className="px-6 py-8 text-center text-xs text-muted-foreground">
-          ยังไม่เคยส่งใบขอ
-        </p>
+        <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+          <FileTextIcon size={28} className="text-muted-foreground/50" />
+          <p className="text-sm font-medium text-foreground">ยังไม่เคยส่งใบขอ</p>
+          <p className="text-xs text-muted-foreground">กรอกแบบฟอร์มด้านบนเพื่อส่งคำขอแรก</p>
+        </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-muted/60 text-muted-foreground">
-              <tr>
-                <th className="px-4 py-2.5 font-semibold">เลขที่เอกสาร</th>
-                <th className="px-4 py-2.5 font-semibold">วันที่ขอ</th>
-                <th className="px-4 py-2.5 font-semibold">ประเภทคำขอ</th>
-                <th className="px-4 py-2.5 font-semibold">
-                  ประเภทการเบิก/อัพเกรด
-                </th>
-                <th className="px-4 py-2.5 font-semibold">สถานะเอกสาร</th>
-                <th className="px-4 py-2.5 font-semibold">การอนุมัติ</th>
-                <th className="px-4 py-2.5 font-semibold">จัดการ</th>
+          <table className="w-full min-w-[1000px] text-left text-[13px]">
+            <thead>
+              <tr className={theadRow}>
+                <th className="px-6 py-3">เอกสาร</th>
+                <th className="px-4 py-3">คำขอ</th>
+                <th className="px-4 py-3">ความคืบหน้า</th>
+                <th className="whitespace-nowrap px-4 py-3">ผลการอนุมัติ</th>
+                <th className="px-6 py-3 text-right">จัดการ</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
-              {list.map((r) => {
+            <tbody>
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-6 py-10 text-center text-xs text-muted-foreground">
+                    {tab === "open" ? "ไม่มีใบขอที่กำลังดำเนินการ" : "ยังไม่มีใบขอที่เสร็จสิ้น"}
+                  </td>
+                </tr>
+              )}
+              {rows.map((r) => {
                 const cancelled = r.status === "CANCELLED";
+                const closed = r.status === "CANCELLED" || r.status === "REJECTED";
                 const pending = r.status === "PENDING";
                 // เจ้าของใบเท่านั้นที่ยกเลิก/อัปโหลดได้ (API ตรวจซ้ำอีกชั้น ใบของคนอื่นตอบ 404)
                 const isOwner = r.employee_id === userId;
@@ -187,159 +254,172 @@ export function MyRequests({
                 const approval = approvalDisplay(r);
                 const uploadable = isOwner && canUploadSigned(r);
                 const receipt = isOwner && hasReceipt(r);
+                const reupload = pending && !r.has_signed && !!r.reupload_note;
                 return (
-                  <tr
-                    key={r.id}
-                    className={`hover:bg-muted/40 ${cancelled ? "text-muted-foreground" : ""}`}
-                  >
-                    <td className="px-4 py-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setViewing(r)}
-                        title={`กดเพื่อดู${docName(r)}`}
-                        className={`font-medium hover:underline ${
-                          cancelled
-                            ? "text-muted-foreground line-through"
-                            : "text-primary"
-                        }`}
-                      >
-                        {r.request_no}
-                      </button>
-                    </td>
-                    <td className="px-4 py-2.5 text-muted-foreground">
-                      {formatDate(r.created_at)}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {REQUEST_TYPE_LABEL[r.request_type]}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {r.device_type}
-                      {r.upgrade_device && (
-                        <span className="block text-2xs text-muted-foreground">
-                          {upgradeDeviceText(r.upgrade_device)}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span
-                        className={`whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium ${DOC_STATUS_STYLE[doc]}`}
-                      >
-                        {DOC_STATUS_LABEL[doc]}
-                      </span>
-                      {doc !== "CANCELLED" && (
-                        <span className="mt-0.5 block whitespace-nowrap text-2xs text-muted-foreground">
-                          {docName(r)}:{" "}
-                          {r.has_signed
-                            ? `แนบ ${formatDate(r.signed_uploaded_at)}`
-                            : "ยังไม่แนบ"}
-                          {receipt && (
-                            <>
-                              <br />
-                              ใบรับ:{" "}
-                              {r.has_receipt
-                                ? `แนบ ${formatDate(r.receipt_uploaded_at)}`
-                                : "ยังไม่แนบ"}
-                            </>
-                          )}
-                        </span>
-                      )}
-                      <DocsWaivedInfo request={r} />
-                      {r.status === "PENDING" && !r.has_signed && r.reupload_note && (
-                        <span
-                          role="alert"
-                          className="mt-1 block max-w-60 rounded-md bg-amber-500/10 px-2 py-1 text-2xs text-amber-800 dark:text-amber-300"
-                        >
-                          ฝ่าย IT ขอให้อัปโหลดใหม่: {r.reupload_note}
-                        </span>
-                      )}
-                    </td>
-                    <td className="max-w-52 px-4 py-2.5">
-                      {approval ? (
-                        <span
-                          className={`whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium ${approval.style}`}
-                        >
-                          {approval.label}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">-</span>
-                      )}
-                      <ReviewInfo request={r} />
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <div className="space-y-1.5">
+                  <Fragment key={r.id}>
+                    <tr
+                      className={`align-top transition-colors hover:bg-muted/30 ${
+                        reupload ? "" : "border-b border-border/70"
+                      } ${cancelled ? "text-muted-foreground" : ""}`}
+                    >
+                      {/* เอกสาร */}
+                      <td className="px-6 py-4">
                         <button
                           type="button"
                           onClick={() => setViewing(r)}
-                          className={btnOutline}
+                          title={`กดเพื่อดู${docName(r)}`}
+                          className={`whitespace-nowrap font-mono text-[13px] font-semibold tracking-tight hover:underline ${
+                            cancelled ? "text-muted-foreground line-through" : "text-primary"
+                          }`}
                         >
-                          <FileTextIcon size={12} />
-                          ดู{docName(r)}
+                          {r.request_no}
                         </button>
-                        {/* ใบเบิก */}
-                        {(uploadable || r.has_signed) && (
-                          <div className="flex items-center gap-1.5">
-                            <span className="min-w-9 shrink-0 whitespace-nowrap text-2xs text-muted-foreground">
-                              {docName(r)}
-                            </span>
-                            {uploadable && (
-                              <button
-                                type="button"
-                                onClick={() => openUpload(r, "signed")}
-                                className={btnPrimary}
-                              >
-                                <UploadIcon size={12} />
-                                {r.has_signed ? "อัปโหลดใหม่" : "อัปโหลด"}
-                              </button>
-                            )}
-                            {r.has_signed && (
-                              <ViewFile id={r.id} kind="signed" />
-                            )}
-                          </div>
+                        <span className="mt-1 block whitespace-nowrap text-2xs text-muted-foreground">
+                          ขอเมื่อ {formatDate(r.created_at)}
+                        </span>
+                      </td>
+
+                      {/* คำขอ */}
+                      <td className="px-4 py-4">
+                        <div className="flex items-center gap-2">
+                          <TypeBadge type={r.request_type} />
+                          <span className="font-medium text-foreground">{r.device_type}</span>
+                        </div>
+                        {r.upgrade_device && (
+                          <span className="mt-1 block max-w-72 truncate text-2xs text-muted-foreground">
+                            {upgradeDeviceText(r.upgrade_device)}
+                          </span>
                         )}
-                        {/* ใบรับ: หลัง IT อนุมัติ */}
+                        {r.return_due && (
+                          <span className="mt-0.5 block text-2xs text-muted-foreground">
+                            กำหนดคืน {formatDate(r.return_due)}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* ความคืบหน้า */}
+                      <td className="w-60 px-4 py-4">
+                        <DocStatusPill doc={doc} />
+                        {!closed && (
+                          <StepBar request={r} />
+                        )}
+                        {!closed && r.has_signed && (
+                          <span className="block whitespace-nowrap text-2xs text-muted-foreground">
+                            แนบ{docName(r)} {formatDate(r.signed_uploaded_at)}
+                          </span>
+                        )}
                         {receipt && (
-                          <div className="flex items-center gap-1.5">
-                            <span className="w-9 shrink-0 text-2xs text-muted-foreground">
-                              ใบรับ
-                            </span>
+                          <span className="mt-1 block text-2xs text-muted-foreground">
+                            ใบรับ:{" "}
+                            {r.has_receipt ? `แนบ ${formatDate(r.receipt_uploaded_at)}` : "ยังไม่แนบ"}
+                          </span>
+                        )}
+                        <DocsWaivedInfo request={r} />
+                      </td>
+
+                      {/* ผลการอนุมัติ */}
+                      <td className="min-w-48 max-w-60 px-4 py-4">
+                        {approval && !pending ? (
+                          <span
+                            className={`whitespace-nowrap rounded-full px-2 py-0.5 text-2xs font-medium ${approval.style}`}
+                          >
+                            {approval.label}
+                          </span>
+                        ) : cancelled ? (
+                          <span className="text-2xs font-medium text-muted-foreground">ยกเลิกแล้ว</span>
+                        ) : (
+                          <span className="text-2xs text-muted-foreground">รอดำเนินการ</span>
+                        )}
+                        <ReviewInfo request={r} />
+                      </td>
+
+                      {/* จัดการ */}
+                      <td className="px-6 py-4">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {uploadable && (
+                            <button
+                              type="button"
+                              onClick={() => openUpload(r, "signed")}
+                              className={btnPrimary}
+                            >
+                              <UploadIcon size={13} />
+                              {r.has_signed ? "อัปโหลดใหม่" : `อัปโหลด${docName(r)}`}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setViewing(r)}
+                            title={`ดู/พิมพ์${docName(r)}`}
+                            aria-label={`ดู${docName(r)} ${r.request_no}`}
+                            className={btnIcon}
+                          >
+                            <FileTextIcon size={15} />
+                          </button>
+                          {r.has_signed && <ViewFile id={r.id} kind="signed" />}
+                          {pending && isOwner && (
+                            <button
+                              type="button"
+                              onClick={() => openCancel(r)}
+                              title="ยกเลิกใบขอ"
+                              aria-label={`ยกเลิกใบขอ ${r.request_no}`}
+                              className={btnIconDanger}
+                            >
+                              <XIcon size={15} />
+                            </button>
+                          )}
+                        </div>
+                        {/* ใบรับแบบเดิม: หลัง IT อนุมัติ */}
+                        {receipt && (
+                          <div className="mt-1.5 flex items-center justify-end gap-1.5">
+                            <span className="text-2xs text-muted-foreground">ใบรับ</span>
                             <Link
                               href={`/request/${r.id}/receipt`}
-                              className={btnOutline}
+                              title="พิมพ์ใบรับ"
+                              aria-label="พิมพ์ใบรับ"
+                              className={btnIcon}
                             >
-                              <PrinterIcon size={12} />
-                              พิมพ์
+                              <PrinterIcon size={15} />
                             </Link>
                             {!(r.docs_locked && r.has_receipt) && (
                               <button
                                 type="button"
                                 onClick={() => openUpload(r, "receipt")}
-                                className={btnPrimary}
+                                className={btnOutline}
                               >
-                                <UploadIcon size={12} />
+                                <UploadIcon size={13} />
                                 {r.has_receipt ? "อัปโหลดใหม่" : "อัปโหลด"}
                               </button>
                             )}
-                            {r.has_receipt && (
-                              <ViewFile id={r.id} kind="receipt" />
-                            )}
+                            {r.has_receipt && <ViewFile id={r.id} kind="receipt" />}
                           </div>
                         )}
-                        {pending && isOwner && (
-                          <button
-                            type="button"
-                            onClick={() => openCancel(r)}
-                            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 px-2 text-2xs font-medium text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                      </td>
+                    </tr>
+                    {reupload && (
+                      <tr className="border-b border-border/70">
+                        <td colSpan={5} className="px-6 pb-4 pt-0">
+                          <div
+                            role="alert"
+                            className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
                           >
-                            <XIcon size={12} />
-                            ยกเลิกใบขอ
-                          </button>
-                        )}
-                        {!uploadable && !r.has_signed && doc === "WAIT_ISSUE" && (
-                          <span className="block text-2xs text-muted-foreground">รอ IT ออก{docName(r)}</span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+                            <AlertTriangleIcon size={14} className="mt-0.5 shrink-0" />
+                            <span>
+                              <span className="font-semibold">ฝ่าย IT ขอให้อัปโหลด{docName(r)}ที่เซ็นใหม่</span>
+                              {" · "}
+                              {r.reupload_note}
+                              {r.reupload_by_name && (
+                                <span className="text-amber-700/80 dark:text-amber-300/70">
+                                  {" "}
+                                  ({r.reupload_by_name}
+                                  {r.reupload_at && ` · ${formatDate(r.reupload_at)}`})
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -421,10 +501,10 @@ function ViewFile({ id, kind }: { id: number; kind: SignedKind }) {
       target="_blank"
       rel="noopener noreferrer"
       title={`เปิด${kind === "signed" ? "ใบ" : "ใบรับ"}ที่เซ็นแล้ว`}
-      className={btnOutline}
+      aria-label={`เปิด${kind === "signed" ? "ใบ" : "ใบรับ"}ที่เซ็นแล้ว`}
+      className={btnIcon}
     >
-      <EyeIcon size={12} />
-      ดูไฟล์
+      <EyeIcon size={15} />
     </a>
   );
 }
