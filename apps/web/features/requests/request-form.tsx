@@ -493,17 +493,20 @@ export function RequestForm({
   return (
     <>
     <form onSubmit={handlePreview} className="space-y-5">
-      {/* ข้อมูลผู้ขอ: มาจากโปรไฟล์ แก้ได้ที่หน้าโปรไฟล์ */}
+      {/* รายละเอียดคำขอ: ข้อมูลผู้ขออยู่ใต้หัวข้อ แล้วตามด้วยรายละเอียดของคำขอ */}
       <section className="rounded-2xl border border-border bg-card shadow-card">
         <div className="border-b border-border px-6 py-4">
-          <h2 className="text-sm font-semibold text-foreground">ข้อมูลผู้ขอ</h2>
+          <h2 className="text-sm font-semibold text-foreground">รายละเอียดคำขอ</h2>
+        </div>
+        {/* ข้อมูลผู้ขอ: มาจากโปรไฟล์ แก้ได้ที่หน้าโปรไฟล์ */}
+        <div className="border-b border-border px-6 py-5">
+          <h3 className="text-xs font-semibold text-foreground">ข้อมูลผู้ขอ</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
             ดึงจากโปรไฟล์ของคุณ ถ้าไม่ถูกต้องแก้ไขได้ที่หน้าโปรไฟล์ (ยกเว้นตำแหน่งที่กรอกในใบนี้)
             · ติ๊ก &quot;เว้นว่างไว้เขียนเอง&quot; ถ้าไม่ต้องการให้ระบบใส่ช่องนั้นในใบ
           </p>
-        </div>
         {/* การ์ดขนาดเท่ากัน 3 คอลัมน์: แถวแรก รหัส ชื่อ แผนก / แถวสอง ตำแหน่ง(กรอก) ไซต์ เบอร์ */}
-        <div className="grid gap-3 px-6 py-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {requester.slice(0, 3).map((r) => (
             <RequesterTile
               key={r.label}
@@ -540,13 +543,8 @@ export function RequestForm({
             />
           ))}
         </div>
-      </section>
-
-      {/* รายละเอียดคำขอ */}
-      <section className="rounded-2xl border border-border bg-card shadow-card">
-        <div className="border-b border-border px-6 py-4">
-          <h2 className="text-sm font-semibold text-foreground">รายละเอียดคำขอ</h2>
         </div>
+
         <div className="space-y-5 px-6 py-5">
           <fieldset>
             <legend className="mb-2 text-xs font-semibold text-foreground">
