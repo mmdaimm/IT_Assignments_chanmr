@@ -21,6 +21,9 @@ FRONT="$ROOT/apps/web"
 API="$ROOT/apps/api"
 OUT="${OUT_DIR:-$ROOT/release/mrm-standalone}"
 STAMP="$(date +%Y%m%d-%H%M)"
+# เลข commit ของโค้ดที่ build (มีไฟล์แก้ค้างที่ยังไม่ commit = ต่อท้าย -dirty) ใส่ในคู่มือให้รู้ว่าเวอร์ชันไหน
+COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then COMMIT="$COMMIT-dirty"; fi
 
 echo "==> API_URL = $API_URL"
 # .env ที่ตั้งไว้ในโฟลเดอร์ผลลัพธ์ (ใช้กับ docker-compose.yml ข้างใน) เก็บไว้ ไม่ลบตอน build ใหม่
@@ -227,61 +230,164 @@ EOF
 
 # ------------------------------------------------------------------- docs
 cat > "$OUT/DEPLOY.md" <<EOF
-# ติดตั้งแบบ standalone (ไม่ใช้ Docker)
+# คู่มือติดตั้งบน server (เริ่มฐานข้อมูลใหม่)
 
-build เมื่อ: $STAMP · API_URL ที่ฝังในหน้าเว็บ: $API_URL
-ต้องใช้ Node.js 20.9 ขึ้นไป และ MySQL 8 / MariaDB
+build เมื่อ: $STAMP · commit: $COMMIT · API_URL ที่ฝังในหน้าเว็บ: $API_URL
+(หน้าเว็บกับ API ต้องอยู่เครื่องเดียวกัน ถ้าแยกเครื่องต้อง build ใหม่ด้วย API_URL ของเครื่อง API)
 
-## 1. ฐานข้อมูล
-สร้าง DB + user แล้ว import \`database/01-schema.sql\` (ไม่มีข้อมูลตัวอย่าง)
-พนักงาน IT คนแรกสร้างจากหน้าเว็บ (ทำหลังเปิดครบทุกข้อด้านล่างแล้ว):
-1. ตั้ง SETUP_CODE ของ API เป็นรหัสสุ่มอย่างน้อย 12 ตัวอักษร (เช่น openssl rand -hex 16)
-2. เปิด https://โดเมนของหน้าเว็บ/setup กรอกรหัสติดตั้งและข้อมูลของคุณ แล้วเข้าใช้งานได้ทันที
-3. ครั้งถัดไปเข้าด้วย LINE แล้วผูกบัญชีด้วยรหัสพนักงานและเบอร์โทรที่กรอกไว้
-หน้านี้ปิดเองเมื่อมี IT ในระบบแล้ว และลบ SETUP_CODE ออกได้
+## สิ่งที่ต้องเตรียม
+- โดเมนของระบบ พร้อมใบรับรอง HTTPS (เช่น Let's Encrypt ของ Plesk/nginx)
+- ช่องทาง LINE Login ใน LINE Developers (Channel ID / Channel Secret)
+- server ที่มี Docker + Docker Compose v2 (คำสั่ง docker compose ไม่มีขีด) (แบบ A แนะนำ)
+  หรือ Node.js 20.9 ขึ้นไป + MySQL 8 (แบบ B)
 
-## 2. API (โฟลเดอร์ api/)
+## ข้อห้าม
+- ห้ามคัดลอก .env จากเครื่องที่ build มาใช้ ให้สร้างใหม่บน server ทุกค่า (ในไฟล์มีรหัสผ่านของเครื่องนั้น)
+- ห้ามตั้ง DEV_LOGIN (ทางเข้าพิเศษตอนพัฒนา) และห้ามนำข้อมูลตัวอย่าง (database/seed) หรือข้อมูลจากเครื่อง dev ขึ้น server
+- ห้ามเปิด port 4000 (API) และ 3306 (DB) ออกนอกเครื่อง
+  ตั้ง firewall ของ server ให้รับจากภายนอกเฉพาะ 80 (http), 443 (https) และ SSH
+
+## 1. สร้างค่าความลับใหม่บน server
+สุ่มใหม่ทุกค่า ไม่ใช้ซ้ำกับเครื่องอื่น แล้วจด BACKUP_PASSWORD และ DATA_ENCRYPTION_KEY เก็บไว้นอก server
+
+| ค่า | สร้างด้วย | หมายเหตุ |
+|---|---|---|
+| MYSQL_ROOT_PASSWORD, MYSQL_PASSWORD | openssl rand -hex 24 | รหัสฐานข้อมูล |
+| DATA_ENCRYPTION_KEY | openssl rand -base64 32 | เข้ารหัสเบอร์โทร TeamViewer หมายเหตุ และเอกสารที่เซ็น · กุญแจหาย = กู้ข้อมูลนี้ไม่ได้ · เก็บแยกจากไฟล์สำรอง |
+| BACKUP_PASSWORD | openssl rand -hex 24 | เข้ารหัสไฟล์สำรอง · รหัสหาย = เปิดไฟล์สำรองไม่ได้ |
+| SETUP_CODE | openssl rand -hex 16 | ใช้สร้างพนักงาน IT คนแรกครั้งเดียว (ข้อ 4) แล้วลบออก |
+
+เปลี่ยน DATA_ENCRYPTION_KEY ภายหลัง (เช่น สงสัยว่ากุญแจรั่ว): ย้ายกุญแจเดิมไปไว้ที่ DATA_ENCRYPTION_OLD_KEYS
+ใส่กุญแจใหม่ใน DATA_ENCRYPTION_KEY แล้วเปิด API ใหม่ ข้อมูลเดิมยังอ่านได้และถูกเข้ารหัสใหม่ให้เอง
+ห้ามลบกุญแจเดิมทิ้งก่อนตรวจว่าใช้งานได้ และต้องเก็บไว้เปิดไฟล์สำรองที่ทำก่อนเปลี่ยนกุญแจ
+
+## 2. ค่าที่ผูกกับโดเมน
+| ค่า | ตั้งเป็น |
+|---|---|
+| CORS_ORIGIN | https://โดเมนของระบบ (ไม่มี / ท้าย) · ใช้เป็น URL ใน QR สติกเกอร์อุปกรณ์ด้วย |
+| LINE_CALLBACK_URL | https://โดเมนของระบบ/api/auth/line/callback |
+| COOKIE_SECURE | true (หรือไม่ตั้ง ค่าเริ่มต้น = true) |
+| LINE_CHANNEL_ID, LINE_CHANNEL_SECRET | จาก LINE Developers |
+
+ตั้งค่าใน LINE Developers (ช่อง LINE Login ของระบบ):
+- Callback URL: ใส่ค่าเดียวกับ LINE_CALLBACK_URL ทุกตัวอักษร ไม่งั้น log in ไม่ได้
+- สถานะช่อง: เปลี่ยนจาก Developing เป็น Published
+  ถ้ายังเป็น Developing จะ log in ได้เฉพาะ admin/tester ของช่อง พนักงานคนอื่นเข้าไม่ได้เลย
+
+## 3A. ติดตั้งด้วย Docker (แนะนำ)
+1. คัดลอกโฟลเดอร์นี้ทั้งโฟลเดอร์ขึ้น server ยกเว้นไฟล์ .env
+2. สร้าง .env จากตัวอย่าง แล้วใส่ค่าจากข้อ 1 และ 2 (MYSQL_DATABASE / MYSQL_USER ใช้ค่าในตัวอย่างได้)
+
+       cp .env.example .env
+
+   WEB_PORT = port ที่หน้าเว็บเปิดในเครื่อง (ค่าเริ่มต้น 3000 ผูกกับ 127.0.0.1 เท่านั้น)
+3. เปิดระบบ (ครั้งแรก DB ว่าง: สร้างตารางจาก database/01-schema.sql และใบรับรองภายในให้เอง)
+
+       docker compose up -d
+       docker compose ps                   (ทุก service ต้อง Up / db ต้อง healthy)
+       docker compose logs api | grep migrations    (ต้องเห็น "migrations ok")
+
+4. ตั้ง reverse proxy ตามข้อ 5 ให้ส่งต่อไปที่ http://127.0.0.1:WEB_PORT
+
+## 3B. ติดตั้งแบบไม่ใช้ Docker (เช่น Plesk)
+### ฐานข้อมูล
+สร้าง DB (utf8mb4 / utf8mb4_unicode_ci) + user แล้ว import \`database/01-schema.sql\` (ไม่มีข้อมูลตัวอย่าง)
+
+ตั้งเขตเวลาของ MySQL เป็นเวลาไทย (เวลาที่ DB บันทึกเอง เช่น วันที่ส่งใบ ใช้เขตเวลาของ MySQL
+server ที่เป็น UTC จะทำให้เวลาที่แสดงคลาดไป 7 ชั่วโมง) ใส่ใน my.cnf ส่วน [mysqld] แล้วรีสตาร์ต MySQL:
+
+    default-time-zone = '+07:00'
+
+ตรวจด้วย SELECT NOW(); ต้องได้เวลาไทยปัจจุบัน (แบบ Docker ตั้งให้แล้ว)
+
+### API (โฟลเดอร์ api/)
     cd api
     node dist/server.js        (node_modules ติดตั้งมาแล้ว)
 
-ตัวแปร env ที่ต้องตั้ง (ดู api/.env.example):
-- PORT=4000 (ต้องตรงกับ API_URL ข้างบน)
-- NODE_ENV=production
-- HOST=127.0.0.1 (รับเฉพาะหน้าเว็บในเครื่องเดียวกัน ข้อมูลช่วง เว็บ → API ไม่ออกนอกเครื่อง)
+ตัวแปร env ของ API (ดู api/.env.example):
+- PORT=4000 (ต้องตรงกับ API_URL ข้างบน), NODE_ENV=production
+- HOST=127.0.0.1 (รับเฉพาะหน้าเว็บในเครื่องเดียวกัน)
+- DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
 - DB_SSL_CA=/ที่อยู่/ca.pem ของ MySQL: เข้ารหัส API → DB (จำเป็นถ้า DB อยู่คนละเครื่อง)
   MySQL 8 สร้างไฟล์นี้ให้ใน data dir (ปกติ /var/lib/mysql/ca.pem) คัดลอกมาให้ API อ่านได้
-- DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
-- CORS_ORIGIN=https://โดเมนของหน้าเว็บ
-- LINE_CHANNEL_ID, LINE_CHANNEL_SECRET
-- LINE_CALLBACK_URL=https://โดเมนของหน้าเว็บ/api/auth/line/callback
-- DATA_ENCRYPTION_KEY=กุญแจเข้ารหัสข้อมูล (ต้องตั้ง สร้างด้วย openssl rand -base64 32 จดเก็บไว้นอก server กุญแจหาย = กู้ข้อมูลไม่ได้)
-- SETUP_CODE=รหัสติดตั้ง (ใช้ครั้งแรกครั้งเดียว ดูข้อ 1)
-- (ไม่ต้องตั้ง) AUTH_ENABLED, COOKIE_SECURE: production เปิดให้เอง
+- CORS_ORIGIN, LINE_CHANNEL_ID, LINE_CHANNEL_SECRET, LINE_CALLBACK_URL (ข้อ 2)
+- DATA_ENCRYPTION_KEY, SETUP_CODE (ข้อ 1)
+- (ไม่ต้องตั้ง) AUTH_ENABLED, COOKIE_SECURE, RATE_LIMIT_ENABLED: production เปิดให้เอง
 - ACTIVITY_LOG_RETENTION_DAYS=365 (ไม่ตั้งก็ได้)
 
 ไฟล์ที่อัปโหลดเก็บที่ api/uploads/ ต้องเขียนได้ และอยู่นอกโฟลเดอร์ที่เว็บเปิดให้โหลดตรง
-อย่าลืมสำรองโฟลเดอร์นี้พร้อม DB
 
-## 3. หน้าเว็บ (โฟลเดอร์ frontend/)
+### หน้าเว็บ (โฟลเดอร์ frontend/)
     cd frontend
     node server.js
 
-ตัวแปร env ที่ต้องตั้ง:
-- API_URL=$API_URL (หน้าฝั่ง server เรียก API ด้วยค่านี้ตอนรัน ต้องตรงกับตอน build)
-- PUBLIC_URL=https://โดเมนของหน้าเว็บ (ใส่ใน QR ของสติกเกอร์อุปกรณ์)
-- PORT=3000, HOSTNAME=127.0.0.1 (ให้ reverse proxy ของ Plesk/nginx ส่งต่อมา)
-- NODE_ENV=production
+ตัวแปร env ของหน้าเว็บ:
+- API_URL=$API_URL (ต้องตรงกับตอน build)
+- PUBLIC_URL=https://โดเมนของระบบ (ใส่ใน QR ของสติกเกอร์อุปกรณ์)
+- PORT=3000, HOSTNAME=127.0.0.1, NODE_ENV=production
 
-## 4. reverse proxy (HTTPS)
-ส่งทุก request ของโดเมนไปที่ http://127.0.0.1:3000 และตั้ง client_max_body_size 32m
-เปิดเฉพาะ https และให้ http (port 80) redirect ไป https เสมอ
-ห้ามเปิด port 4000 (API) และ 3306 (DB) ออกนอกเครื่อง
-ให้ proxy ส่ง IP จริงของผู้ใช้ต่อมา (nginx: proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for)
+ให้ทั้ง API และหน้าเว็บเปิดเองหลัง server รีสตาร์ต (เช่น Node.js app ของ Plesk, systemd หรือ pm2)
 
-## 5. สำรองข้อมูล (เข้ารหัส)
-- รันด้วย Docker: ตั้ง BACKUP_PASSWORD ใน .env แล้วรัน  bash backup.sh
-- ไม่ใช้ Docker: mysqldump ... | gzip | gpg --symmetric --cipher-algo AES256 -o db.sql.gz.gpg
-ไฟล์มีข้อมูลพนักงานและลายเซ็น เก็บสำเนาไว้นอก server และเปิดการเข้ารหัสดิสก์ของ server ด้วย
+## 4. สร้างพนักงาน IT คนแรก
+1. เปิด https://โดเมนของระบบ/setup กรอก SETUP_CODE และข้อมูลของคุณ แล้วเข้าใช้งานได้ทันที
+2. ครั้งถัดไปเข้าด้วย LINE แล้วผูกบัญชีด้วยรหัสพนักงานและเบอร์โทรที่กรอกไว้
+3. หน้านี้ปิดเองเมื่อมี IT ในระบบแล้ว ลบ SETUP_CODE ออกจาก .env แล้วเปิด API ใหม่
+   (Docker: docker compose up -d api)
+
+## 5. reverse proxy (HTTPS)
+- ส่งทุก request ของโดเมนไปที่หน้าเว็บ (http://127.0.0.1:3000 หรือ WEB_PORT ของแบบ Docker)
+- client_max_body_size 32m (อัปโหลดรูปและเอกสารที่เซ็น)
+- เปิดเฉพาะ https และให้ http (port 80) redirect ไป https เสมอ
+- ส่ง IP จริงของผู้ใช้ต่อมา (nginx: proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for)
+
+## 6. หลังติดตั้ง
+- ตรวจระบบ: เปิด https://โดเมนของระบบ/api/health ต้องได้ {"status":"ok","db":"up"}
+- ทดสอบ: เปิดหน้าเว็บผ่าน https, log in ด้วย LINE (ด้วยบัญชีที่ไม่ใช่ admin ของช่อง LINE ด้วย),
+  เพิ่มพนักงาน/อุปกรณ์ 1 รายการ
+- สติกเกอร์ QR: พิมพ์หลังตั้ง CORS_ORIGIN เป็นโดเมนจริงแล้วเท่านั้น (สติกเกอร์ที่พิมพ์ตอนเป็น localhost ใช้ไม่ได้)
+- ไฟล์มีข้อมูลพนักงานและลายเซ็น เปิดการเข้ารหัสดิสก์ของ server ด้วย
+
+## 7. สำรองข้อมูลอัตโนมัติ (เข้ารหัส)
+### Docker
+ตั้ง BACKUP_PASSWORD ใน .env (ข้อ 1) แล้วเพิ่มใน crontab ของผู้ใช้ที่สั่ง docker ได้ (crontab -e)
+สคริปต์อ่าน .env จากโฟลเดอร์ปัจจุบัน จึงต้อง cd เข้าโฟลเดอร์นี้ก่อน · ไฟล์สำรองเก็บที่ BACKUP_DIR
+
+    # ทุกวัน 02:00 สำรอง DB + ไฟล์อัปโหลด
+    0 2 * * *  cd /ที่อยู่/โฟลเดอร์นี้ && BACKUP_DIR=/ที่เก็บ/mrm-backup bash backup.sh >> /ที่เก็บ/mrm-backup/backup.log 2>&1
+    # ทุกวัน 03:00 ลบไฟล์สำรองที่เก่ากว่า 30 วัน (สคริปต์ไม่ลบให้ ไม่ลบ = ดิสก์เต็ม)
+    0 3 * * *  find /ที่เก็บ/mrm-backup -name '*.gpg' -mtime +30 -delete
+
+### ไม่ใช้ Docker
+    mysqldump --single-transaction ชื่อDB | gzip | gpg --batch --symmetric --cipher-algo AES256 --passphrase-file /ที่เก็บรหัส -o db-วันที่.sql.gz.gpg
+    tar -C api/uploads -czf - . | gpg --batch --symmetric --cipher-algo AES256 --passphrase-file /ที่เก็บรหัส -o uploads-วันที่.tar.gz.gpg
+ตั้ง cron และลบไฟล์เก่าแบบเดียวกับด้านบน
+
+### เก็บสำเนานอก server
+ไฟล์ที่อยู่บน server เครื่องเดียว หายพร้อม server ได้ (ดิสก์เสีย ถูกโจมตี) ส่งออกทุกวันหลังสำรองเสร็จ เช่น
+
+    # 04:00 ส่งไป server อื่นด้วย rsync ผ่าน SSH (ใช้ SSH key ไม่ต้องใส่รหัส)
+    0 4 * * *  rsync -a /ที่เก็บ/mrm-backup/ ผู้ใช้@backup-host:/ที่เก็บ/mrm-backup/
+    # หรือส่งขึ้น cloud ด้วย rclone (ตั้ง remote ก่อนด้วย rclone config)
+    0 4 * * *  rclone copy /ที่เก็บ/mrm-backup ชื่อremote:mrm-backup
+
+ไฟล์เข้ารหัสแล้ว แต่ห้ามเก็บ BACKUP_PASSWORD / DATA_ENCRYPTION_KEY ไว้ที่เดียวกับไฟล์สำรอง
+
+### ทดลองกู้คืน (อย่างน้อย 1 ครั้งหลังติดตั้ง และทุกครั้งที่เปลี่ยนรหัส)
+ไม่เคยลองกู้ = ไม่รู้ว่าไฟล์สำรองและรหัสใช้ได้จริง ทำบนเครื่องทดสอบ ไม่ใช่ server จริง (การกู้คืนเขียนทับข้อมูล):
+1. คัดลอกโฟลเดอร์นี้ไปเครื่องทดสอบ ใช้ .env ชุดเดียวกับ server (DATA_ENCRYPTION_KEY และ BACKUP_PASSWORD ต้องตรง)
+2. docker compose up -d แล้วรอจน db healthy
+3. กู้คืนตามคำสั่งในหัวไฟล์ backup.sh (DB และไฟล์อัปโหลด)
+4. เปิดหน้าเว็บ ตรวจว่ามีพนักงาน/อุปกรณ์ครบ เปิดเอกสารที่เซ็นได้ และเบอร์โทรอ่านออก
+5. ลบชุดทดสอบทิ้ง (docker compose down -v บนเครื่องทดสอบเท่านั้น)
+
+## 8. อัปเดตเป็นเวอร์ชันใหม่
+1. สำรองข้อมูลก่อน (ข้อ 7)
+2. build ใหม่ที่เครื่องพัฒนา (bash scripts/build-standalone.sh) แล้วคัดลอกโฟลเดอร์ขึ้นทับ
+   ยกเว้น .env (ใช้ของเดิมบน server) · Docker: ข้อมูล DB และไฟล์อัปโหลดอยู่ใน volume ไม่หาย
+   ห้ามสั่ง docker compose down -v (ลบข้อมูลทั้งหมด)
+3. Docker: docker compose up -d --build · ไม่ใช้ Docker: รีสตาร์ต API และหน้าเว็บ
+4. API ปรับโครงสร้าง DB ให้เองตอนเริ่ม (ตรวจ log ว่า "migrations ok" และ /api/health)
+5. ตรวจเลข commit ในหัวคู่มือนี้ ว่าเป็นเวอร์ชันที่ตั้งใจจะขึ้น
 EOF
 
 # --------------------------------------------------------------- archive
