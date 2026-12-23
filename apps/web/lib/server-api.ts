@@ -36,6 +36,8 @@ export const getAssignments = () => serverGet<DeviceAssignmentRow[]>("/assignmen
 export const getSettings = () => serverGet<SettingOption[]>("/settings");
 export const getProfile = () => serverGet<Profile>("/profile");
 export const getPendingExtensions = () => serverGet<DueExtension[]>("/extensions?status=PENDING");
+/** คำขอขยายเวลาล่าสุดทุกสถานะ (API ส่งให้ไม่เกิน 200 รายการล่าสุด) */
+export const getRecentExtensions = () => serverGet<DueExtension[]>("/extensions");
 
 /**
  * ผู้ใช้ที่ log in อยู่เพิ่ม/แก้ไข/ลบข้อมูลได้ไหม (เฉพาะแผนก IT)

@@ -17,6 +17,7 @@ import {
   type Accessory,
   type Device,
   type DeviceRequest,
+  type DueExtension,
   type ReceiptInput,
   type ReceiptResult,
   type RequestStatus,
@@ -82,6 +83,11 @@ import { ReturnOnBehalfDialog } from "@/features/request-handling/return-on-beha
 import { ExtraDevicesFields } from "@/features/request-handling/extra-devices-fields";
 import { TransferOnBehalfDialog } from "@/features/request-handling/transfer-on-behalf-dialog";
 import {
+  ExtensionReviewDialog,
+  ExtensionRow,
+  extensionDeviceText,
+} from "@/features/request-handling/extension-requests";
+import {
   DocStatusPill,
   StepBar,
   TypeBadge,
@@ -111,13 +117,20 @@ import {
 /*   อนุมัติแล้วระบบย้ายเครื่องไปอยู่กับผู้รับทันที (ไม่ต้องจับคู่)                                */
 /* ========================================================================== */
 
-/** ตัวกรองประเภทใบ (รวมประเภทที่ปิดรับคำขอใหม่แล้ว เพราะอาจมีใบเก่าอยู่) */
-const REQUEST_TYPE_FILTER = (
-  Object.keys(REQUEST_TYPE_LABEL) as RequestType[]
-).map((t) => ({
-  value: t,
-  label: `ขอ${REQUEST_TYPE_LABEL[t]}`,
-}));
+/** ตัวกรองประเภทใบ (รวมประเภทที่ปิดรับคำขอใหม่แล้ว เพราะอาจมีใบเก่าอยู่) + คำขอขยายเวลายืม */
+const EXTENSION_FILTER = "EXTENSION";
+const REQUEST_TYPE_FILTER = [
+  ...(Object.keys(REQUEST_TYPE_LABEL) as RequestType[]).map((t) => ({
+    value: t,
+    label: `ขอ${REQUEST_TYPE_LABEL[t]}`,
+  })),
+  { value: EXTENSION_FILTER, label: "ขอขยายเวลายืม" },
+];
+
+/** แถวในตาราง: ใบขอ หรือคำขอขยายเวลายืม (ext) */
+type ExtRow = DueExtension & { ext: true };
+type Row = DeviceRequest | ExtRow;
+const isExt = (x: Row): x is ExtRow => "ext" in x;
 
 /** รออนุมัติขึ้นก่อน ใบที่ยกเลิกอยู่ท้ายสุด */
 const APPROVAL_ORDER: Record<RequestStatus, number> = {
@@ -248,8 +261,26 @@ const daysSince = (since: string) => {
   return Math.max(0, Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(y, m - 1, d)) / 864e5));
 };
 
-const isStale = (r: DeviceRequest) => {
-  const w = waitingOf(r);
+/** คำขอขยายเวลา: รอ IT พิจารณาตั้งแต่วันที่ขอ · ใบขอ: ตาม waitingOf */
+const rowWaiting = (x: Row) =>
+  isExt(x)
+    ? x.status === "PENDING"
+      ? { who: "IT" as const, what: "พิจารณาขยายเวลา", since: x.created_at }
+      : null
+    : waitingOf(x);
+const rowDone = (x: Row) => (isExt(x) ? x.status !== "PENDING" : isDone(x));
+/** คำขอขยายเวลาที่รอ = ช่องรออนุมัติ · จบแล้ว = ช่องตามผล */
+const rowStage = (x: Row): Stage =>
+  isExt(x)
+    ? x.status === "PENDING"
+      ? "APPROVE"
+      : x.status === "APPROVED"
+        ? "DONE"
+        : x.status
+    : stageOf(x);
+
+const isStale = (x: Row) => {
+  const w = rowWaiting(x);
   return !!w && daysSince(w.since) >= STALE_DAYS;
 };
 
@@ -371,11 +402,14 @@ const transferDevicesText = (r: DeviceRequest) =>
 
 export function HandleRequestsView({
   requests,
+  extensions,
   freeDevices,
   settings,
   returnForId,
 }: {
   requests: DeviceRequest[];
+  /** คำขอขยายเวลายืม (รอ IT อยู่ในชุดรอดำเนินการ ที่จบแล้วอยู่ในชุดเสร็จสิ้น) */
+  extensions: DueExtension[];
   /** อุปกรณ์ว่างในคลัง ให้เลือกใส่ใบเบิกตอนออกใบ */
   freeDevices: Device[];
   /** ตัวเลือกสเปค (CPU/RAM/...) ตอนอนุมัติใบอัพเกรด */
@@ -384,6 +418,15 @@ export function HandleRequestsView({
   returnForId?: number;
 }) {
   const [items, setItems] = useServerState(requests);
+  const [extItems, setExtItems] = useServerState(extensions);
+  const rows = useMemo<Row[]>(
+    () => [...items, ...extItems.map((x) => ({ ...x, ext: true as const }))],
+    [items, extItems],
+  );
+  const [extReviewing, setExtReviewing] = useState<{
+    x: DueExtension;
+    status: "APPROVED" | "REJECTED";
+  } | null>(null);
   useRefreshOnReturn();
   const router = useRouter();
   // ตารางแสดงทีละชุด: รอดำเนินการ (ค่าเริ่มต้น) หรือเสร็จสิ้น (จับคู่แล้ว/ไม่อนุมัติ/ยกเลิก)
@@ -391,22 +434,29 @@ export function HandleRequestsView({
   // เฉพาะใบที่ค้างนาน (ชุดรอดำเนินการเท่านั้น)
   const [onlyStale, setOnlyStale] = useState(false);
   const waiting = useMemo(() => {
-    const open = items.filter((r) => !isDone(r));
+    const open = rows.filter((r) => !rowDone(r));
     return {
-      it: open.filter((r) => waitingOf(r)?.who === "IT").length,
-      requester: open.filter((r) => waitingOf(r)?.who === "ผู้ขอ").length,
+      it: open.filter((r) => rowWaiting(r)?.who === "IT").length,
+      requester: open.filter((r) => rowWaiting(r)?.who === "ผู้ขอ").length,
       stale: open.filter(isStale).length,
     };
-  }, [items]);
+  }, [rows]);
   const visible = useMemo(
     () =>
-      items.filter(
-        (r) => isDone(r) === showHistory && (showHistory || !onlyStale || isStale(r)),
+      rows.filter(
+        (r) => rowDone(r) === showHistory && (showHistory || !onlyStale || isStale(r)),
       ),
-    [items, showHistory, onlyStale],
+    [rows, showHistory, onlyStale],
   );
-  const list = useTableList(visible, {
-    searchText: (r) => [
+  const list = useTableList<Row>(visible, {
+    searchText: (r) => isExt(r) ? [
+      "ขยายเวลายืม",
+      r.employee_name,
+      r.employee_code,
+      r.department,
+      extensionDeviceText(r),
+      r.reason,
+    ] : [
       r.request_no,
       r.requester_name,
       r.employee_code,
@@ -420,9 +470,9 @@ export function HandleRequestsView({
       r.details,
       r.programs,
     ],
-    filter1: (r, type) => r.request_type === type,
+    filter1: (r, type) => (isExt(r) ? type === EXTENSION_FILTER : r.request_type === type),
     // ขั้นตอนกรองจากการ์ดสรุปด้านบน ไม่มี dropdown
-    filter2: (r, stage) => stageOf(r) === stage,
+    filter2: (r, stage) => rowStage(r) === stage,
     sortBy: (r) => [r.created_at, r.id],
     // ประวัติเรียงตามวันที่อย่างเดียว
     groupBy: (r) => (showHistory ? 0 : APPROVAL_ORDER[r.status]),
@@ -774,7 +824,7 @@ export function HandleRequestsView({
           }`}
         >
           {(showHistory ? DONE_STAGES : OPEN_STAGES).map((st) => {
-            const n = visible.filter((r) => stageOf(r) === st.key).length;
+            const n = visible.filter((r) => rowStage(r) === st.key).length;
             const active = list.appliedFilter2 === st.key;
             return (
               <button
@@ -844,7 +894,8 @@ export function HandleRequestsView({
           downloadXlsx(
             showHistory ? "ใบขออุปกรณ์-เสร็จสิ้น" : "ใบขออุปกรณ์-รอดำเนินการ",
             REQUEST_EXPORT_COLUMNS,
-            oldestFirst(list.allRows),
+            // คำขอขยายเวลาไม่มีคอลัมน์ใบขอ จึงไม่รวมในไฟล์
+            oldestFirst(list.allRows.filter((r): r is DeviceRequest => !isExt(r))),
           )
         }
       />
@@ -878,7 +929,7 @@ export function HandleRequestsView({
                       active ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
                     }`}
                   >
-                    {items.filter((r) => isDone(r) === history).length}
+                    {rows.filter((r) => rowDone(r) === history).length}
                   </span>
                 </button>
               );
@@ -936,6 +987,25 @@ export function HandleRequestsView({
               </tr>
             ) : (
               list.rows.map((r, idx) => {
+                if (isExt(r)) {
+                  const w = rowWaiting(r);
+                  const days = w ? daysSince(w.since) : 0;
+                  return (
+                    <ExtensionRow
+                      key={`ext-${r.id}`}
+                      x={r}
+                      no={list.rowNumber(idx)}
+                      waiting={
+                        w && (
+                          <span className={`font-medium ${staleStyle(days)}`}>
+                            รอ{w.who}: {w.what} · {days === 0 ? "วันนี้" : `ค้าง ${days} วัน`}
+                          </span>
+                        )
+                      }
+                      onReview={(x, status) => setExtReviewing({ x, status })}
+                    />
+                  );
+                }
                 const doc = docStatusOf(r);
                 const approval = approvalDisplay(r);
                 const wait = waitingOf(r);
@@ -1276,6 +1346,20 @@ export function HandleRequestsView({
           </tbody>
         </table>
       </TableCardShell>
+
+      {extReviewing && (
+        <ExtensionReviewDialog
+          x={extReviewing.x}
+          status={extReviewing.status}
+          onDone={(saved) => {
+            setExtItems((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+            setExtReviewing(null);
+            router.refresh();
+          }}
+          onFailed={() => router.refresh()}
+          onClose={() => setExtReviewing(null)}
+        />
+      )}
 
       {onBehalfOpen && (
         <ReturnOnBehalfDialog

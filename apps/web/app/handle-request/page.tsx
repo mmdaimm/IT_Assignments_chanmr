@@ -5,11 +5,11 @@ import {
   getDeviceRequests,
   getDevices,
   getPendingExtensions,
+  getRecentExtensions,
   getSettings,
 } from "@/lib/server-api";
 import { NoPermission } from "@/components/ui/no-permission";
 import { HandleRequestsView } from "@/features/request-handling/handle-requests-view";
-import { ExtensionRequests } from "@/features/request-handling/extension-requests";
 
 async function HandleRequestsData({
   searchParams,
@@ -23,27 +23,30 @@ async function HandleRequestsData({
   // แผนก IT ได้ใบขอเบิกของทุกคน
   // ?return_for=id มาจากหน้าพนักงาน (เพิ่งเปลี่ยนเป็นออกแล้ว): เปิดหน้าต่างออกใบคืนแทนให้เลย
   const { return_for: returnFor } = await searchParams;
-  const [requests, devices, assignments, settings, extensions] = await Promise.all([
+  const [requests, devices, assignments, settings, pendingExtensions, recentExtensions] = await Promise.all([
     getDeviceRequests(),
     getDevices(),
     getAssignments(),
     getSettings(),
     getPendingExtensions(),
+    getRecentExtensions(),
   ]);
+  // คำขอที่รอ IT ต้องครบทุกรายการ ส่วนที่จบแล้วแสดงเฉพาะล่าสุด
+  const extensions = [
+    ...pendingExtensions,
+    ...recentExtensions.filter((x) => !pendingExtensions.some((p) => p.id === x.id)),
+  ];
   // อุปกรณ์ว่างให้เลือกใส่ใบเบิก: สถานะใช้งานได้ และไม่ได้ถูกจับคู่อยู่ (คืนแล้ว = ว่าง)
   const inUse = new Set(assignments.filter((a) => a.returned_at === null).map((a) => a.device_id));
   const freeDevices = devices.filter((d) => d.status === "AVAILABLE" && !inUse.has(d.id));
   return (
-    <>
-    {/* คำขอขยายเวลายืมที่รอ IT (ไม่มี = ไม่แสดง) */}
-    <ExtensionRequests extensions={extensions} />
     <HandleRequestsView
       requests={requests}
+      extensions={extensions}
       freeDevices={freeDevices}
       settings={settings}
       returnForId={typeof returnFor === "string" && /^\d+$/.test(returnFor) ? Number(returnFor) : undefined}
     />
-    </>
   );
 }
 
