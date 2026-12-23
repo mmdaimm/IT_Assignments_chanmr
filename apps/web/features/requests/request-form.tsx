@@ -861,19 +861,6 @@ export function RequestForm({
             </button>
             <div className="flex gap-2">
             <button
-              type="button"
-              onClick={() => {
-                setForm(initialForm);
-                setBlanks([]);
-                setError(null);
-                setSentRepair(null);
-              }}
-              disabled={saving}
-              className="h-10 rounded-lg border border-border px-4 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
-            >
-              ล้างข้อมูล
-            </button>
-            <button
               type="submit"
               disabled={saving}
               className="h-10 rounded-lg bg-primary px-5 text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-50"
