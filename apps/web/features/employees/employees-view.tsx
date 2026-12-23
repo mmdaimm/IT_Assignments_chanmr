@@ -46,7 +46,7 @@ import {
   TextInput,
 } from "@/components/ui/form-fields";
 import { useLoader, useServerState, useTableList } from "@/hooks";
-import { downloadXlsx } from "@/lib/xlsx";
+import { downloadXlsx, oldestFirst } from "@/lib/xlsx";
 import { EMPLOYEE_EXPORT_COLUMNS } from "@/lib/export-columns";
 import { EMPLOYEE_IMPORT_COLUMNS, parseEmployees } from "@/lib/import";
 import { ImportDialog } from "@/components/ui/import-dialog";
@@ -298,7 +298,7 @@ export function EmployeesView({
                 downloadXlsx(
                   "รายชื่อพนักงาน",
                   EMPLOYEE_EXPORT_COLUMNS,
-                  table.allRows,
+                  oldestFirst(table.allRows),
                 )
             : undefined
         }

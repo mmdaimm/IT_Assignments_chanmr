@@ -29,7 +29,7 @@ import {
 import { DetailDialog } from "@/components/ui/detail-dialog";
 import { inputClass } from "@/components/ui/form-fields";
 import { useTableList } from "@/hooks";
-import { downloadXlsx } from "@/lib/xlsx";
+import { downloadXlsx, oldestFirst } from "@/lib/xlsx";
 import { ASSIGNMENT_EXPORT_COLUMNS } from "@/lib/export-columns";
 import {
   REQUEST_TYPE_LABEL,
@@ -201,7 +201,7 @@ export function MatchedView({
         ]}
         onExport={
           canManage
-            ? () => downloadXlsx("ประวัติการเบิกอุปกรณ์", ASSIGNMENT_EXPORT_COLUMNS, list.allRows)
+            ? () => downloadXlsx("ประวัติการเบิกอุปกรณ์", ASSIGNMENT_EXPORT_COLUMNS, oldestFirst(list.allRows, (r) => r.assigned_at))
             : undefined
         }
       />

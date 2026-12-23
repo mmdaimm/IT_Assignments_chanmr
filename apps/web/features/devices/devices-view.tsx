@@ -69,7 +69,7 @@ import {
   TextInput,
 } from "@/components/ui/form-fields";
 import { useLoader, useServerState, useTableList } from "@/hooks";
-import { downloadXlsx } from "@/lib/xlsx";
+import { downloadXlsx, oldestFirst } from "@/lib/xlsx";
 import { DEVICE_EXPORT_COLUMNS } from "@/lib/export-columns";
 import { DEVICE_IMPORT_COLUMNS, parseDevices } from "@/lib/import";
 import { ImportDialog } from "@/components/ui/import-dialog";
@@ -674,7 +674,7 @@ export function DevicesView({
         onExport={
           canManage
             ? () =>
-                downloadXlsx("รายชื่ออุปกรณ์", DEVICE_EXPORT_COLUMNS, table.allRows)
+                downloadXlsx("รายชื่ออุปกรณ์", DEVICE_EXPORT_COLUMNS, oldestFirst(table.allRows))
             : undefined
         }
       />

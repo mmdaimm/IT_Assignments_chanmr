@@ -246,6 +246,17 @@ export function buildXlsx<T>(
 const todayStamp = () => new Date().toLocaleDateString("en-CA");
 
 /** สร้างแล้วดาวน์โหลดทันที ชื่อไฟล์ = "<ชื่อ>-YYYY-MM-DD.xlsx" */
+/**
+ * เรียงแถวจากเก่าไปใหม่สำหรับ export (ไม่ขึ้นกับการเรียงที่เลือกในตาราง)
+ * date = วันที่ของแถว (เช่น วันที่เบิก) ไม่ส่ง = ใช้ลำดับที่บันทึกเข้าระบบ (id)
+ */
+export const oldestFirst = <T extends { id: number }>(rows: T[], date?: (row: T) => string | null) =>
+  [...rows].sort((a, b) => {
+    const da = date?.(a) ?? "";
+    const db = date?.(b) ?? "";
+    return da < db ? -1 : da > db ? 1 : a.id - b.id;
+  });
+
 export function downloadXlsx<T>(
   name: string,
   columns: XlsxColumn<T>[],

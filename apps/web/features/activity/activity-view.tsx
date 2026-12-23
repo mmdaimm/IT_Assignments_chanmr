@@ -15,7 +15,7 @@ import {
   ACTIVITY_PAGE_SIZE,
 } from "@/lib/constants";
 import { ACTIVITY_EXPORT_COLUMNS } from "@/lib/export-columns";
-import { downloadXlsx } from "@/lib/xlsx";
+import { downloadXlsx, oldestFirst } from "@/lib/xlsx";
 
 const ACTIONS = Object.keys(ACTIVITY_ACTION_LABEL) as ActivityAction[];
 
@@ -117,7 +117,7 @@ export function ActivityView({ initial }: { initial: ActivityPage }) {
     setNotice("");
     try {
       const all = await getAllActivityLogs(toFilter(applied));
-      downloadXlsx("บันทึกการใช้งาน", ACTIVITY_EXPORT_COLUMNS, all.rows);
+      downloadXlsx("บันทึกการใช้งาน", ACTIVITY_EXPORT_COLUMNS, oldestFirst(all.rows));
       if (all.truncated) {
         setNotice(
           `ส่งออกเฉพาะ ${all.rows.length.toLocaleString()} รายการล่าสุด จากทั้งหมด ${all.total.toLocaleString()} รายการ เลือกช่วงวันที่ให้แคบลงเพื่อส่งออกส่วนที่เหลือ`,
