@@ -1,4 +1,4 @@
-import { assertPhoneUnique } from './phone';
+import { assertPhoneUnique } from './contact';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import type { RowDataPacket } from 'mysql2';

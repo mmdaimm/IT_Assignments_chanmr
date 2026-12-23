@@ -9,7 +9,7 @@ import { importRoute, importRows } from '../lib/import';
 import { createBody, idParams, nullableText, patchBody, text } from '../lib/schema';
 import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
 import { cleanBody } from '../lib/text';
-import { assertPhoneUnique } from '../lib/phone';
+import { assertContactUnique } from '../lib/contact';
 import { MANAGER_DEPARTMENT, canManage, endAllSessions, type SessionUser } from '../lib/auth';
 
 type EmployeeInput = {
@@ -160,7 +160,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const body = cleanBody(req.body, REQUIRED);
       const id = await withTransaction(async (conn) => {
-        await assertPhoneUnique(conn, body.phone, null, true);
+        await assertContactUnique(conn, body, null, true);
         return insertRow('employees', body, COLUMNS, conn);
       }).catch((err) => rethrowDbError(err, DB_MESSAGES));
       return reply.code(201).send(await findEmployee(id));
@@ -174,8 +174,8 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) =>
       reply.code(201).send(
         await importRows(req.body.rows, REQUIRED, async (conn, row) => {
-          // เบอร์ซ้ำกับคนที่มีอยู่แล้วหรือแถวก่อนหน้าในไฟล์ = ไม่นำเข้าทั้งไฟล์ (บอกเลขแถว)
-          await assertPhoneUnique(conn, row.phone, null, true);
+          // เบอร์/อีเมลซ้ำกับคนที่มีอยู่แล้วหรือแถวก่อนหน้าในไฟล์ = ไม่นำเข้าทั้งไฟล์ (บอกเลขแถว)
+          await assertContactUnique(conn, row, null, true);
           return insertRow('employees', row, COLUMNS, conn);
         }),
       ),
@@ -193,7 +193,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
         (body.department !== undefined && body.department?.toUpperCase() !== MANAGER_DEPARTMENT);
       await withTransaction(async (conn) => {
         if (leavesManagers) await assertNotLastManager(conn, id);
-        await assertPhoneUnique(conn, body.phone, id, true);
+        await assertContactUnique(conn, body, id, true);
         const found = await updateRow('employees', id, body, COLUMNS, conn).catch((err) =>
           rethrowDbError(err, DB_MESSAGES),
         );

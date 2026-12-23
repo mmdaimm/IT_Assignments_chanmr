@@ -4,7 +4,7 @@ import { pool } from '../db';
 import { decryptRow } from '../lib/crypto';
 import { HttpError } from '../lib/http';
 import { nullableText, patchBody, text } from '../lib/schema';
-import { assertPhoneUnique } from '../lib/phone';
+import { assertContactUnique } from '../lib/contact';
 import { updateRow, withTransaction } from '../lib/sql';
 import { cleanBody } from '../lib/text';
 
@@ -110,8 +110,8 @@ const profileRoutes: FastifyPluginAsync = async (app) => {
       const user = requireUser(req);
       const body = cleanBody(req.body, { first_name: 'ชื่อ', last_name: 'นามสกุล' });
       await withTransaction(async (conn) => {
-        // เบอร์ห้ามซ้ำกับคนอื่น (ไม่บอกว่าซ้ำกับใคร)
-        await assertPhoneUnique(conn, body.phone, user.id);
+        // เบอร์และอีเมลห้ามซ้ำกับคนอื่น (ไม่บอกว่าซ้ำกับใคร)
+        await assertContactUnique(conn, body, user.id);
         await updateRow('employees', user.id, body, EDITABLE_COLUMNS, conn);
       });
       return loadProfile(user.id);
