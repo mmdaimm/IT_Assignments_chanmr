@@ -47,6 +47,10 @@ const ROUTES: Record<string, Described> = {
   'PATCH /requests/:id/request-reupload': { action: 'UPDATE', text: 'ขอให้ผู้ขออัปโหลดใบที่เซ็นใหม่' },
   'PATCH /requests/:id/repair-accept': { action: 'UPDATE', text: 'รับเรื่องแจ้งซ่อม' },
   'POST /requests/on-behalf': { action: 'CREATE', text: 'ออกใบคืนแทนพนักงาน' },
+  'POST /requests/repair-by-device': { action: 'CREATE', text: 'แจ้งซ่อมจากหน้าสแกน QR' },
+  'POST /extensions': { action: 'CREATE', text: 'ขอขยายเวลายืม' },
+  'POST /extensions/:id/cancel': { action: 'UPDATE', text: 'ยกเลิกคำขอขยายเวลายืม' },
+  'PATCH /extensions/:id/review': { action: 'UPDATE', text: 'ตรวจคำขอขยายเวลายืม' },
   'POST /requests/:id/signed': { action: 'UPDATE', text: 'อัปโหลดใบขอที่เซ็นแล้ว' },
   'POST /requests/:id/receipt': { action: 'UPDATE', text: 'อัปโหลดใบรับที่เซ็นแล้ว' },
   'GET /requests/:id/signed': { action: 'VIEW', text: 'เปิดดูใบขอที่เซ็นแล้ว' },
@@ -69,6 +73,8 @@ const REVIEW_TEXT: Record<string, string> = {
 function describe(req: FastifyRequest): Described | null {
   const route = req.routeOptions.url;
   if (!route || route.startsWith('/auth/')) return null; // log in/out บันทึกเองใน routes/auth.ts
+  // กดอ่านแจ้งเตือน: ไม่ใช่การแก้ข้อมูลงาน ไม่ต้องเก็บ
+  if (route.startsWith('/notifications')) return null;
   const known = ROUTES[`${req.method} ${route}`];
   if (known) {
     if (route === '/requests/:id/review') {

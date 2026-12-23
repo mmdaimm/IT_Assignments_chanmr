@@ -3,6 +3,7 @@ import { getDeviceRequests, getProfile, getSettings } from "@/lib/server-api";
 import { NoPermission } from "@/components/ui/no-permission";
 import { RequestForm } from "@/features/requests/request-form";
 import { MyRequests } from "@/features/requests/my-requests";
+import { BorrowedDevices } from "@/features/requests/borrowed-devices";
 import { AUTH_ENABLED } from "@/lib/auth-flag";
 
 async function RequestData({ searchParams }: { searchParams: PageProps<"/request">["searchParams"] }) {
@@ -27,6 +28,8 @@ async function RequestData({ searchParams }: { searchParams: PageProps<"/request
 
   return (
     <div className="space-y-5">
+      {/* เครื่องที่ยืมอยู่: เตือนใกล้ครบ/เกินกำหนด และขอขยายเวลา */}
+      <BorrowedDevices devices={profile.devices} />
       <RequestForm
         profile={profile}
         settings={settings}

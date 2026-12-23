@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import type { DeviceScan } from "@/lib/api";
 import { DEVICE_STATUS_DOT, DEVICE_STATUS_LABEL } from "@/lib/constants";
+import { ScanRepairButton } from "@/features/devices/scan-repair-button";
 
 /* หน้าที่เปิดจากการสแกน QR บนเครื่อง (/d/รหัสทรัพย์สิน) เน้นใช้บนมือถือ ดูอย่างเดียว */
 
@@ -23,6 +24,8 @@ export function ScanShell({ children }: { children: ReactNode }) {
 const card = "rounded-2xl border border-border bg-card p-5 shadow-card";
 const button =
   "flex h-11 w-full items-center justify-center rounded-lg text-sm font-semibold transition-colors";
+
+const repairButton = `${button} border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300`;
 
 /** ยังไม่ได้ log in (หรือคนนอกที่เก็บเครื่องได้): ไม่แสดงข้อมูลเครื่อง */
 export function ScanPublic({ code }: { code: string }) {
@@ -76,6 +79,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 export function ScanDevice({ scan }: { scan: DeviceScan }) {
   const { device: d, holder, role } = scan;
   const specs = [d.cpu, d.ram, d.hdd, d.vga].filter(Boolean).join(" / ");
+  const deviceLabel = [d.asset_code, d.device_name || d.device_type].filter(Boolean).join(" · ");
   const expired = d.warranty_expiry && d.warranty_expiry < new Date().toLocaleDateString("en-CA");
 
   return (
@@ -141,12 +145,14 @@ export function ScanDevice({ scan }: { scan: DeviceScan }) {
 
       {role === "holder" && (
         <div className="grid grid-cols-2 gap-2">
-          <Link
-            href={`/request?type=REPAIR&device=${d.id}`}
-            className={`${button} col-span-2 border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300`}
-          >
-            แจ้งซ่อม / แจ้งปัญหาเครื่องนี้
-          </Link>
+          <div className="col-span-2">
+            <ScanRepairButton
+              deviceId={d.id}
+              deviceLabel={deviceLabel}
+              role="holder"
+              className={repairButton}
+            />
+          </div>
           <Link
             href={`/request?type=UPGRADE&device=${d.id}`}
             className={`${button} border border-border bg-card text-foreground hover:bg-muted`}
@@ -160,6 +166,17 @@ export function ScanDevice({ scan }: { scan: DeviceScan }) {
             ขอคืน
           </Link>
         </div>
+      )}
+
+      {/* IT: แจ้งซ่อมเครื่องที่สแกนได้เลย (เครื่องที่มีคนถือ = ใบในชื่อคนถือ) */}
+      {role === "it" && (
+        <ScanRepairButton
+          deviceId={d.id}
+          deviceLabel={deviceLabel}
+          role="it"
+          holderName={holder ? `${holder.first_name} ${holder.last_name}` : null}
+          className={repairButton}
+        />
       )}
 
       {role === "other" && (

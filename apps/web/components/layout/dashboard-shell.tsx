@@ -1,4 +1,5 @@
 "use client";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import Link from "next/link";
 // ปิดระบบ log in อยู่: ไม่ดึงข้อมูลผู้ใช้ และไม่แสดงเมนูผู้ใช้มุมขวาบน
 import { AUTH_ENABLED } from "@/lib/auth-flag";
@@ -290,6 +291,7 @@ export default function DashboardShell({
             >
               {darkMode ? <SunIcon size={16} /> : <MoonIcon size={16} />}
             </button>
+            {AUTH_ENABLED && user && <NotificationBell />}
             {AUTH_ENABLED && (
             <div className="relative">
               <button

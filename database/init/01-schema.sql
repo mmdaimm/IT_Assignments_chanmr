@@ -250,6 +250,41 @@ CREATE TABLE IF NOT EXISTS assignment_due_changes (
   CONSTRAINT fk_due_change_assignment FOREIGN KEY (assignment_id) REFERENCES device_assignments(id) ON DELETE CASCADE
 );
 
+-- แจ้งเตือนในเว็บ (กระดิ่งมุมขวาบน) 1 แถว = 1 ผู้รับ · dedupe_key กันแจ้งซ้ำ (เช่น เตือนใกล้ครบกำหนดคืน)
+CREATE TABLE IF NOT EXISTS notifications (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  employee_id INT UNSIGNED NOT NULL,
+  kind        VARCHAR(30)  NOT NULL,
+  title       VARCHAR(200) NOT NULL,
+  body        VARCHAR(255) NULL,
+  link        VARCHAR(255) NULL,                     -- หน้าที่กดแล้วไป (path ในเว็บ)
+  dedupe_key  VARCHAR(100) NULL,
+  read_at     DATETIME NULL,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_notification_dedupe (employee_id, dedupe_key),
+  KEY idx_notifications_employee (employee_id, id),
+  CONSTRAINT fk_notification_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+);
+
+-- พนักงานขอขยายเวลายืม (IT อนุมัติแล้วเปลี่ยนกำหนดคืนและเก็บใน assignment_due_changes)
+CREATE TABLE IF NOT EXISTS due_extension_requests (
+  id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  assignment_id    INT UNSIGNED NOT NULL,
+  employee_id      INT UNSIGNED NOT NULL,
+  old_due          DATE NOT NULL,
+  new_due          DATE NOT NULL,
+  reason           VARCHAR(255) NOT NULL,
+  status           ENUM('PENDING','APPROVED','REJECTED','CANCELLED') NOT NULL DEFAULT 'PENDING',
+  reviewed_by      INT UNSIGNED NULL,                -- IT ที่ตรวจ (ไม่ทำ FK)
+  reviewed_by_name VARCHAR(201) NULL,
+  reviewed_at      DATETIME NULL,
+  review_note      VARCHAR(255) NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_extension_assignment (assignment_id, status),
+  KEY idx_extension_status (status, id),
+  CONSTRAINT fk_extension_assignment FOREIGN KEY (assignment_id) REFERENCES device_assignments(id) ON DELETE CASCADE
+);
+
 -- ประวัติการเปลี่ยนสเปคอุปกรณ์จากการอนุมัติใบขออัพเกรด (1 แถว = 1 ช่องที่เปลี่ยน)
 CREATE TABLE IF NOT EXISTS device_upgrades (
   id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

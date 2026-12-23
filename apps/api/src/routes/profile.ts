@@ -58,7 +58,17 @@ async function loadProfile(employeeId: number) {
             (SELECT r.request_no FROM device_requests r
               WHERE r.request_type = 'UPGRADE' AND r.upgrade_device_id = a.device_id
                 AND r.employee_id = a.employee_id AND r.status = 'PENDING'
-              ORDER BY r.id LIMIT 1) AS open_upgrade_no
+              ORDER BY r.id LIMIT 1) AS open_upgrade_no,
+            -- คำขอขยายเวลายืมที่รอ IT อยู่ (ขอซ้ำไม่ได้จนกว่าจะตรวจหรือยกเลิก)
+            (SELECT x.id FROM due_extension_requests x
+              WHERE x.assignment_id = a.id AND x.status = 'PENDING' LIMIT 1) AS pending_extension_id,
+            (SELECT DATE_FORMAT(x.new_due, '%Y-%m-%d') FROM due_extension_requests x
+              WHERE x.assignment_id = a.id AND x.status = 'PENDING' LIMIT 1) AS pending_extension_due,
+            -- ผลคำขอขยายเวลาครั้งล่าสุดที่ไม่อนุมัติ (แสดงเหตุผลให้ผู้ยืมเห็น)
+            (SELECT x.review_note FROM due_extension_requests x
+              WHERE x.assignment_id = a.id AND x.status = 'REJECTED'
+                AND x.id = (SELECT MAX(y.id) FROM due_extension_requests y
+                             WHERE y.assignment_id = a.id AND y.status <> 'CANCELLED')) AS extension_rejected_note
      FROM device_assignments a
      JOIN devices d ON d.id = a.device_id
      WHERE a.employee_id = ? AND a.returned_at IS NULL

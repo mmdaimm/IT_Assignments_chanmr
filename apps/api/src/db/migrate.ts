@@ -468,6 +468,47 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       await addColumnIfMissing('device_requests', 'on_behalf_by_name', 'VARCHAR(201) NULL');
     },
   },
+  {
+    // แจ้งเตือนในเว็บ (ตรงกับ database/init/01-schema.sql)
+    name: 'notifications',
+    sql: `
+      CREATE TABLE IF NOT EXISTS notifications (
+        id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        employee_id INT UNSIGNED NOT NULL,
+        kind        VARCHAR(30)  NOT NULL,
+        title       VARCHAR(200) NOT NULL,
+        body        VARCHAR(255) NULL,
+        link        VARCHAR(255) NULL,                     -- หน้าที่กดแล้วไป (path ในเว็บ)
+        dedupe_key  VARCHAR(100) NULL,
+        read_at     DATETIME NULL,
+        created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_notification_dedupe (employee_id, dedupe_key),
+        KEY idx_notifications_employee (employee_id, id),
+        CONSTRAINT fk_notification_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+      )`,
+  },
+  {
+    // พนักงานขอขยายเวลายืม (ตรงกับ database/init/01-schema.sql)
+    name: 'due_extension_requests',
+    sql: `
+      CREATE TABLE IF NOT EXISTS due_extension_requests (
+        id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        assignment_id    INT UNSIGNED NOT NULL,
+        employee_id      INT UNSIGNED NOT NULL,
+        old_due          DATE NOT NULL,
+        new_due          DATE NOT NULL,
+        reason           VARCHAR(255) NOT NULL,
+        status           ENUM('PENDING','APPROVED','REJECTED','CANCELLED') NOT NULL DEFAULT 'PENDING',
+        reviewed_by      INT UNSIGNED NULL,                -- IT ที่ตรวจ (ไม่ทำ FK)
+        reviewed_by_name VARCHAR(201) NULL,
+        reviewed_at      DATETIME NULL,
+        review_note      VARCHAR(255) NULL,
+        created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_extension_assignment (assignment_id, status),
+        KEY idx_extension_status (status, id),
+        CONSTRAINT fk_extension_assignment FOREIGN KEY (assignment_id) REFERENCES device_assignments(id) ON DELETE CASCADE
+      )`,
+  },
 ];
 
 /**

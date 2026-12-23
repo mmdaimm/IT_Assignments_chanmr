@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db';
 import type { PoolConnection } from 'mysql2/promise';
@@ -225,6 +225,51 @@ export const assertReturnedAt = (assignedAt: string, returnedAt: string) => {
   }
 };
 
+/**
+ * เปลี่ยนกำหนดคืนของการยืมที่ยังไม่คืน เก็บวันเดิม/วันใหม่/เหตุผล/คนที่เปลี่ยนในประวัติ
+ * ใช้ทั้งตอน IT เปลี่ยนเอง และตอนอนุมัติคำขอขยายเวลาของพนักงาน ต้องเรียกใน transaction
+ */
+export const applyDueChange = async (
+  conn: PoolConnection,
+  id: number,
+  due: string,
+  reason: string,
+  user: FastifyRequest['user'],
+) => {
+  // ล็อกแถวไว้ วันเดิมในประวัติจะถูกต้องแม้แก้พร้อมกัน 2 คน
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT DATE_FORMAT(assigned_at, '%Y-%m-%d') AS assigned_at, returned_at,
+            DATE_FORMAT(due_date, '%Y-%m-%d') AS due_date
+       FROM device_assignments WHERE id = ? FOR UPDATE`,
+    [id],
+  );
+  const row = rows[0];
+  if (!row) throw notFound('ไม่พบรายการเบิก-จ่าย');
+  if (!row.due_date) throw conflict('รายการนี้ไม่ใช่การยืม จึงไม่มีกำหนดคืน');
+  if (row.returned_at) throw conflict('อุปกรณ์นี้คืนแล้ว เปลี่ยนกำหนดคืนไม่ได้');
+  if (due === row.due_date) throw badRequest('กำหนดคืนใหม่ต้องไม่ใช่วันเดิม');
+  if (due < todayThai()) throw badRequest('กำหนดคืนต้องไม่ก่อนวันนี้');
+  if (due < row.assigned_at) throw badRequest('กำหนดคืนต้องไม่ก่อนวันที่เบิก');
+  // ใบยืมที่กำหนดคืนไกลกว่านี้อยู่แล้ว ร่นเข้ามาได้ทุกวัน
+  if (due > dayThai(MAX_EXTEND_DAYS) && due > row.due_date) {
+    throw badRequest('เลื่อนกำหนดคืนได้ไม่เกิน 1 ปีจากวันนี้');
+  }
+  await conn.execute('UPDATE device_assignments SET due_date = ? WHERE id = ?', [due, id]);
+  await conn.execute(
+    `INSERT INTO assignment_due_changes
+       (assignment_id, old_due, new_due, reason, changed_by, changed_by_name)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      row.due_date,
+      due,
+      reason,
+      user?.id ?? null,
+      user ? `${user.first_name} ${user.last_name}` : null,
+    ],
+  );
+};
+
 const assignmentsRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', async (req) => {
     const [rows] = await pool.query<RowDataPacket[]>(
@@ -337,40 +382,7 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
       const { id } = req.params;
       const due = req.body.due_date;
       const reason = requireReason(req.body.reason);
-      await withTransaction(async (conn) => {
-        // ล็อกแถวไว้ วันเดิมในประวัติจะถูกต้องแม้แก้พร้อมกัน 2 คน
-        const [rows] = await conn.query<RowDataPacket[]>(
-          `SELECT DATE_FORMAT(assigned_at, '%Y-%m-%d') AS assigned_at, returned_at,
-                  DATE_FORMAT(due_date, '%Y-%m-%d') AS due_date
-             FROM device_assignments WHERE id = ? FOR UPDATE`,
-          [id],
-        );
-        const row = rows[0];
-        if (!row) throw notFound('ไม่พบรายการเบิก-จ่าย');
-        if (!row.due_date) throw conflict('รายการนี้ไม่ใช่การยืม จึงไม่มีกำหนดคืน');
-        if (row.returned_at) throw conflict('อุปกรณ์นี้คืนแล้ว เปลี่ยนกำหนดคืนไม่ได้');
-        if (due === row.due_date) throw badRequest('กำหนดคืนใหม่ต้องไม่ใช่วันเดิม');
-        if (due < todayThai()) throw badRequest('กำหนดคืนต้องไม่ก่อนวันนี้');
-        if (due < row.assigned_at) throw badRequest('กำหนดคืนต้องไม่ก่อนวันที่เบิก');
-        // ใบยืมที่กำหนดคืนไกลกว่านี้อยู่แล้ว ร่นเข้ามาได้ทุกวัน
-        if (due > dayThai(MAX_EXTEND_DAYS) && due > row.due_date) {
-          throw badRequest('เลื่อนกำหนดคืนได้ไม่เกิน 1 ปีจากวันนี้');
-        }
-        await conn.execute('UPDATE device_assignments SET due_date = ? WHERE id = ?', [due, id]);
-        await conn.execute(
-          `INSERT INTO assignment_due_changes
-             (assignment_id, old_due, new_due, reason, changed_by, changed_by_name)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          [
-            id,
-            row.due_date,
-            due,
-            reason,
-            req.user?.id ?? null,
-            req.user ? `${req.user.first_name} ${req.user.last_name}` : null,
-          ],
-        );
-      });
+      await withTransaction((conn) => applyDueChange(conn, id, due, reason, req.user));
       return findAssignment(id);
     },
   );

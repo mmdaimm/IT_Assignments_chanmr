@@ -15,6 +15,8 @@ import authRoutes from './routes/auth';
 import profileRoutes from './routes/profile';
 import requestsRoutes from './routes/requests';
 import activityRoutes from './routes/activity';
+import notificationsRoutes from './routes/notifications';
+import extensionsRoutes from './routes/extensions';
 import { AUTH_ENABLED, canManage, findSessionUser } from './lib/auth';
 import { activityOnSend } from './lib/activity';
 import { scheduleCleanup } from './lib/cleanup';
@@ -147,6 +149,8 @@ const start = async () => {
   await app.register(settingsRoutes, { prefix: '/settings' });
   await app.register(requestsRoutes, { prefix: '/requests' });
   await app.register(activityRoutes, { prefix: '/activity' });
+  await app.register(notificationsRoutes, { prefix: '/notifications' });
+  await app.register(extensionsRoutes, { prefix: '/extensions' });
   app.log.info(`ระบบ log in: ${AUTH_ENABLED ? 'เปิด' : 'ปิด (AUTH_ENABLED=false หรือไม่ได้ตั้งค่าในโหมด dev)'}`);
   warnSetupCode(app.log);
   app.log.info(`จำกัดจำนวนคำขอ: ${RATE_LIMIT_ENABLED && AUTH_ENABLED ? 'เปิด' : 'ปิด'}`);

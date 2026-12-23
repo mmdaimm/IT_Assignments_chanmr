@@ -468,6 +468,59 @@ export async function linkLineAccount(input: {
   }
 }
 
+/* ---------------------------- แจ้งเตือนในเว็บ ---------------------------- */
+
+export type AppNotification = {
+  id: number;
+  kind: string;
+  title: string;
+  body: string | null;
+  /** path ในเว็บที่กดแล้วไป */
+  link: string | null;
+  is_read: boolean;
+  created_at: string;
+};
+
+/** แจ้งเตือนล่าสุด 30 รายการ + จำนวนที่ยังไม่อ่าน (API สร้างเตือนกำหนดคืนให้ตอนเรียก) */
+export const getNotifications = () =>
+  request<{ unread: number; items: AppNotification[] }>("/notifications");
+
+/** อ่านแล้ว: ไม่ส่ง ids = อ่านทั้งหมด */
+export const markNotificationsRead = (ids?: number[]) =>
+  send<{ ok: true }>("POST", "/notifications/read", ids ? { ids } : {});
+
+/* ---------------------------- ขอขยายเวลายืม ---------------------------- */
+
+export type DueExtension = {
+  id: number;
+  assignment_id: number;
+  employee_id: number;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+  reason: string;
+  review_note: string | null;
+  reviewed_by_name: string | null;
+  old_due: string;
+  new_due: string;
+  /** กำหนดคืนปัจจุบันของการยืม */
+  current_due: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  employee_code: string;
+  employee_name: string;
+  department: string | null;
+  device_type: string;
+  asset_code: string | null;
+  brand: string | null;
+  model: string | null;
+};
+
+export const requestExtension = (input: { assignment_id: number; new_due: string; reason: string }) =>
+  send<DueExtension>("POST", "/extensions", input);
+export const cancelExtension = (id: number) =>
+  send<DueExtension>("POST", `/extensions/${id}/cancel`);
+export const reviewExtension = (id: number, status: "APPROVED" | "REJECTED", note: string | null) =>
+  send<DueExtension>("PATCH", `/extensions/${id}/review`, { status, note });
+
 /* ---------------------------- ข้อมูลส่วนตัว ---------------------------- */
 
 /** อุปกรณ์ที่พนักงานถืออยู่ พร้อมรายละเอียดและรูป (แสดงอย่างเดียว แก้ไม่ได้) */
@@ -483,6 +536,11 @@ export type ProfileDevice = Device & {
   open_upgrade_no: string | null;
   /** กำหนดคืน (เฉพาะการยืม) */
   due_date: string | null;
+  /** คำขอขยายเวลายืมที่รอ IT อยู่ */
+  pending_extension_id: number | null;
+  pending_extension_due: string | null;
+  /** คำขอขยายเวลาครั้งล่าสุดไม่ได้รับอนุมัติ: เหตุผลจาก IT */
+  extension_rejected_note: string | null;
   pictures: DevicePicture[];
 };
 
@@ -761,6 +819,10 @@ export const requestReupload = (id: number, note: string) =>
 /** IT รับเรื่องแจ้งซ่อม markRepair = เปลี่ยนเครื่องเป็นส่งซ่อม */
 export const acceptRepair = (id: number, markRepair: boolean) =>
   send<DeviceRequest>("PATCH", `/requests/${id}/repair-accept`, { mark_repair: markRepair });
+
+/** แจ้งซ่อมจากหน้าสแกน QR: คนถือ = ใบของตัวเอง · IT = ใบของคนถือ (หรือในชื่อ IT ถ้าเครื่องว่าง) */
+export const createRepairByDevice = (deviceId: number, details: string) =>
+  send<DeviceRequest>("POST", "/requests/repair-by-device", { device_id: deviceId, details });
 
 /** IT ออกใบคืนแทนพนักงาน (ลาออก / log in ไม่ได้) ใบละ 1 เครื่อง */
 export const createReturnOnBehalf = (input: {

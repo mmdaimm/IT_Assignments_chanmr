@@ -13,6 +13,7 @@ import { requireReason, stripText } from '../lib/text';
 import { DB_ERR, HttpError, badRequest, conflict, notFound } from '../lib/http';
 import { ID_MAX, createBody, idParams, nullableDate, nullableText, text } from '../lib/schema';
 import { PAIRED_SQL } from '../lib/request-sql';
+import { notifyEmployee, notifyIT, notifyRequestOwner } from '../lib/notify';
 import { insertRow, withTransaction } from '../lib/sql';
 import {
   REQUEST_UPLOAD_DIR,
@@ -576,7 +577,21 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
               conn,
             );
           });
-          return reply.code(201).send(await findRequest(id));
+          const created = await findRequest(id);
+          if (created) {
+            await notifyIT(
+              {
+                kind: isRepair ? 'REPAIR_NEW' : 'REQUEST_NEW',
+                title: isRepair
+                  ? `${created.requester_name} แจ้งซ่อม ${created.device_type}`
+                  : `${created.requester_name} ส่งใบขอ${created.request_type === 'RETURN' ? 'คืน' : ''}ใหม่`,
+                body: `${created.request_no} · ${isRepair ? (created.details ?? '') : created.device_type}`,
+                link: '/handle-request',
+              },
+              user.id,
+            );
+          }
+          return reply.code(201).send(created);
         } catch (err) {
           if (!isDuplicate(err) || attempt >= 4) throw err;
         }
@@ -684,6 +699,14 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         );
         if (res.affectedRows === 0) throw conflict('ใบนี้ถูกดำเนินการไปแล้ว');
       });
+      // ออกใบครั้งแรก: บอกผู้ขอให้พิมพ์ไปเซ็น (แก้รายละเอียดภายหลังไม่ต้องแจ้งซ้ำ)
+      if (!row.issued_at) {
+        await notifyRequestOwner(id, req.user?.id, (r) => ({
+          kind: 'ISSUED',
+          title: `ฝ่าย IT ออก${r.doc}แล้ว พิมพ์ไปเซ็นแล้วอัปโหลดกลับ`,
+          body: r.request_no,
+        }));
+      }
       return findRequest(id);
     },
   );
@@ -850,6 +873,15 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           ],
         );
       });
+      await notifyRequestOwner(id, req.user?.id, (r) => ({
+        kind: status === 'APPROVED' ? (r.repair ? 'REPAIR_DONE' : 'APPROVED') : 'REJECTED',
+        title: r.repair
+          ? status === 'APPROVED'
+            ? 'ฝ่าย IT ซ่อมเสร็จและปิดงานแล้ว'
+            : 'ฝ่าย IT ไม่รับซ่อม'
+          : `${r.doc} ${status === 'APPROVED' ? 'อนุมัติแล้ว' : 'ไม่ได้รับอนุมัติ'}`,
+        body: [r.request_no, note].filter(Boolean).join(' · '),
+      }));
       return findRequest(id);
     },
   );
@@ -882,6 +914,11 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
           );
         }
       });
+      await notifyRequestOwner(id, req.user?.id, (r) => ({
+        kind: 'REPAIR_ACCEPTED',
+        title: 'ฝ่าย IT รับเรื่องแจ้งซ่อมแล้ว',
+        body: r.request_no,
+      }));
       return findRequest(id);
     },
   );
@@ -955,6 +992,119 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  // แจ้งซ่อมจากหน้าสแกน QR (กดปุ่มเดียว สร้างใบแจ้งซ่อมทันที)
+  // - คนที่ถือเครื่อง: ใบของตัวเอง
+  // - แผนก IT: เครื่องที่มีคนถือ = ใบของคนถือ (IT เปิดแทน) · เครื่องว่าง = ใบในชื่อ IT คนที่กด
+  // - คนอื่น: แจ้งไม่ได้ (ตอบเหมือนไม่พบเครื่อง)
+  app.post<{ Body: { device_id: number; details: string } }>(
+    '/repair-by-device',
+    {
+      config: { anyEmployee: true, rateLimit: { max: 20, windowSec: 600 } },
+      schema: {
+        body: createBody(
+          { device_id: { type: 'integer', minimum: 1, maximum: ID_MAX }, details: text(200) },
+          ['device_id', 'details'],
+        ),
+      },
+    },
+    async (req, reply) => {
+      const user = requireUser(req);
+      const deviceId = req.body.device_id;
+      const details = stripText(req.body.details);
+      if (!details) throw badRequest('กรุณาระบุอาการหรือปัญหาที่พบ');
+      const [held] = await pool.query<RowDataPacket[]>(
+        'SELECT employee_id FROM device_assignments WHERE device_id = ? AND returned_at IS NULL LIMIT 1',
+        [deviceId],
+      );
+      const holderId: number | null = held[0]?.employee_id ?? null;
+      const isIT = canReview(user);
+      if (holderId !== user.id && !isIT) throw notFound('ไม่พบอุปกรณ์');
+      const ownerId = holderId ?? user.id;
+      const [emp] = await pool.query<RowDataPacket[]>(
+        'SELECT first_name, last_name, employee_code, department, location, phone, email FROM employees WHERE id = ?',
+        [ownerId],
+      );
+      const e = emp[0] && decryptRow('employees', emp[0]);
+      if (!e) throw notFound('ไม่พบข้อมูลพนักงาน');
+      const onBehalf = ownerId !== user.id;
+      const itName = `${user.first_name} ${user.last_name}`;
+      const row = {
+        request_type: 'REPAIR',
+        upgrade_device_id: deviceId,
+        details,
+        employee_id: ownerId,
+        requester_name: `${e.first_name} ${e.last_name}`,
+        employee_code: e.employee_code,
+        department: e.department,
+        location: e.location,
+        phone: e.phone,
+        email: e.email,
+        on_behalf_by: onBehalf ? user.id : null,
+        on_behalf_by_name: onBehalf ? itName : null,
+      };
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const id = await withTransaction(async (conn) => {
+            let deviceType: string;
+            if (holderId) {
+              ({ device_type: deviceType } = await lockHeldDevice(
+                conn,
+                deviceId,
+                holderId,
+                'REPAIR',
+                'อุปกรณ์นี้ไม่ได้จับคู่กับพนักงานคนนี้แล้ว',
+              ));
+            } else {
+              // เครื่องว่างในคลัง: ไม่มีคนถือ ตรวจแค่ว่าไม่มีใบแจ้งซ่อมค้าง
+              const [dev] = await conn.query<RowDataPacket[]>(
+                'SELECT device_type FROM devices WHERE id = ? FOR UPDATE',
+                [deviceId],
+              );
+              if (!dev[0]) throw notFound('ไม่พบอุปกรณ์');
+              const [open] = await conn.query<RowDataPacket[]>(
+                `SELECT request_no FROM device_requests
+                  WHERE request_type = 'REPAIR' AND upgrade_device_id = ? AND status = 'PENDING' LIMIT 1`,
+                [deviceId],
+              );
+              if (open[0]) throw conflict(`อุปกรณ์นี้มีใบแจ้งซ่อมที่ยังไม่ปิดอยู่ (${open[0].request_no})`);
+              deviceType = dev[0].device_type;
+            }
+            return insertRow(
+              'device_requests',
+              { ...row, device_type: deviceType, request_no: newRequestNo() },
+              [...COLUMNS, 'on_behalf_by', 'on_behalf_by_name'],
+              conn,
+            );
+          });
+          const created = await findRequest(id);
+          if (created) {
+            await notifyIT(
+              {
+                kind: 'REPAIR_NEW',
+                title: `${onBehalf ? itName : created.requester_name} แจ้งซ่อม ${created.device_type}`,
+                body: `${created.request_no} · ${details}`,
+                link: '/handle-request',
+              },
+              user.id,
+            );
+            // IT เปิดใบแทนคนถือ: บอกคนถือให้รู้ว่ามีใบแจ้งซ่อมเครื่องของเขา
+            if (onBehalf && holderId) {
+              await notifyEmployee(holderId, {
+                kind: 'REPAIR_NEW',
+                title: `ฝ่าย IT เปิดใบแจ้งซ่อม ${created.device_type} ของคุณ`,
+                body: `${created.request_no} · ${details}`,
+                link: '/request',
+              });
+            }
+          }
+          return reply.code(201).send(created);
+        } catch (err) {
+          if (!isDuplicate(err) || attempt >= 4) throw err;
+        }
+      }
+    },
+  );
+
   // แผนก IT ขอให้ผู้ขออัปโหลดใบที่เซ็นใหม่ (ไฟล์ผิด ภาพไม่ชัด ไม่ได้เซ็น) ต้องมีเหตุผล
   // ลบไฟล์เดิม ใบกลับไปขั้น "รอผู้ขอเซ็น" ในใบเดิม (เลขที่เอกสารเดิม) ผู้ขอเห็นเหตุผลในรายการของตัวเอง
   // ไม่ใช่ anyEmployee = เฉพาะแผนก IT
@@ -985,6 +1135,11 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         return row.signed_file as string;
       });
       await fs.rm(signedPath(oldFile), { force: true });
+      await notifyRequestOwner(id, req.user?.id, (r) => ({
+        kind: 'REUPLOAD',
+        title: `ฝ่าย IT ขอให้อัปโหลด${r.doc}ที่เซ็นใหม่`,
+        body: `${r.request_no} · ${note}`,
+      }));
       return findRequest(id);
     },
   );
@@ -1020,6 +1175,11 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         [note, req.user?.id ?? null, reviewer, id],
       );
       if (res.affectedRows === 0) throw conflict('ใบนี้จับคู่อุปกรณ์ไปแล้ว ยกเลิกไม่ได้');
+      await notifyRequestOwner(id, req.user?.id, (r) => ({
+        kind: 'REVOKED',
+        title: `ฝ่าย IT ยกเลิก${r.doc}ที่อนุมัติแล้ว`,
+        body: `${r.request_no} · ${note}`,
+      }));
       return findRequest(id);
     },
   );
@@ -1055,7 +1215,7 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     const user = requireUser(req);
     const { id } = req.params;
     const [found] = await pool.query<RowDataPacket[]>(
-      `SELECT id, employee_id, request_type, on_behalf_by, status, issued_at, signed_file, receipt_file,
+      `SELECT id, request_no, requester_name, employee_id, request_type, on_behalf_by, status, issued_at, signed_file, receipt_file,
               ${DOCS_LOCKED_SQL} AS docs_locked
          FROM device_requests WHERE id = ?`,
       [id],
@@ -1129,6 +1289,18 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
       throw err;
     }
     if (oldFile) await fs.rm(signedPath(oldFile), { force: true });
+    // ผู้ขออัปโหลดใบที่เซ็นแล้ว: บอก IT ว่ามีใบรอตรวจ (IT อัปโหลดแทนเองไม่ต้องแจ้ง)
+    if (row.employee_id === user.id) {
+      await notifyIT(
+        {
+          kind: 'SIGNED_UPLOADED',
+          title: `${row.requester_name} อัปโหลด${kind === 'signed' ? docName(row.request_type) : 'ใบรับ'}ที่เซ็นแล้ว`,
+          body: `${row.request_no} · รอตรวจ${row.status === 'PENDING' ? 'และอนุมัติ' : ''}`,
+          link: '/handle-request',
+        },
+        user.id,
+      );
+    }
     return findRequest(id);
   };
 

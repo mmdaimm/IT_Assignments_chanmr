@@ -11,6 +11,7 @@ import type {
   Employee,
   CurrentUser,
   DeviceRequest,
+  DueExtension,
   Profile,
   SettingOption,
 } from "@/lib/api";
@@ -34,6 +35,7 @@ export const getDevices = () => serverGet<Device[]>("/devices");
 export const getAssignments = () => serverGet<DeviceAssignmentRow[]>("/assignments");
 export const getSettings = () => serverGet<SettingOption[]>("/settings");
 export const getProfile = () => serverGet<Profile>("/profile");
+export const getPendingExtensions = () => serverGet<DueExtension[]>("/extensions?status=PENDING");
 
 /**
  * ผู้ใช้ที่ log in อยู่เพิ่ม/แก้ไข/ลบข้อมูลได้ไหม (เฉพาะแผนก IT)
