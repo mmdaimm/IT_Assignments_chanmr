@@ -143,7 +143,7 @@ export function SitePairing({
             maxLength={100}
             value={requester}
             onChange={(e) => setRequester(e.target.value)}
-            placeholder="ชื่อคนที่ไซต์ที่ขอ (ไม่ต้องเซ็น)"
+            placeholder="ชื่อคนที่ขอ"
             className={inputClass()}
           />
         </label>
