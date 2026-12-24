@@ -29,12 +29,16 @@ export const SETTING_CATEGORIES: {
   { key: "SOFTWARE", label: "Software", usedIn: "อุปกรณ์ซอฟต์แวร์" },
 ];
 
-// รายชื่อตัวเลือกของหมวดหนึ่ง สำหรับใส่ใน dropdown
+// รายชื่อตัวเลือกของหมวดหนึ่ง สำหรับใส่ใน dropdown (ไม่รวมตัวเลือกที่ปิดใช้งาน)
 export const optionValues = (
   settings: SettingOption[],
   category: SettingCategory,
 ): string[] =>
-  settings.filter((o) => o.category === category).map((o) => o.value);
+  settings.filter((o) => o.category === category && o.is_active).map((o) => o.value);
+
+/** ตัวเลือกที่ปิดใช้งานแล้ว (ใช้บอกเหตุผลตอนนำเข้า Excel) */
+export const closedOptionValues = (settings: SettingOption[], category: SettingCategory) =>
+  settings.filter((o) => o.category === category && !o.is_active).map((o) => o.value);
 
 // ถ้าค่าเดิมของรายการไม่อยู่ในตัวเลือก (เช่น ข้อมูลเก่าก่อนมีหน้า Setting)
 // ให้ใส่ไว้ใน dropdown ด้วย ไม่งั้นค่านั้นจะหายตอนกดบันทึก
@@ -64,7 +68,10 @@ export const specOptionValues = (
 ) => {
   const group = specGroupOf(settings, deviceType);
   return settings
-    .filter((o) => o.category === category && (!group || !o.spec_group || o.spec_group === group))
+    .filter(
+      (o) =>
+        o.category === category && o.is_active && (!group || !o.spec_group || o.spec_group === group),
+    )
     .map((o) => o.value);
 };
 

@@ -14,6 +14,7 @@ import {
 import {
   DEVICE_STATUS_LABEL,
   EMPLOYEE_STATUS_LABEL,
+  closedOptionValues,
   hasMonitor,
   isSoftware,
   optionValues,
@@ -192,12 +193,19 @@ class RowReader {
     return value;
   }
 
-  /** ค่าที่ต้องมีในหน้าตั้งค่า คืนค่าที่สะกดตามหน้าตั้งค่า */
-  option(key: string, values: string[]): string | null {
+  /** ค่าที่ต้องมีในหน้าตั้งค่า คืนค่าที่สะกดตามหน้าตั้งค่า · closed = ตัวเลือกที่ปิดใช้งานแล้ว */
+  option(key: string, values: string[], closed: string[] = []): string | null {
     const value = this.text(key);
     if (!value) return null;
     const known = values.find((v) => fold(v) === fold(value));
-    if (!known) this.errors.push(`${this.column(key).header} "${value}" ไม่มีในหน้าตั้งค่า`);
+    if (!known) {
+      const { header } = this.column(key);
+      this.errors.push(
+        closed.some((v) => fold(v) === fold(value))
+          ? `${header} "${value}" ปิดใช้งานแล้วในหน้าตั้งค่า`
+          : `${header} "${value}" ไม่มีในหน้าตั้งค่า`,
+      );
+    }
     return known ?? value;
   }
 
@@ -277,6 +285,7 @@ export function parseEmployees(
 ): ImportResult<EmployeeInput> {
   const departments = optionValues(settings, "DEPARTMENT");
   const locations = optionValues(settings, "LOCATION");
+  const closedLocations = closedOptionValues(settings, "LOCATION");
   const { rows, ignored } = parseRows<EmployeeInput>(
     sheet,
     EMPLOYEE_IMPORT_COLUMNS,
@@ -304,7 +313,7 @@ export function parseEmployees(
         first_name: read.text("first_name") ?? "",
         last_name: read.text("last_name") ?? "",
         department: read.option("department", departments),
-        location: read.option("location", locations),
+        location: read.option("location", locations, closedLocations),
         email,
         phone,
         status: read.status(EMPLOYEE_STATUS_LABEL, { ปฏิบัติงาน: "ACTIVE", ลาออก: "INACTIVE" }),

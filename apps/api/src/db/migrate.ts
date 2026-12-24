@@ -641,6 +641,13 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       }
     },
   },
+  {
+    // สถานะตัวเลือก: ปิดใช้งาน = ไม่แสดงให้เลือก (เช่น สถานที่/ไซต์งานที่โครงการเสร็จแล้ว) ข้อมูลเดิมยังอยู่
+    name: 'setting_options_is_active',
+    run: async () => {
+      await addColumnIfMissing('setting_options', 'is_active', 'BOOLEAN NOT NULL DEFAULT TRUE AFTER is_software');
+    },
+  },
 ];
 
 /**

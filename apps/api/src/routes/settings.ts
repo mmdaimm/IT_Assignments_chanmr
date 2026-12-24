@@ -76,6 +76,7 @@ type OptionRow = RowDataPacket & {
   has_specs: number;
   spec_group: SpecGroup | null;
   is_software: number;
+  is_active: number;
 };
 
 const valueSchema = { type: 'string', minLength: 1, maxLength: 100 } as const;
@@ -109,6 +110,7 @@ const toOption = async (o: {
   has_specs: boolean | number;
   spec_group: SpecGroup | null;
   is_software: boolean | number;
+  is_active: boolean | number;
 }) => ({
   id: o.id,
   category: o.category,
@@ -116,6 +118,7 @@ const toOption = async (o: {
   has_specs: Boolean(o.has_specs),
   spec_group: o.spec_group,
   is_software: Boolean(o.is_software),
+  is_active: Boolean(o.is_active),
   usage_count: await countUsage(o.category, o.value),
 });
 
@@ -123,7 +126,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
   // ตัวเลือกทั้งหมด พร้อมจำนวนข้อมูลที่ใช้ค่านั้นอยู่ (usage_count)
   app.get('/', async () => {
     const [options] = await pool.query<OptionRow[]>(
-      'SELECT id, category, value, has_specs, spec_group, is_software FROM setting_options ORDER BY category, value',
+      'SELECT id, category, value, has_specs, spec_group, is_software, is_active FROM setting_options ORDER BY category, value',
     );
 
     // นับทีละหมวดด้วย GROUP BY แทนการนับทีละตัวเลือก
@@ -146,6 +149,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
       has_specs: Boolean(o.has_specs),
       spec_group: o.spec_group,
       is_software: Boolean(o.is_software),
+      is_active: Boolean(o.is_active),
       usage_count: usage.get(usageKey(o.category, o.value)) ?? 0,
     }));
   });
@@ -188,6 +192,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
           has_specs: hasSpecs,
           spec_group: specGroup,
           is_software: isSoftware,
+          is_active: true,
         }),
       );
     },
@@ -196,7 +201,13 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
   // เปลี่ยนชื่อ: เปลี่ยนค่าในข้อมูลอุปกรณ์/พนักงานที่ใช้ชื่อเดิมไปพร้อมกันใน transaction เดียว
   app.patch<{
     Params: { id: number };
-    Body: { value?: string; has_specs?: boolean; spec_group?: SpecGroup | null; is_software?: boolean };
+    Body: {
+      value?: string;
+      has_specs?: boolean;
+      spec_group?: SpecGroup | null;
+      is_software?: boolean;
+      is_active?: boolean;
+    };
   }>(
     '/:id',
     {
@@ -207,6 +218,8 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
           has_specs: { type: 'boolean' },
           spec_group: specGroupSchema,
           is_software: { type: 'boolean' },
+          // ปิดใช้งาน = ไม่แสดงใน dropdown แต่ข้อมูลเดิมที่ใช้ค่านี้ยังอยู่ (ใช้กับสถานที่ที่โครงการเสร็จแล้ว)
+          is_active: { type: 'boolean' },
         }),
       },
     },
@@ -215,7 +228,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
 
       const updated = await withTransaction(async (conn) => {
         const [rows] = await conn.query<OptionRow[]>(
-          'SELECT id, category, value, has_specs, spec_group, is_software FROM setting_options WHERE id = ? FOR UPDATE',
+          'SELECT id, category, value, has_specs, spec_group, is_software, is_active FROM setting_options WHERE id = ? FOR UPDATE',
           [req.params.id],
         );
         const current = rows[0];
@@ -228,9 +241,11 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
         const specGroup = resolveSpecGroup(current.category, req.body, current.spec_group);
         const hasSpecs = current.category === 'DEVICE_TYPE' && specGroup !== null;
         const isSoftware = req.body.is_software ?? Boolean(current.is_software);
+        // แผนก IT ต้องเลือกได้เสมอ ปิดใช้งานไม่ได้
+        const isActive = isManagerDepartment(current) ? true : (req.body.is_active ?? Boolean(current.is_active));
         await conn.execute(
-          'UPDATE setting_options SET value = ?, has_specs = ?, spec_group = ?, is_software = ? WHERE id = ?',
-          [value, hasSpecs, specGroup, isSoftware, current.id],
+          'UPDATE setting_options SET value = ?, has_specs = ?, spec_group = ?, is_software = ?, is_active = ? WHERE id = ?',
+          [value, hasSpecs, specGroup, isSoftware, isActive, current.id],
         );
         // เปลี่ยนทุกค่าที่ตรงกับชื่อเดิม แม้ต่างกันแค่ตัวพิมพ์เล็ก-ใหญ่ (ตาม collation)
         if (value !== current.value) {
@@ -247,6 +262,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
           has_specs: hasSpecs,
           spec_group: specGroup,
           is_software: isSoftware,
+          is_active: isActive,
         };
       }).catch((err) => rethrowDbError(err, DB_MESSAGES));
 

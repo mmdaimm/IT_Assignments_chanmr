@@ -85,6 +85,7 @@ export function SettingView({
   const [editValue, setEditValue] = useState("");
   const [editGroup, setEditGroup] = useState<SpecGroup | null>(null);
   const [editIsSoftware, setEditIsSoftware] = useState(false);
+  const [editIsActive, setEditIsActive] = useState(true);
   const [deleting, setDeleting] = useState<SettingOption | null>(null);
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -97,7 +98,13 @@ export function SettingView({
   const isSpec = SPEC_CATEGORIES.includes(active);
   // หมวดที่มีคอลัมน์ "กลุ่มสเปค"
   const hasGroup = isDeviceType || isSpec;
-  const items = settings.filter((o) => o.category === active);
+  // สถานที่ = ไซต์งาน โครงการเสร็จแล้วปิดได้ ไม่ต้องขึ้นให้เลือกอีก
+  const hasStatus = active === "LOCATION";
+  // ที่ปิดแล้วอยู่ท้ายรายการ
+  const items = settings
+    .filter((o) => o.category === active)
+    .sort((a, b) => Number(b.is_active) - Number(a.is_active));
+  const columnCount = 3 + (hasGroup ? 1 : 0) + (hasStatus ? 1 : 0);
   const countOf = (key: SettingCategory) =>
     settings.filter((o) => o.category === key).length;
 
@@ -137,6 +144,7 @@ export function SettingView({
     setEditValue(o.value);
     setEditGroup(o.spec_group);
     setEditIsSoftware(o.is_software);
+    setEditIsActive(o.is_active);
     setModalError(null);
   };
 
@@ -163,6 +171,7 @@ export function SettingView({
         value,
         ...(hasGroup && { spec_group: editGroup }),
         ...(isDeviceType && { is_software: editIsSoftware }),
+        ...(hasStatus && { is_active: editIsActive }),
       });
       await refresh();
       setEditing(null);
@@ -299,6 +308,9 @@ export function SettingView({
                         {isDeviceType ? "คุณสมบัติ" : "กลุ่มสเปค"}
                       </th>
                     )}
+                    {hasStatus && (
+                      <th className="w-36 px-4 py-2.5 font-semibold">สถานะ</th>
+                    )}
                     <th className="px-4 py-2.5 text-right font-semibold">
                       ใช้งานอยู่
                     </th>
@@ -311,7 +323,7 @@ export function SettingView({
                   {items.length === 0 && (
                     <tr>
                       <td
-                        colSpan={hasGroup ? 4 : 3}
+                        colSpan={columnCount}
                         className="px-4 py-8 text-center text-muted-foreground"
                       >
                         ยังไม่มี{category.label}
@@ -320,7 +332,9 @@ export function SettingView({
                   )}
                   {items.map((o) => (
                     <tr key={o.id} className="hover:bg-muted/40">
-                      <td className="px-4 py-2.5 font-medium text-foreground">
+                      <td
+                        className={`px-4 py-2.5 font-medium ${o.is_active ? "text-foreground" : "text-muted-foreground"}`}
+                      >
                         {o.value}
                       </td>
                       {isSpec && (
@@ -346,6 +360,20 @@ export function SettingView({
                           ) : (
                             <span className="text-muted-foreground">-</span>
                           )}
+                        </td>
+                      )}
+                      {hasStatus && (
+                        <td className="px-4 py-2.5">
+                          <span
+                            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-2xs font-medium ${
+                              o.is_active
+                                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                                : "bg-slate-500/10 text-slate-600 dark:text-slate-400"
+                            }`}
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
+                            {o.is_active ? "ใช้งานอยู่" : "ปิดโครงการแล้ว"}
+                          </span>
                         </td>
                       )}
                       <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">
@@ -435,6 +463,44 @@ export function SettingView({
                 />
                 เป็นซอฟต์แวร์ (เลือกชื่อโปรแกรมจากหัวข้อ Software, ไม่มียี่ห้อ รุ่น สี และรูป)
               </label>
+            )}
+            {hasStatus && (
+              <div>
+                <span className="mb-1.5 block font-semibold text-foreground">สถานะ</span>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { value: true, label: "ใช้งานอยู่", hint: "แสดงให้เลือกในฟอร์ม" },
+                    { value: false, label: "ปิดโครงการแล้ว", hint: "ไม่แสดงให้เลือกอีก" },
+                  ].map((opt) => (
+                    <label
+                      key={String(opt.value)}
+                      className={`flex cursor-pointer flex-col rounded-lg border px-3 py-2 transition-colors ${
+                        editIsActive === opt.value
+                          ? "border-cyan-500 bg-cyan-500/5"
+                          : "border-border hover:bg-muted/50"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 font-medium text-foreground">
+                        <input
+                          type="radio"
+                          name="edit-active"
+                          checked={editIsActive === opt.value}
+                          onChange={() => setEditIsActive(opt.value)}
+                          className="h-3.5 w-3.5 accent-cyan-500"
+                        />
+                        {opt.label}
+                      </span>
+                      <span className="mt-0.5 pl-5 text-2xs text-muted-foreground">{opt.hint}</span>
+                    </label>
+                  ))}
+                </div>
+                {!editIsActive && editing.usage_count > 0 && (
+                  <p className="mt-2 text-2xs text-muted-foreground">
+                    พนักงาน {editing.usage_count} คนที่อยู่สถานที่นี้ยังแสดงสถานที่เดิม
+                    ย้ายสถานที่ได้ในหน้ารายชื่อพนักงาน
+                  </p>
+                )}
+              </div>
             )}
             {renaming && editing.usage_count > 0 && (
               <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">

@@ -102,6 +102,8 @@ export type SettingOption = {
   /** DEVICE_TYPE: ใช้สเปคกลุ่มไหน (null = ไม่มีช่องสเปค) · หมวดสเปค: ใช้กับกลุ่มไหน (null = ทุกกลุ่ม) */
   spec_group: SpecGroup | null;
   is_software: boolean; // ใช้กับ DEVICE_TYPE: ชื่อเลือกจากหมวด SOFTWARE, ไม่มียี่ห้อ/รุ่น/สี/รูป
+  /** false = ปิดใช้งาน ไม่แสดงใน dropdown (เช่น ไซต์งานที่โครงการเสร็จแล้ว) ข้อมูลเดิมยังใช้ค่านี้ได้ */
+  is_active: boolean;
   usage_count: number; // จำนวนอุปกรณ์/พนักงานที่ใช้ค่านี้อยู่
 };
 export type DeviceStatus = "active" | "maintenance" | "inactive";
@@ -369,7 +371,7 @@ export const createSetting = (input: {
 }) => send<SettingOption>("POST", "/settings", input);
 export const updateSetting = (
   id: number,
-  input: { value?: string; spec_group?: SpecGroup | null; is_software?: boolean },
+  input: { value?: string; spec_group?: SpecGroup | null; is_software?: boolean; is_active?: boolean },
 ) => send<SettingOption>("PATCH", `/settings/${id}`, input);
 export const deleteSetting = (id: number) =>
   send<void>("DELETE", `/settings/${id}`);
