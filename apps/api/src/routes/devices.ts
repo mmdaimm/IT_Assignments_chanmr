@@ -6,7 +6,7 @@ import path from 'path';
 import { pool } from '../db';
 import { canManage } from '../lib/auth';
 import { decryptRow } from '../lib/crypto';
-import { hideDeviceInternal } from '../lib/device-privacy';
+import { SPEC_COLUMNS, hasSpecsSql, hideDeviceInternal } from '../lib/device-privacy';
 import { DB_ERR, HttpError, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
 import {
   ASSET_CODE_PATTERN,
@@ -129,6 +129,22 @@ const assertNotAwaitingPairing = async (conn: PoolConnection, deviceId: number) 
   }
 };
 
+/** เครื่องที่ยังมีคนถืออยู่ปลดระวางไม่ได้ ต้องบันทึกคืนที่หน้าหลักก่อน (ล็อกแถวกันจับคู่พร้อมกัน) */
+async function assertNotHeld(conn: PoolConnection, deviceId: number) {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT e.employee_code, e.first_name, e.last_name
+       FROM device_assignments a JOIN employees e ON e.id = a.employee_id
+      WHERE a.device_id = ? AND a.returned_at IS NULL LIMIT 1 FOR UPDATE`,
+    [deviceId],
+  );
+  const h = rows[0];
+  if (h) {
+    throw conflict(
+      `เครื่องนี้ยังอยู่กับ ${h.first_name} ${h.last_name} (${h.employee_code}) กรุณาบันทึกคืนอุปกรณ์ที่หน้าหลักก่อนปลดระวาง`,
+    );
+  }
+}
+
 const devicesRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', async (req) => {
     const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM devices ORDER BY id DESC');
@@ -168,6 +184,12 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       );
       if (!rows[0]) throw notFound('ไม่พบอุปกรณ์รหัสนี้');
       const device = decryptRow('devices', rows[0]);
+      // ประเภทที่ไม่มีช่องสเปค: ไม่แสดง CPU/RAM/HDD/VGA ที่ค้างจากประเภทเดิม (ยังเก็บไว้ใน DB)
+      const [spec] = await pool.query<RowDataPacket[]>(
+        `SELECT ${hasSpecsSql('d')} AS has_specs FROM devices d WHERE d.id = ?`,
+        [device.id],
+      );
+      if (!spec[0]?.has_specs) for (const col of SPEC_COLUMNS) device[col] = null;
       const [held] = await pool.query<RowDataPacket[]>(
         `SELECT a.employee_id, DATE_FORMAT(a.assigned_at, '%Y-%m-%d') AS assigned_at,
                 DATE_FORMAT(a.due_date, '%Y-%m-%d') AS due_date,
@@ -215,19 +237,14 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       if (body.asset_code === null) throw badRequest('กรุณากรอกรหัสทรัพย์สิน');
       assertAssetCode(body.asset_code);
       await withTransaction(async (conn) => {
-        if (body.status === 'RETIRED') await assertNotAwaitingPairing(conn, id);
+        // ปลดระวาง: ต้องไม่ถูกจองให้ใบที่รอจับคู่ และต้องบันทึกคืนจากคนที่ถืออยู่ก่อน
+        // (ส่งซ่อมเปลี่ยนได้เลยแม้มีคนถืออยู่)
+        if (body.status === 'RETIRED') {
+          await assertNotAwaitingPairing(conn, id);
+          await assertNotHeld(conn, id);
+        }
         const found = await updateRow('devices', id, body, COLUMNS, conn).catch(rethrowDeviceDbError);
         if (found === 0) throw notFound('ไม่พบอุปกรณ์');
-        // หากเปลี่ยนสถานะอุปกรณ์เป็น RETIRED ให้บันทึกคืนอุปกรณ์ที่ค้างอยู่ทันที
-        if (body.status === 'RETIRED') {
-          await conn.execute(
-            `UPDATE device_assignments
-             SET returned_at = CURDATE(),
-                 note = CONCAT_WS(' | ', note, 'คืนอัตโนมัติเนื่องจากปลดระวางอุปกรณ์')
-             WHERE device_id = ? AND returned_at IS NULL`,
-            [id],
-          );
-        }
       });
       return findDevice(id);
     },

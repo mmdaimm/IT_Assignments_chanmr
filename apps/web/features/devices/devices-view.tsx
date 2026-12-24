@@ -885,12 +885,8 @@ export function DevicesView({
                   : []),
               ],
             },
-            // แสดงสเปคเมื่อเป็นประเภทที่ "มีสเปคคอม" หรือมีค่าสเปคบันทึกไว้
-            ...(hasSpecs(settings, viewing.device_type) ||
-            viewing.cpu ||
-            viewing.ram ||
-            viewing.hdd ||
-            viewing.vga
+            // แสดงสเปคเฉพาะประเภทที่มีกลุ่มสเปค (ค่าที่ค้างจากประเภทเดิมยังเก็บไว้ แค่ไม่แสดง)
+            ...(hasSpecs(settings, viewing.device_type)
               ? [
                   {
                     title: "สเปคเครื่อง",
@@ -1132,7 +1128,7 @@ export function DevicesView({
           note={
             isHardDelete
               ? undefined
-              : "หากมีพนักงานถืออุปกรณ์นี้อยู่ ระบบจะบันทึกคืนให้อัตโนมัติ"
+              : "หากมีพนักงานถืออุปกรณ์นี้อยู่ ต้องบันทึกคืนที่หน้าหลักก่อนจึงจะปลดระวางได้"
           }
           error={deleteError}
           busy={deleteBusy}
