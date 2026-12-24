@@ -15,7 +15,8 @@ import {
   holderName,
   returnConditionOf,
   ACTIVITY_ACTION_LABEL,
-  DEVICE_STATUS_LABEL,
+  DEVICE_USE_STATUS,
+  deviceUseStatus,
   DOC_STATUS_LABEL,
   EMPLOYEE_STATUS_LABEL,
   REQUEST_STATUS_LABEL,
@@ -51,7 +52,7 @@ export const DEVICE_EXPORT_COLUMNS: XlsxColumn<Device>[] = [
   { header: "จอ", value: (d) => d.monitor },
   { header: "วันที่ซื้อ", value: (d) => d.purchase_date, width: 12 },
   { header: "หมดประกัน", value: (d) => d.warranty_expiry, width: 12 },
-  { header: "สถานะ", value: (d) => DEVICE_STATUS_LABEL[d.status] ?? d.status },
+  { header: "สถานะ", value: (d) => DEVICE_USE_STATUS[deviceUseStatus(d)]?.label ?? d.status },
   { header: "หมายเหตุ", value: (d) => htmlToText(d.notes), width: 40 },
 ];
 

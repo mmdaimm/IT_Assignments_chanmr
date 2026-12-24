@@ -91,9 +91,17 @@ const SLOT_PATTERN = /^[A-Za-z0-9_-]{1,50}$/;
 
 type DeviceBody = Record<string, string | null>;
 
+/** อุปกรณ์ + in_use = ยังจับคู่อยู่กับพนักงานหรือไซต์งาน (หน้ารายชื่ออุปกรณ์แยก "ว่าง" กับ "จับคู่อยู่") */
+const DEVICE_SELECT = `
+  SELECT d.*, EXISTS (SELECT 1 FROM device_assignments a
+                       WHERE a.device_id = d.id AND a.returned_at IS NULL) AS in_use
+    FROM devices d`;
+const withInUse = (row: RowDataPacket) =>
+  ({ ...decryptRow('devices', row), in_use: Boolean(row.in_use) }) as RowDataPacket;
+
 const findDevice = async (id: number) => {
-  const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM devices WHERE id = ?', [id]);
-  return rows[0] && decryptRow('devices', rows[0]);
+  const [rows] = await pool.query<RowDataPacket[]>(`${DEVICE_SELECT} WHERE d.id = ?`, [id]);
+  return rows[0] && withInUse(rows[0]);
 };
 
 export const assertKnownDeviceType = async (type: unknown) => {
@@ -152,8 +160,8 @@ async function assertNotHeld(conn: PoolConnection, deviceId: number) {
 
 const devicesRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', async (req) => {
-    const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM devices ORDER BY id DESC');
-    return rows.map((row) => hideDeviceInternal(decryptRow('devices', row), req.user));
+    const [rows] = await pool.query<RowDataPacket[]>(`${DEVICE_SELECT} ORDER BY d.id DESC`);
+    return rows.map((row) => hideDeviceInternal(withInUse(row), req.user));
   });
 
   app.post<{ Body: DeviceBody }>(

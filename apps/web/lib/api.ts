@@ -37,6 +37,8 @@ export type Device = {
   purchase_date: string | null;
   warranty_expiry: string | null;
   status: "AVAILABLE" | "REPAIR" | "RETIRED";
+  /** ยังจับคู่อยู่กับพนักงานหรือไซต์งาน (มาจาก GET /devices · ใช้แยก "ว่าง" กับ "จับคู่อยู่") */
+  in_use?: boolean;
   notes: string | null;
 };
 

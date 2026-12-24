@@ -126,6 +126,28 @@ export const DEVICE_STATUS_LABEL: Record<Device["status"], string> = {
   RETIRED: "ปลดระวาง",
 };
 
+/**
+ * สถานะที่แสดงในหน้ารายชื่ออุปกรณ์: พร้อมใช้งานแยกเป็น ว่าง (อยู่ในคลัง) กับ จับคู่อยู่ (พนักงานหรือไซต์งานถืออยู่)
+ * สถานะจริงใน DB ยังเป็น AVAILABLE / REPAIR / RETIRED (ฟอร์มแก้ไขใช้ค่านั้น)
+ */
+export type DeviceUseStatus = "FREE" | "IN_USE" | "REPAIR" | "RETIRED";
+export const deviceUseStatus = (d: Pick<Device, "status" | "in_use">): DeviceUseStatus =>
+  d.status === "AVAILABLE" ? (d.in_use ? "IN_USE" : "FREE") : d.status;
+export const DEVICE_USE_STATUS: Record<DeviceUseStatus, { label: string; badge: string; dot: string }> = {
+  FREE: {
+    label: "ว่าง",
+    badge: DEVICE_STATUS_BADGE.AVAILABLE,
+    dot: DEVICE_STATUS_DOT.AVAILABLE,
+  },
+  IN_USE: {
+    label: "จับคู่อยู่",
+    badge: "bg-sky-500/10 text-sky-700 dark:text-sky-400",
+    dot: "bg-sky-500 ring-sky-500/20",
+  },
+  REPAIR: { label: DEVICE_STATUS_LABEL.REPAIR, badge: DEVICE_STATUS_BADGE.REPAIR, dot: DEVICE_STATUS_DOT.REPAIR },
+  RETIRED: { label: DEVICE_STATUS_LABEL.RETIRED, badge: DEVICE_STATUS_BADGE.RETIRED, dot: DEVICE_STATUS_DOT.RETIRED },
+};
+
 export type DeviceForm = {
   asset_code: string;
   device_name: string;

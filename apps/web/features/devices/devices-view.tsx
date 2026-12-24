@@ -76,7 +76,6 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { DEVICE_IMPORT_COLUMNS, parseDevices } from "@/lib/import";
 import { ImportDialog } from "@/components/ui/import-dialog";
 import {
-  DEVICE_STATUS_BADGE,
   DEVICE_STATUS_DOT,
   DEVICE_STATUS_LABEL,
   DeviceForm,
@@ -92,6 +91,9 @@ import {
   optionValues,
   withCurrent,
   holderName,
+  DEVICE_USE_STATUS,
+  deviceUseStatus,
+  type DeviceUseStatus,
   specGroupOf,
   returnConditionOf,
 } from "@/lib/constants";
@@ -170,7 +172,7 @@ export function DevicesView({
       d.teamview_id,
     ],
     filter1: (d, type) => d.device_type === type,
-    filter2: (d, status) => d.status === status,
+    filter2: (d, status) => deviceUseStatus(d) === status,
     // ใหม่/เก่า ตามลำดับที่เพิ่มเข้าระบบ
     sortBy: (d) => [d.id],
     // ปลดระวางอยู่ท้ายตารางเสมอ ไม่ว่าจะเรียงแบบไหน (ไฟล์ส่งออกยังเรียงตาม id)
@@ -684,10 +686,10 @@ export function DevicesView({
         }))}
         filter2DefaultLabel="- สถานะอุปกรณ์ -"
         filter2Options={(
-          Object.keys(DEVICE_STATUS_LABEL) as Device["status"][]
+          Object.keys(DEVICE_USE_STATUS) as DeviceUseStatus[]
         ).map((s) => ({
           value: s,
-          label: DEVICE_STATUS_LABEL[s],
+          label: DEVICE_USE_STATUS[s].label,
         }))}
         onOpenAdd={canManage ? openAddForm : undefined}
         onImport={canManage ? () => setImporting(true) : undefined}
@@ -794,8 +796,8 @@ export function DevicesView({
                     </td>
                     <td className="px-4 py-3 text-center">
                       <StatusBadge
-                        label={DEVICE_STATUS_LABEL[item.status]}
-                        tone={DEVICE_STATUS_BADGE[item.status]}
+                        label={DEVICE_USE_STATUS[deviceUseStatus(item)].label}
+                        tone={DEVICE_USE_STATUS[deviceUseStatus(item)].badge}
                       />
                     </td>
                     <td className="px-4 py-3 text-center">
@@ -838,8 +840,8 @@ export function DevicesView({
             .filter(Boolean)
             .join(" · ")}
           status={{
-            label: DEVICE_STATUS_LABEL[viewing.status],
-            dot: DEVICE_STATUS_DOT[viewing.status],
+            label: DEVICE_USE_STATUS[deviceUseStatus(viewing)].label,
+            dot: DEVICE_USE_STATUS[deviceUseStatus(viewing)].dot,
           }}
           sections={[
             {
