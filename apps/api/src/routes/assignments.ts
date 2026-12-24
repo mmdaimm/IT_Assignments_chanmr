@@ -19,15 +19,20 @@ import {
 import { docName } from '../lib/request-doc';
 import { REQUEST_DEVICE_SQL, devicePairedSql } from '../lib/request-sql';
 import { insertRow, updateRow, withTransaction } from '../lib/sql';
-import { requireReason } from '../lib/text';
+import { cleanBody, requireReason, stripText } from '../lib/text';
 
 const SELECT_SQL = `
   SELECT
     da.id,
     da.device_id,
     da.employee_id,
+    da.site_location,
+    da.site_spot,
+    da.site_requester,
     DATE_FORMAT(da.assigned_at, '%Y-%m-%d') AS assigned_at,
     DATE_FORMAT(da.returned_at, '%Y-%m-%d') AS returned_at,
+    da.return_condition,
+    da.returned_by_name,
     da.note,
     da.request_id,
     DATE_FORMAT(da.due_date, '%Y-%m-%d') AS due_date,
@@ -47,9 +52,19 @@ const SELECT_SQL = `
     e.status AS employee_status
   FROM device_assignments da
   JOIN devices d ON d.id = da.device_id
-  JOIN employees e ON e.id = da.employee_id
+  LEFT JOIN employees e ON e.id = da.employee_id
   LEFT JOIN device_requests r ON r.id = da.request_id
 `;
+
+/** สภาพตอนรับคืนจากไซต์ → สถานะเครื่องหลังรับคืน (ชำรุด = ส่งซ่อม · สูญหาย = ปลดระวาง) */
+const RETURN_CONDITIONS = ['GOOD', 'DAMAGED', 'LOST'] as const;
+type ReturnCondition = (typeof RETURN_CONDITIONS)[number];
+const DEVICE_STATUS_AFTER: Record<ReturnCondition, string | null> = {
+  GOOD: null,
+  DAMAGED: 'REPAIR',
+  LOST: 'RETIRED',
+};
+const conditionSchema = { type: 'string', enum: RETURN_CONDITIONS } as const;
 
 // ใช้เป็น schema ตรวจ input และเป็น whitelist ชื่อคอลัมน์ที่อนุญาตให้บันทึก
 const bodyProps = {
@@ -58,6 +73,10 @@ const bodyProps = {
   assigned_at: date,
   returned_at: nullableDate,
   note: nullableText(255),
+  // จับคู่กับไซต์งาน (แทน employee_id): จุดติดตั้ง และชื่อคนที่ไซต์ที่ร้องขอ (ข้อความ ไม่ต้องเซ็น)
+  site_location: nullableText(100),
+  site_spot: nullableText(100),
+  site_requester: nullableText(100),
 } as const;
 
 // แก้ไขได้เฉพาะช่องเหล่านี้ (request_id ตั้งตอนสร้างจากใบขอเท่านั้น due_date แก้ผ่าน PATCH /:id/due-date)
@@ -68,6 +87,11 @@ const INSERT_COLUMNS = [...COLUMNS, 'request_id', 'due_date'];
 type AssignmentBody = {
   device_id?: number;
   employee_id?: number;
+  site_location?: string | null;
+  site_spot?: string | null;
+  site_requester?: string | null;
+  /** รับคืนจากไซต์: สภาพเครื่องตอนรับ (ไม่ส่ง = ปกติ) */
+  return_condition?: ReturnCondition;
   assigned_at?: string;
   returned_at?: string | null;
   note?: string | null;
@@ -206,6 +230,58 @@ const requestDueDate = async (
   return due;
 };
 
+/**
+ * ไซต์งานที่จะจับคู่ต้องมีในหน้าตั้งค่า (สถานที่) และยังไม่ปิดโครงการ คืนชื่อตามที่ตั้งไว้ (ตัวพิมพ์ตรงกับตั้งค่า)
+ * FOR SHARE กันปิดโครงการพร้อมกับจับคู่
+ */
+const activeSite = async (conn: PoolConnection, name: string) => {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    "SELECT value, is_active FROM setting_options WHERE category = 'LOCATION' AND value = ? FOR SHARE",
+    [name],
+  );
+  const site = rows[0];
+  if (!site) throw badRequest('ไม่พบไซต์งานนี้ในหน้าตั้งค่า (สถานที่)');
+  if (!site.is_active) throw badRequest(`ไซต์ "${site.value}" ปิดโครงการแล้ว จับคู่อุปกรณ์เพิ่มไม่ได้`);
+  return site.value as string;
+};
+
+/** เครื่องที่ IT เลือกไว้ให้ใบเบิก/ยืมที่อนุมัติแล้วและยังไม่จับคู่ จับคู่กับไซต์ไม่ได้ (กันเครื่องที่จองไว้หายไปอยู่ไซต์) */
+const assertNotReserved = async (conn: PoolConnection, deviceId: number) => {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT r.request_no, r.requester_name
+       FROM ${REQUEST_DEVICE_SQL} x JOIN device_requests r ON r.id = x.request_id
+      WHERE r.status = 'APPROVED' AND NOT ${devicePairedSql('x.device_id', 'r')}
+      ORDER BY r.id LIMIT 1`,
+    [deviceId, deviceId],
+  );
+  if (rows[0]) {
+    throw badRequest(
+      `อุปกรณ์นี้ถูกเลือกไว้ให้ใบ ${rows[0].request_no} ของ ${rows[0].requester_name} ที่อนุมัติแล้ว กรุณาเลือกเครื่องอื่น หรือยกเลิกใบนั้นก่อน`,
+    );
+  }
+};
+
+/**
+ * บันทึกสภาพและ IT ที่รับคืนจากไซต์ แล้วเปลี่ยนสถานะเครื่องตามสภาพ (ชำรุด = ส่งซ่อม · สูญหาย = ปลดระวาง)
+ * ต้องเรียกใน transaction หลังตั้ง returned_at แล้ว
+ */
+const markSiteReturned = async (
+  conn: PoolConnection,
+  id: number,
+  deviceId: number,
+  condition: ReturnCondition,
+  user: FastifyRequest['user'],
+) => {
+  await conn.execute(
+    'UPDATE device_assignments SET return_condition = ?, returned_by = ?, returned_by_name = ? WHERE id = ?',
+    [condition, user?.id ?? null, user ? `${user.first_name} ${user.last_name}` : null, id],
+  );
+  const status = DEVICE_STATUS_AFTER[condition];
+  if (status) {
+    await conn.execute("UPDATE devices SET status = ? WHERE id = ? AND status <> 'RETIRED'", [status, deviceId]);
+  }
+};
+
 /** จับคู่ล่วงหน้าได้ไม่เกินกี่วัน (เช่น เตรียมเครื่องให้พนักงานที่กำลังจะเริ่มงาน) */
 const MAX_ADVANCE_DAYS = 30;
 /** เลื่อนกำหนดคืนได้ไม่เกินกี่วันจากวันนี้ */
@@ -289,25 +365,55 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
             request_id: { type: ['integer', 'null'], minimum: 1, maximum: ID_MAX },
             due_date: nullableDate,
           },
-          ['device_id', 'employee_id', 'assigned_at'],
+          ['device_id', 'assigned_at'],
         ),
       },
     },
     async (req, reply) => {
-      const { device_id: deviceId, employee_id: employeeId } = req.body as Required<AssignmentBody>;
-      const assignedAt = req.body.assigned_at!;
+      const body = cleanBody(req.body, {});
+      const deviceId = body.device_id!;
+      const assignedAt = body.assigned_at!;
       assertAssignedAt(assignedAt);
-      if (req.body.returned_at) assertReturnedAt(assignedAt, req.body.returned_at);
+      if (body.returned_at) assertReturnedAt(assignedAt, body.returned_at);
+      const toSite = !!body.site_location;
+      if (toSite === (body.employee_id != null)) {
+        throw badRequest('กรุณาเลือกพนักงานหรือไซต์งานอย่างใดอย่างหนึ่ง');
+      }
+      if (!toSite && (body.site_spot || body.site_requester)) {
+        throw badRequest('จุดติดตั้งและผู้ร้องขอใช้กับการจับคู่ไซต์งานเท่านั้น');
+      }
+
       const id = await withTransaction(async (conn) => {
+        // ไซต์งาน: IT บันทึกตรง ไม่มีใบขอ ไม่มีกำหนดคืน ไม่มีคนเซ็นรับ
+        if (toSite) {
+          if (body.request_id || body.due_date) {
+            throw badRequest('การจับคู่กับไซต์งานไม่มีใบขอหรือกำหนดคืน');
+          }
+          await assertAssignable(conn, deviceId);
+          await assertNotReserved(conn, deviceId);
+          const site = await activeSite(conn, body.site_location!);
+          const row = { ...body, site_location: site, employee_id: null, request_id: null, due_date: null };
+          return insertRow('device_assignments', row, INSERT_COLUMNS, conn).catch((err) =>
+            rethrowDbError(err, DB_MESSAGES),
+          );
+        }
+
+        const employeeId = body.employee_id!;
         await assertAssignable(conn, deviceId, employeeId);
         await assertRequestDocsComplete(conn, deviceId, employeeId);
         // ไม่ได้อ้างใบมา: ผูกกับใบเบิก/ยืมที่รอจับคู่เครื่องนี้ให้คนนี้อยู่ (ถ้ามี)
-        const requestId =
-          req.body.request_id ?? (await findUnpairedRequest(conn, deviceId, employeeId));
+        const requestId = body.request_id ?? (await findUnpairedRequest(conn, deviceId, employeeId));
         const dueDate = requestId
-          ? await requestDueDate(conn, requestId, deviceId, employeeId, assignedAt, req.body.due_date)
+          ? await requestDueDate(conn, requestId, deviceId, employeeId, assignedAt, body.due_date)
           : null;
-        const row = { ...req.body, request_id: requestId, due_date: dueDate };
+        const row = {
+          ...body,
+          site_location: null,
+          site_spot: null,
+          site_requester: null,
+          request_id: requestId,
+          due_date: dueDate,
+        };
         return insertRow('device_assignments', row, INSERT_COLUMNS, conn).catch((err) =>
           rethrowDbError(err, DB_MESSAGES),
         );
@@ -318,39 +424,131 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch<{ Params: { id: number }; Body: AssignmentBody }>(
     '/:id',
-    { schema: { params: idParams, body: patchBody(bodyProps) } },
+    {
+      schema: {
+        params: idParams,
+        body: patchBody({ ...bodyProps, return_condition: conditionSchema }),
+      },
+    },
     async (req) => {
+      const body = cleanBody(req.body, {});
       const current = await findAssignment(req.params.id);
       if (!current) throw notFound('ไม่พบรายการเบิก-จ่าย');
-      // การจับคู่จากใบ: เปลี่ยนพนักงานหรืออุปกรณ์ไม่ได้ (ให้บันทึกคืนแล้วจับคู่ใหม่ ประวัติจะถูกต้อง)
-      const changed =
-        (req.body.device_id !== undefined && req.body.device_id !== current.device_id) ||
-        (req.body.employee_id !== undefined && req.body.employee_id !== current.employee_id);
-      if (current.request_id && changed) {
-        throw badRequest(
-          `การจับคู่นี้มาจากใบ ${current.request_no} เปลี่ยนพนักงานหรืออุปกรณ์ไม่ได้ ให้บันทึกคืนแล้วจับคู่ใหม่`,
-        );
+      const isSite = current.site_location != null;
+      const deviceChanged = body.device_id !== undefined && body.device_id !== current.device_id;
+      if (isSite) {
+        // ไซต์งาน: เปลี่ยนเครื่อง ย้ายไซต์ หรือเปลี่ยนเป็นพนักงานไม่ได้ (รับคืนแล้วจับคู่ใหม่ ประวัติจะถูกต้อง)
+        if (deviceChanged || body.employee_id !== undefined) {
+          throw badRequest('รายการนี้จับคู่กับไซต์งาน เปลี่ยนอุปกรณ์หรือเปลี่ยนเป็นพนักงานไม่ได้ ให้รับคืนแล้วจับคู่ใหม่');
+        }
+        if (
+          body.site_location !== undefined &&
+          String(body.site_location ?? '').toLowerCase() !== String(current.site_location).toLowerCase()
+        ) {
+          throw badRequest('ย้ายไซต์ไม่ได้ ให้รับคืนจากไซต์เดิมแล้วจับคู่กับไซต์ใหม่');
+        }
+        if (current.returned_at && body.returned_at === null) {
+          throw badRequest('รับคืนจากไซต์แล้ว ยกเลิกการรับคืนไม่ได้ ให้จับคู่ใหม่');
+        }
+      } else {
+        if (body.site_location || body.site_spot || body.site_requester) {
+          throw badRequest('รายการนี้จับคู่กับพนักงาน ใส่ข้อมูลไซต์งานไม่ได้');
+        }
+        if (body.return_condition) throw badRequest('สภาพตอนคืนใช้กับการรับคืนจากไซต์เท่านั้น');
+        // การจับคู่จากใบ: เปลี่ยนพนักงานหรืออุปกรณ์ไม่ได้ (ให้บันทึกคืนแล้วจับคู่ใหม่ ประวัติจะถูกต้อง)
+        const changed =
+          deviceChanged || (body.employee_id !== undefined && body.employee_id !== current.employee_id);
+        if (current.request_id && changed) {
+          throw badRequest(
+            `การจับคู่นี้มาจากใบ ${current.request_no} เปลี่ยนพนักงานหรืออุปกรณ์ไม่ได้ ให้บันทึกคืนแล้วจับคู่ใหม่`,
+          );
+        }
       }
-      if (current.due_date && req.body.assigned_at && req.body.assigned_at > current.due_date) {
+      if (current.due_date && body.assigned_at && body.assigned_at > current.due_date) {
         throw badRequest('วันที่เบิกต้องไม่หลังกำหนดคืน');
       }
       // ตรวจวันที่เฉพาะตอนที่เปลี่ยน (ข้อมูลเดิมที่ลงวันอนาคตไว้ยังแก้ช่องอื่นได้)
-      const assignedAt = req.body.assigned_at ?? current.assigned_at;
-      const returnedAt =
-        req.body.returned_at === undefined ? current.returned_at : req.body.returned_at;
-      if (req.body.assigned_at) assertAssignedAt(req.body.assigned_at);
-      if (returnedAt && (req.body.assigned_at || req.body.returned_at)) {
+      const assignedAt = body.assigned_at ?? current.assigned_at;
+      const returnedAt = body.returned_at === undefined ? current.returned_at : body.returned_at;
+      if (body.assigned_at) assertAssignedAt(body.assigned_at);
+      if (returnedAt && (body.assigned_at || body.returned_at)) {
         assertReturnedAt(assignedAt, returnedAt);
       }
+      const siteReturn = isSite && !current.returned_at && !!body.returned_at;
       // ตรวจเฉพาะตอนเปลี่ยนอุปกรณ์หรือพนักงาน ส่วนการบันทึกคืน (returned_at) ต้องทำได้เสมอ
       // แม้พนักงานจะลาออกหรืออุปกรณ์ส่งซ่อมไปแล้ว
       await withTransaction(async (conn) => {
-        await assertAssignable(conn, req.body.device_id, req.body.employee_id);
-        await updateRow('device_assignments', req.params.id, req.body, COLUMNS, conn).catch((err) =>
+        if (siteReturn) await conn.query('SELECT id FROM devices WHERE id = ? FOR UPDATE', [current.device_id]);
+        await assertAssignable(conn, body.device_id, body.employee_id);
+        // ไซต์งาน: ชื่อไซต์คงตามเดิม (กันส่งตัวพิมพ์ต่างมาทับ)
+        const { site_location: _site, ...fields } = body;
+        await updateRow('device_assignments', req.params.id, fields, COLUMNS, conn).catch((err) =>
           rethrowDbError(err, DB_MESSAGES),
         );
+        if (siteReturn) {
+          await markSiteReturned(conn, current.id, current.device_id, body.return_condition ?? 'GOOD', req.user);
+        }
       });
       return findAssignment(req.params.id);
+    },
+  );
+
+  // รับคืนจากไซต์ทีละหลายเครื่อง (เช่น ปิดโครงการแล้วส่งของกลับสำนักงานใหญ่) ไม่มีคนเซ็น เก็บสภาพและ IT ที่รับ
+  app.post<{
+    Body: { site_location: string; returned_at: string; items: { id: number; condition: ReturnCondition }[] };
+  }>(
+    '/site-return',
+    {
+      schema: {
+        body: createBody(
+          {
+            site_location: text(100),
+            returned_at: date,
+            items: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 200,
+              items: createBody({ id: idParams.properties.id, condition: conditionSchema }, ['id', 'condition']),
+            },
+          },
+          ['site_location', 'returned_at', 'items'],
+        ),
+      },
+    },
+    async (req) => {
+      const { returned_at: returnedAt, items } = req.body;
+      const site = stripText(req.body.site_location).toLowerCase();
+      const ids = [...new Set(items.map((i) => i.id))];
+      if (ids.length !== items.length) throw badRequest('มีรายการซ้ำในการรับคืน');
+      const stale = () =>
+        conflict('บางรายการถูกรับคืนไปแล้ว หรือไม่ได้อยู่ที่ไซต์นี้ กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง');
+
+      await withTransaction(async (conn) => {
+        // ล็อกอุปกรณ์ก่อนรายการจับคู่เสมอ (ลำดับเดียวกับการจับคู่ กัน deadlock)
+        const [pre] = await conn.query<RowDataPacket[]>(
+          'SELECT device_id FROM device_assignments WHERE id IN (?)',
+          [ids],
+        );
+        if (pre.length !== ids.length) throw stale();
+        await conn.query('SELECT id FROM devices WHERE id IN (?) ORDER BY id FOR UPDATE', [
+          pre.map((r) => r.device_id),
+        ]);
+        const [rows] = await conn.query<RowDataPacket[]>(
+          `SELECT id, device_id, site_location, returned_at,
+                  DATE_FORMAT(assigned_at, '%Y-%m-%d') AS assigned_at
+             FROM device_assignments WHERE id IN (?) FOR UPDATE`,
+          [ids],
+        );
+        for (const item of items) {
+          const row = rows.find((r) => r.id === item.id);
+          if (!row || row.returned_at || String(row.site_location ?? '').toLowerCase() !== site) throw stale();
+          assertReturnedAt(row.assigned_at, returnedAt);
+          await conn.execute('UPDATE device_assignments SET returned_at = ? WHERE id = ?', [returnedAt, row.id]);
+          await markSiteReturned(conn, row.id, row.device_id, item.condition, req.user);
+        }
+      });
+      const [saved] = await pool.query<RowDataPacket[]>(`${SELECT_SQL} WHERE da.id IN (?) ORDER BY da.id`, [ids]);
+      return saved.map((row) => decryptRow('devices', row));
     },
   );
 

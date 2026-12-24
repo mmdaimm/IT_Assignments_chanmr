@@ -129,15 +129,20 @@ const assertNotAwaitingPairing = async (conn: PoolConnection, deviceId: number) 
   }
 };
 
-/** เครื่องที่ยังมีคนถืออยู่ปลดระวางไม่ได้ ต้องบันทึกคืนที่หน้าหลักก่อน (ล็อกแถวกันจับคู่พร้อมกัน) */
+/** เครื่องที่ยังมีคนถือ/อยู่ที่ไซต์ ปลดระวางไม่ได้ ต้องบันทึกคืนที่หน้าหลักก่อน (ล็อกแถวกันจับคู่พร้อมกัน) */
 async function assertNotHeld(conn: PoolConnection, deviceId: number) {
   const [rows] = await conn.query<RowDataPacket[]>(
-    `SELECT e.employee_code, e.first_name, e.last_name
-       FROM device_assignments a JOIN employees e ON e.id = a.employee_id
+    `SELECT a.site_location, e.employee_code, e.first_name, e.last_name
+       FROM device_assignments a LEFT JOIN employees e ON e.id = a.employee_id
       WHERE a.device_id = ? AND a.returned_at IS NULL LIMIT 1 FOR UPDATE`,
     [deviceId],
   );
   const h = rows[0];
+  if (h?.site_location) {
+    throw conflict(
+      `เครื่องนี้ยังอยู่ที่ไซต์ ${h.site_location} กรุณารับคืนจากไซต์ที่หน้าหลักก่อนปลดระวาง`,
+    );
+  }
   if (h) {
     throw conflict(
       `เครื่องนี้ยังอยู่กับ ${h.first_name} ${h.last_name} (${h.employee_code}) กรุณาบันทึกคืนอุปกรณ์ที่หน้าหลักก่อนปลดระวาง`,
@@ -191,14 +196,20 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       );
       if (!spec[0]?.has_specs) for (const col of SPEC_COLUMNS) device[col] = null;
       const [held] = await pool.query<RowDataPacket[]>(
-        `SELECT a.employee_id, DATE_FORMAT(a.assigned_at, '%Y-%m-%d') AS assigned_at,
+        `SELECT a.employee_id, a.site_location, a.site_spot,
+                DATE_FORMAT(a.assigned_at, '%Y-%m-%d') AS assigned_at,
                 DATE_FORMAT(a.due_date, '%Y-%m-%d') AS due_date,
                 e.employee_code, e.first_name, e.last_name, e.department
-         FROM device_assignments a JOIN employees e ON e.id = a.employee_id
+         FROM device_assignments a LEFT JOIN employees e ON e.id = a.employee_id
          WHERE a.device_id = ? AND a.returned_at IS NULL`,
         [device.id],
       );
-      const holder = held[0];
+      // อยู่ที่ไซต์งาน: ทุกคนเห็นว่าอยู่ไซต์ไหน จุดไหน (ไม่มีข้อมูลส่วนตัว)
+      const atSite = held[0]?.site_location ? held[0] : null;
+      const site = atSite
+        ? { location: atSite.site_location, spot: atSite.site_spot, assigned_at: atSite.assigned_at }
+        : null;
+      const holder = atSite ? undefined : held[0];
       const role = canManage(req.user ?? null)
         ? 'it'
         : holder && holder.employee_id === req.user?.id
@@ -208,6 +219,7 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
         role,
         device: role === 'other' ? hideDeviceInternal(device, req.user) : device,
         holder: role === 'other' || !holder ? null : holder,
+        site,
       };
     },
   );

@@ -305,7 +305,7 @@ const assertDeviceFree = async (
   const d = rows[0];
   if (!d) throw badRequest('ไม่พบอุปกรณ์ที่เลือก');
   if (d.status !== 'AVAILABLE') throw badRequest('อุปกรณ์ที่เลือกอยู่ระหว่างซ่อมหรือปลดระวางแล้ว');
-  if (d.in_use) throw badRequest('อุปกรณ์ที่เลือกถูกจับคู่กับพนักงานอยู่ กรุณาเลือกตัวอื่น');
+  if (d.in_use) throw badRequest('อุปกรณ์ที่เลือกถูกจับคู่กับพนักงานหรือไซต์งานอยู่ กรุณาเลือกตัวอื่น');
 
   const [reserved] = await conn.query<RowDataPacket[]>(
     `SELECT device_requests.request_no

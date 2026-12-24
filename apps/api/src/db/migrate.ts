@@ -648,6 +648,30 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       await addColumnIfMissing('setting_options', 'is_active', 'BOOLEAN NOT NULL DEFAULT TRUE AFTER is_software');
     },
   },
+  {
+    // จับคู่กับไซต์งาน (เช่น router ที่ติดตั้งที่ไซต์) แทนพนักงาน: ไม่มีคนเซ็นรับ
+    // แถวหนึ่งมีพนักงาน (employee_id) หรือไซต์ (site_location) อย่างใดอย่างหนึ่ง ตรวจใน routes/assignments.ts
+    // คืนจากไซต์: เก็บสภาพตอนรับและ IT ที่รับเครื่อง
+    name: 'device_assignments_site',
+    run: async () => {
+      const emp = await columnInfo('device_assignments', 'employee_id');
+      if (emp?.IS_NULLABLE === 'NO') {
+        await pool.query('ALTER TABLE device_assignments MODIFY COLUMN employee_id INT UNSIGNED NULL');
+      }
+      if (await addColumnIfMissing('device_assignments', 'site_location', 'VARCHAR(100) NULL AFTER employee_id')) {
+        await pool.query('ALTER TABLE device_assignments ADD KEY idx_site_location (site_location)');
+      }
+      await addColumnIfMissing('device_assignments', 'site_spot', 'VARCHAR(100) NULL AFTER site_location');
+      await addColumnIfMissing('device_assignments', 'site_requester', 'VARCHAR(100) NULL AFTER site_spot');
+      await addColumnIfMissing(
+        'device_assignments',
+        'return_condition',
+        "ENUM('GOOD','DAMAGED','LOST') NULL AFTER returned_at",
+      );
+      await addColumnIfMissing('device_assignments', 'returned_by', 'INT UNSIGNED NULL AFTER return_condition');
+      await addColumnIfMissing('device_assignments', 'returned_by_name', 'VARCHAR(201) NULL AFTER returned_by');
+    },
+  },
 ];
 
 /**

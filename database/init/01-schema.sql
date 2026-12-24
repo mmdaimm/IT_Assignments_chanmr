@@ -184,9 +184,16 @@ CREATE TABLE IF NOT EXISTS device_pictures (
 CREATE TABLE IF NOT EXISTS device_assignments (
   id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   device_id        INT UNSIGNED NOT NULL,
-  employee_id      INT UNSIGNED NOT NULL,
+  -- ผู้ถือ: พนักงาน (employee_id) หรือไซต์งาน (site_location) อย่างใดอย่างหนึ่ง
+  employee_id      INT UNSIGNED NULL,
+  site_location    VARCHAR(100) NULL,                    -- ไซต์งาน (ค่าจาก setting_options LOCATION) ไม่มีคนเซ็นรับ
+  site_spot        VARCHAR(100) NULL,                    -- จุดติดตั้งที่ไซต์ เช่น ตู้ไฟชั้น 2
+  site_requester   VARCHAR(100) NULL,                    -- คนที่ไซต์ที่ร้องขอ (ข้อความอ้างอิง ไม่ต้องเป็นพนักงาน)
   assigned_at      DATE         NOT NULL,
   returned_at      DATE         NULL,
+  return_condition ENUM('GOOD','DAMAGED','LOST') NULL,   -- สภาพตอนรับคืนจากไซต์
+  returned_by      INT UNSIGNED NULL,                    -- IT ที่รับคืนจากไซต์ [ไม่ทำ FK]
+  returned_by_name VARCHAR(201) NULL,
   note             VARCHAR(255) NULL,
   request_id       INT UNSIGNED NULL,                    -- ใบขอที่ทำให้เกิดการจับคู่ [ไม่ทำ FK]
   due_date         DATE         NULL,                    -- กำหนดคืน (เฉพาะการยืม)
@@ -197,6 +204,7 @@ CREATE TABLE IF NOT EXISTS device_assignments (
 
   UNIQUE KEY uq_one_active_per_device (active_device_id),
   KEY idx_employee (employee_id),
+  KEY idx_site_location (site_location),
   CONSTRAINT fk_assign_device   FOREIGN KEY (device_id)   REFERENCES devices(id),
   CONSTRAINT fk_assign_employee FOREIGN KEY (employee_id) REFERENCES employees(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -5,6 +5,7 @@ import {
   getDeviceRequests,
   getDevices,
   getEmployees,
+  getSettings,
 } from "@/lib/server-api";
 import { NoPermission } from "@/components/ui/no-permission";
 import { PairingView } from "@/features/pairing/pairing-view";
@@ -20,11 +21,12 @@ async function PairingData() {
     );
   }
 
-  const [employees, devices, assignments, requests] = await Promise.all([
+  const [employees, devices, assignments, requests, settings] = await Promise.all([
     getEmployees(),
     getDevices(),
     getAssignments(),
     getDeviceRequests(),
+    getSettings(),
   ]);
   // ใบเบิก/ยืมที่อนุมัติแล้วและ IT เลือกอุปกรณ์จากคลังไว้ ขึ้นในตารางรอจับคู่ให้อัตโนมัติ
   const approvedRequests = requests.filter(
@@ -45,6 +47,7 @@ async function PairingData() {
       assignments={assignments}
       approvedRequests={approvedRequests}
       returnRequests={returnRequests}
+      settings={settings}
     />
   );
 }

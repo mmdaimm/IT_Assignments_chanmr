@@ -77,7 +77,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export function ScanDevice({ scan }: { scan: DeviceScan }) {
-  const { device: d, holder, role } = scan;
+  const { device: d, holder, role, site } = scan;
   const specs = [d.cpu, d.ram, d.hdd, d.vga].filter(Boolean).join(" / ");
   const deviceLabel = [d.asset_code, d.device_name || d.device_type].filter(Boolean).join(" · ");
   const expired = d.warranty_expiry && d.warranty_expiry < new Date().toLocaleDateString("en-CA");
@@ -128,7 +128,13 @@ export function ScanDevice({ scan }: { scan: DeviceScan }) {
       {role === "it" && (
         <div className={card}>
           <h2 className="text-sm font-semibold text-foreground">ผู้ถือเครื่อง</h2>
-          {holder ? (
+          {site ? (
+            <div className="mt-2">
+              <Row label="ไซต์งาน">{site.location}</Row>
+              <Row label="จุดติดตั้ง">{site.spot}</Row>
+              <Row label="วันที่ติดตั้ง">{site.assigned_at}</Row>
+            </div>
+          ) : holder ? (
             <div className="mt-2">
               <Row label="พนักงาน">
                 {holder.employee_code} {holder.first_name} {holder.last_name}
@@ -140,6 +146,17 @@ export function ScanDevice({ scan }: { scan: DeviceScan }) {
           ) : (
             <p className="mt-2 text-xs text-muted-foreground">ยังไม่มีผู้ถือ (เครื่องว่าง)</p>
           )}
+        </div>
+      )}
+
+      {/* อยู่ที่ไซต์งาน: พนักงานทุกคนเห็นว่าติดตั้งอยู่ที่ไหน */}
+      {site && role !== "it" && (
+        <div className={card}>
+          <h2 className="text-sm font-semibold text-foreground">ติดตั้งที่ไซต์งาน</h2>
+          <div className="mt-2">
+            <Row label="ไซต์งาน">{site.location}</Row>
+            <Row label="จุดติดตั้ง">{site.spot}</Row>
+          </div>
         </div>
       )}
 

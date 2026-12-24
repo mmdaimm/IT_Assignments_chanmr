@@ -49,13 +49,30 @@ export type Device_assignments = {
   note: string;
 };
 
+/** สภาพเครื่องตอนรับคืนจากไซต์ */
+export type ReturnCondition = "GOOD" | "DAMAGED" | "LOST";
+
+/**
+ * การจับคู่ 1 รายการ: ผู้ถือเป็นพนักงาน (employee_id) หรือไซต์งาน (site_location) อย่างใดอย่างหนึ่ง
+ * ไซต์งาน = ไม่มีคนเซ็นรับ ช่องพนักงานเป็น null
+ */
 export type DeviceAssignmentRow = {
   id: number;
   asset_code: string | null;
   device_id: number;
-  employee_id: number;
+  employee_id: number | null;
+  /** ไซต์งานที่อุปกรณ์ติดตั้งอยู่ (null = จับคู่กับพนักงาน) */
+  site_location: string | null;
+  /** จุดติดตั้งที่ไซต์ เช่น ตู้ไฟชั้น 2 */
+  site_spot: string | null;
+  /** คนที่ไซต์ที่ร้องขอ (ข้อความอ้างอิง ไม่ได้เซ็น) */
+  site_requester: string | null;
   assigned_at: string;
   returned_at: string | null;
+  /** สภาพตอนรับคืนจากไซต์ */
+  return_condition: ReturnCondition | null;
+  /** IT ที่รับคืนจากไซต์ */
+  returned_by_name: string | null;
   note: string | null;
   device_name: string;
   device_type: Device["device_type"];
@@ -63,9 +80,9 @@ export type DeviceAssignmentRow = {
   model: string | null;
   serial_number: string | null;
   teamview_id: string | null;
-  employee_code: string;
-  first_name: string;
-  last_name: string;
+  employee_code: string | null;
+  first_name: string | null;
+  last_name: string | null;
   department: string | null;
   /** จับคู่จากใบขอใบไหน (null = จับคู่เองที่หน้าจับคู่) */
   request_id: number | null;
@@ -73,8 +90,8 @@ export type DeviceAssignmentRow = {
   request_type: RequestType | null;
   /** กำหนดคืน (เฉพาะการยืม) YYYY-MM-DD */
   due_date: string | null;
-  /** สถานะของผู้ถือครอง (ออกแล้ว + ยังไม่คืน = IT ต้องตามเครื่อง) */
-  employee_status: Employee["status"];
+  /** สถานะของผู้ถือครอง (ออกแล้ว + ยังไม่คืน = IT ต้องตามเครื่อง) · ไซต์งาน = null */
+  employee_status: Employee["status"] | null;
 };
 
 // ประเภทอุปกรณ์เพิ่ม/แก้ได้จากหน้า Setting จึงเป็น string ไม่ใช่รายการตายตัว
@@ -105,6 +122,8 @@ export type SettingOption = {
   /** false = ปิดใช้งาน ไม่แสดงใน dropdown (เช่น ไซต์งานที่โครงการเสร็จแล้ว) ข้อมูลเดิมยังใช้ค่านี้ได้ */
   is_active: boolean;
   usage_count: number; // จำนวนอุปกรณ์/พนักงานที่ใช้ค่านี้อยู่
+  /** LOCATION: อุปกรณ์ที่ยังอยู่ที่ไซต์ (ยังไม่รับคืน) */
+  site_devices: number;
 };
 export type DeviceStatus = "active" | "maintenance" | "inactive";
 
@@ -307,6 +326,12 @@ export const updateDueDate = (assignmentId: number, dueDate: string, reason: str
 export type AssignmentInput = {
   device_id?: number;
   employee_id?: number;
+  /** จับคู่กับไซต์งาน (แทน employee_id) */
+  site_location?: string;
+  site_spot?: string | null;
+  site_requester?: string | null;
+  /** รับคืนจากไซต์ทีละเครื่อง: สภาพตอนรับ */
+  return_condition?: ReturnCondition;
   assigned_at?: string;
   returned_at?: string | null;
   note?: string | null;
@@ -361,6 +386,12 @@ export const createAssignment = (input: AssignmentInput) =>
   send<DeviceAssignmentRow>("POST", "/assignments", input);
 export const updateAssignment = (id: number, input: AssignmentInput) =>
   send<DeviceAssignmentRow>("PATCH", `/assignments/${id}`, input);
+/** รับคืนจากไซต์หลายเครื่องพร้อมกัน (ไม่มีคนเซ็น) คืนรายการที่บันทึกแล้ว */
+export const returnFromSite = (input: {
+  site_location: string;
+  returned_at: string;
+  items: { id: number; condition: ReturnCondition }[];
+}) => send<DeviceAssignmentRow[]>("POST", "/assignments/site-return", input);
 
 export const getSettings = () => request<SettingOption[]>("/settings");
 export const createSetting = (input: {
@@ -416,6 +447,8 @@ export type DeviceScan = {
     assigned_at: string;
     due_date: string | null;
   } | null;
+  /** อยู่ที่ไซต์งาน (ทุกคนเห็น) */
+  site?: { location: string; spot: string | null; assigned_at: string } | null;
 };
 
 /** null = ยังไม่ log in (ไม่ redirect เอง ให้หน้าที่เรียกตัดสินใจ) */

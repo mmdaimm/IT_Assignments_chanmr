@@ -9,6 +9,7 @@ import {
   type DeviceAssignmentRow,
   type DeviceRequest,
   type Employee,
+  type SettingOption,
   requestDeviceIds,
 } from "@/lib/api";
 import { inputClass } from "@/components/ui/form-fields";
@@ -27,11 +28,13 @@ import {
   BORROW_BADGE,
   REQUEST_TYPE_LABEL,
   docsAllowPairing,
+  holderName,
 } from "@/lib/constants";
 import {
   PendingReturns,
   pendingReturns,
 } from "@/features/pairing/pending-returns";
+import { SitePairing } from "@/features/pairing/site-pairing";
 
 /** รายการจากใบเบิกที่เอกสารที่เซ็นยังไม่ครบ = ยังจับคู่ไม่ได้ (ใบเบิกแบบใหม่: ใบเบิกที่เซ็น · ใบเก่า: + ใบรับที่เซ็น หรือ IT ปิดใบแล้ว) */
 const docsIncomplete = (item: PairingDraftItem) => !!item.request && !docsAllowPairing(item.request);
@@ -112,10 +115,13 @@ export function PairingView({
   assignments,
   approvedRequests,
   returnRequests,
+  settings,
 }: {
   employees: Employee[];
   devices: Device[];
   assignments: DeviceAssignmentRow[];
+  /** รายชื่อไซต์งาน (สถานที่) สำหรับจับคู่กับไซต์ */
+  settings: SettingOption[];
   /** ใบเบิก/ยืมที่อนุมัติแล้วและเลือกอุปกรณ์จากคลังไว้ */
   approvedRequests: DeviceRequest[];
   /** ใบขอคืนที่อนุมัติแล้ว (รอ IT กดบันทึกคืน) */
@@ -126,6 +132,9 @@ export function PairingView({
     useServerState<DeviceAssignmentRow[]>(assignments);
   // กลับมาหน้านี้ = โหลดใบเบิกที่เพิ่งอนุมัติ/ประวัติจับคู่ล่าสุด
   useRefreshOnReturn();
+
+  // จับคู่กับพนักงาน (ตามใบขอหรือเพิ่มเอง) หรือกับไซต์งาน (ไม่มีคนเซ็นรับ)
+  const [mode, setMode] = useState<"employee" | "site">("employee");
 
   // State สำหรับค้นหาและเลือกพนักงาน (เฉพาะ ACTIVE)
   const [empSearch, setEmpSearch] = useState("");
@@ -384,6 +393,12 @@ export function PairingView({
 
   // ใบขอคืนที่อนุมัติแล้วและเครื่องยังไม่ถูกบันทึกคืน
   const returns = pendingReturns(returnRequests, latestAssignments);
+  // เครื่องที่เลือกไว้ให้ใบเบิก/ยืมที่อนุมัติแล้วและยังไม่จับคู่ (จับคู่กับไซต์ไม่ได้)
+  const reservedIds = new Set(
+    requestItems(approvedRequests, employees, devices, latestAssignments, latestAssignmentByDevice).map(
+      (i) => i.device.id,
+    ),
+  );
 
   return (
     <div className="space-y-5">
@@ -396,6 +411,42 @@ export function PairingView({
         }
       />
 
+      <div role="tablist" aria-label="จับคู่กับ" className="inline-flex rounded-lg border border-border bg-muted/40 p-1">
+        {(
+          [
+            ["employee", "จับคู่กับพนักงาน"],
+            ["site", "จับคู่กับไซต์งาน"],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={mode === value}
+            onClick={() => setMode(value)}
+            className={`rounded-md px-4 py-1.5 text-xs font-medium transition-colors ${
+              mode === value
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {mode === "site" && (
+        <SitePairing
+          devices={devices}
+          settings={settings}
+          latestByDevice={latestAssignmentByDevice}
+          reservedIds={reservedIds}
+          onSaved={async () => setLatestAssignments(await getAssignments())}
+        />
+      )}
+
+      {mode === "employee" && (
+      <>
       {/* ส่วนเครื่องมือค้นหาและเลือกจับคู่ */}
       <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
         <h2 className="mb-3 text-sm font-semibold text-foreground">
@@ -714,8 +765,9 @@ export function PairingView({
                         ) : (
                           <div>
                             <div className="font-medium text-foreground">
-                              {last.employee_code} · {last.first_name}{" "}
-                              {last.last_name}
+                              {last.site_location
+                                ? holderName(last)
+                                : `${last.employee_code} · ${holderName(last)}`}
                             </div>
                             <div
                               className={
@@ -777,6 +829,9 @@ export function PairingView({
           )}
         </div>
       </div>
+
+      </>
+      )}
 
       {/* Modal ยืนยันการจับคู่อุปกรณ์ */}
       {confirmOpen && (

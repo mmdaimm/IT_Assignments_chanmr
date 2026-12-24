@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   type DeviceAssignmentRow,
   type DueChange,
+  type ReturnCondition,
   type SettingOption,
   getDueChanges,
   updateAssignment,
@@ -23,6 +24,7 @@ import {
   LaptopIcon,
   LayersIcon,
   Link2Icon,
+  MapPinIcon,
   Undo2Icon,
   UserIcon,
 } from "@/components/ui/icons";
@@ -33,9 +35,14 @@ import { downloadXlsx, oldestFirst } from "@/lib/xlsx";
 import { ASSIGNMENT_EXPORT_COLUMNS } from "@/lib/export-columns";
 import {
   REQUEST_TYPE_LABEL,
+  RETURN_CONDITIONS,
+  SITE_BADGE,
   borrowDue,
+  holderName,
   optionValues,
+  returnConditionOf,
 } from "@/lib/constants";
+import { SiteReturnDialog } from "@/features/matched/site-return-dialog";
 import { BorrowBadge } from "@/components/ui/borrow-badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { dayFromToday, errorMessage, today } from "@/lib/utils";
@@ -68,6 +75,7 @@ const matchStatus = (d: DeviceAssignmentRow, status: string) => {
   if (status === "BORROWED") return !!borrowDue(d.due_date, d.returned_at);
   if (status === "OVERDUE") return !!borrowDue(d.due_date, d.returned_at)?.overdue;
   if (status === "LEFT") return leftUnreturned(d);
+  if (status === "SITE") return !!d.site_location && d.returned_at === null;
   return rowStatus(d) === status;
 };
 
@@ -96,6 +104,9 @@ export function MatchedView({
       d.employee_code,
       d.first_name,
       d.last_name,
+      d.site_location,
+      d.site_spot,
+      d.site_requester,
       d.note,
     ],
     filter1: (d, type) => d.device_type === type,
@@ -109,6 +120,11 @@ export function MatchedView({
   const [viewing, setViewing] = useState<DeviceAssignmentRow | null>(null);
   const [returning, setReturning] = useState<DeviceAssignmentRow | null>(null);
   const [returnDate, setReturnDate] = useState("");
+  // รับคืนจากไซต์ทีละเครื่อง: สภาพตอนรับ
+  const [returnCondition, setReturnCondition] = useState<ReturnCondition>("GOOD");
+  // รับคืนจากไซต์ทีละหลายเครื่อง
+  const [siteReturnOpen, setSiteReturnOpen] = useState(false);
+  const hasSiteDevices = assignments.some((a) => a.site_location && a.returned_at === null);
   const [returnBusy, setReturnBusy] = useState(false);
   const [returnError, setReturnError] = useState<string | null>(null);
 
@@ -163,6 +179,7 @@ export function MatchedView({
 
   const openReturn = (item: DeviceAssignmentRow) => {
     setReturnDate(maxReturnDate(item));
+    setReturnCondition("GOOD");
     setReturnError(null);
     setReturning(item);
   };
@@ -174,7 +191,10 @@ export function MatchedView({
 
     let saved: DeviceAssignmentRow;
     try {
-      saved = await updateAssignment(returning.id, { returned_at: returnDate });
+      saved = await updateAssignment(returning.id, {
+        returned_at: returnDate,
+        ...(returning.site_location && { return_condition: returnCondition }),
+      });
     } catch (err) {
       setReturnError(errorMessage(err, "บันทึกการคืนอุปกรณ์ไม่สำเร็จ"));
       setReturnBusy(false);
@@ -205,7 +225,20 @@ export function MatchedView({
           { value: "BORROWED", label: "ยืมอยู่" },
           { value: "OVERDUE", label: "เกินกำหนดคืน" },
           { value: "LEFT", label: "ออกแล้วยังไม่คืน" },
+          { value: "SITE", label: "อยู่ที่ไซต์งาน" },
         ]}
+        extraActions={
+          canManage && hasSiteDevices ? (
+            <button
+              type="button"
+              onClick={() => setSiteReturnOpen(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-violet-500/40 bg-background px-3.5 text-xs font-medium text-violet-700 transition-colors hover:bg-violet-500/10 dark:text-violet-300"
+            >
+              <Undo2Icon size={14} />
+              <span>รับคืนจากไซต์</span>
+            </button>
+          ) : undefined
+        }
         onExport={
           canManage
             ? () => downloadXlsx("ประวัติการเบิกอุปกรณ์", ASSIGNMENT_EXPORT_COLUMNS, oldestFirst(list.allRows))
@@ -220,7 +253,7 @@ export function MatchedView({
               <th className="px-4 py-3">อุปกรณ์</th>
               <th className="w-36 px-4 py-3">ประเภท</th>
               <th className="w-28 px-4 py-3">รหัสพนักงาน</th>
-              <th className="px-4 py-3">ชื่อพนักงาน</th>
+              <th className="px-4 py-3">ผู้ถือ / ไซต์งาน</th>
               <th className="w-36 px-4 py-3">แผนก</th>
               <th className="w-32 px-4 py-3 text-center">สถานะ</th>
               <th className="w-32 px-4 py-3 text-center">จัดการ</th>
@@ -239,7 +272,8 @@ export function MatchedView({
             ) : (
               list.rows.map((item, idx) => {
                 const deviceName = item.device_name;
-                const employeeFullName = `${item.first_name} ${item.last_name}`;
+                const employeeFullName = holderName(item);
+                const atSite = !!item.site_location;
                 const isActive = item.returned_at === null;
                 const status = ASSIGN_STATUS[rowStatus(item)];
                 const code = item.asset_code ?? item.serial_number;
@@ -270,13 +304,19 @@ export function MatchedView({
                       {item.device_type}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                      {item.employee_code}
+                      {item.employee_code ?? "-"}
                     </td>
                     <td className="px-4 py-3">
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-foreground">
-                        {employeeFullName}
+                        {atSite ? item.site_location : employeeFullName}
+                        {atSite && <SiteBadge />}
                         {leftUnreturned(item) && <LeftBadge />}
                       </span>
+                      {atSite && item.site_spot && (
+                        <span className="block text-[11px] text-muted-foreground">
+                          {item.site_spot}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {item.department ?? "-"}
@@ -310,7 +350,11 @@ export function MatchedView({
           accent="emerald"
           avatar={<Link2Icon size={28} />}
           title={viewing.device_name}
-          subtitle={`${viewing.first_name} ${viewing.last_name} · ${viewing.employee_code}`}
+          subtitle={
+            viewing.site_location
+              ? `${holderName(viewing)}${viewing.site_spot ? ` · ${viewing.site_spot}` : ""}`
+              : `${holderName(viewing)} · ${viewing.employee_code}`
+          }
           status={
             viewing.returned_at === null
               ? { label: "กำลังใช้งาน", dot: "bg-emerald-500" }
@@ -330,6 +374,16 @@ export function MatchedView({
                   ),
                   icon: Undo2Icon,
                 },
+                ...(viewing.return_condition
+                  ? [
+                      {
+                        label: "สภาพตอนรับคืน",
+                        value: returnConditionOf(viewing.return_condition)?.label,
+                        icon: Undo2Icon,
+                      },
+                      { label: "ผู้รับคืน", value: viewing.returned_by_name, icon: UserIcon },
+                    ]
+                  : []),
                 ...(viewing.due_date
                   ? [
                       {
@@ -410,7 +464,16 @@ export function MatchedView({
                 },
               ],
             },
-            {
+            viewing.site_location
+              ? {
+                  title: "ไซต์งาน (ไม่มีคนเซ็นรับ)",
+                  fields: [
+                    { label: "ไซต์งาน", value: viewing.site_location, icon: MapPinIcon },
+                    { label: "จุดติดตั้ง", value: viewing.site_spot, icon: MapPinIcon },
+                    { label: "ผู้ร้องขอ", value: viewing.site_requester, icon: UserIcon, wide: true },
+                  ],
+                }
+              : {
               title: "ผู้ถือครอง",
               fields: [
                 {
@@ -440,7 +503,7 @@ export function MatchedView({
             <DialogSubject
               badge={dueEditing.device_type.slice(0, 2)}
               title={dueEditing.device_name}
-              subtitle={`${dueEditing.first_name} ${dueEditing.last_name} · กำหนดคืนเดิม ${dueEditing.due_date}`}
+              subtitle={`${holderName(dueEditing)} · กำหนดคืนเดิม ${dueEditing.due_date}`}
             />
           }
           note="ระบบเก็บวันเดิม วันใหม่ เหตุผล และชื่อคุณไว้ในประวัติ"
@@ -484,8 +547,12 @@ export function MatchedView({
         <ConfirmDialog
           tone="info"
           icon={Undo2Icon}
-          title="บันทึกคืนอุปกรณ์?"
-          description="อุปกรณ์จะกลับมาพร้อมให้เบิกใช้งานได้อีกครั้ง"
+          title={returning.site_location ? "รับคืนจากไซต์งาน?" : "บันทึกคืนอุปกรณ์?"}
+          description={
+            returning.site_location
+              ? "ไม่ต้องมีคนเซ็น ระบบบันทึกชื่อคุณเป็นผู้รับคืนพร้อมสภาพเครื่อง"
+              : "อุปกรณ์จะกลับมาพร้อมให้เบิกใช้งานได้อีกครั้ง"
+          }
           subject={
             <div className="space-y-3">
               <DialogSubject
@@ -496,11 +563,21 @@ export function MatchedView({
                   .join(" · ")}
               />
               <div className="border-t border-border pt-3">
-                <DialogSubject
-                  badge={returning.first_name.slice(0, 1)}
-                  title={`${returning.first_name} ${returning.last_name}`}
-                  subtitle={`ผู้ถือครอง · ${returning.employee_code} · เบิกเมื่อ ${returning.assigned_at}`}
-                />
+                {returning.site_location ? (
+                  <DialogSubject
+                    badge="ไซต์"
+                    title={returning.site_location}
+                    subtitle={[returning.site_spot, `ติดตั้งเมื่อ ${returning.assigned_at}`]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  />
+                ) : (
+                  <DialogSubject
+                    badge={(returning.first_name ?? "").slice(0, 1)}
+                    title={holderName(returning)}
+                    subtitle={`ผู้ถือครอง · ${returning.employee_code} · เบิกเมื่อ ${returning.assigned_at}`}
+                  />
+                )}
               </div>
             </div>
           }
@@ -530,9 +607,56 @@ export function MatchedView({
               className={inputClass()}
             />
           </label>
+          {returning.site_location && (
+            <fieldset className="mt-3">
+              <legend className="mb-1.5 text-xs font-semibold text-foreground">สภาพตอนรับ</legend>
+              <div className="grid grid-cols-3 gap-2">
+                {RETURN_CONDITIONS.map((c) => (
+                  <label
+                    key={c.value}
+                    className={`cursor-pointer rounded-lg border px-3 py-2 text-xs transition-colors ${
+                      returnCondition === c.value
+                        ? `${c.tone} border-transparent font-semibold`
+                        : "border-border text-muted-foreground hover:bg-muted"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="return-condition"
+                      className="sr-only"
+                      checked={returnCondition === c.value}
+                      onChange={() => setReturnCondition(c.value)}
+                    />
+                    <span className="block">{c.label}</span>
+                    <span className="mt-0.5 block text-[10px] font-normal opacity-80">{c.hint}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
         </ConfirmDialog>
       )}
+      {siteReturnOpen && (
+        <SiteReturnDialog
+          assignments={assignments}
+          settings={settings}
+          onSaved={(saved) => {
+            setAssignments((prev) => prev.map((row) => saved.find((s) => s.id === row.id) ?? row));
+            setSiteReturnOpen(false);
+          }}
+          onClose={() => setSiteReturnOpen(false)}
+        />
+      )}
     </>
+  );
+}
+
+/** ป้ายการจับคู่กับไซต์งาน (ไม่มีคนเซ็นรับ) */
+function SiteBadge() {
+  return (
+    <span className={`inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${SITE_BADGE}`}>
+      ไซต์งาน
+    </span>
   );
 }
 

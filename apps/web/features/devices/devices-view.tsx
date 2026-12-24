@@ -41,6 +41,7 @@ import {
   ShapesIcon,
   ShieldCheckIcon,
   UserIcon,
+  MapPinIcon,
   SettingsIcon,
   TrendingUpIcon,
 } from "@/components/ui/icons";
@@ -90,6 +91,8 @@ import {
   isSoftware,
   optionValues,
   withCurrent,
+  holderName,
+  returnConditionOf,
 } from "@/lib/constants";
 import { BorrowBadge } from "@/components/ui/borrow-badge";
 import { errorMessage, nullIfBlank as nz } from "@/lib/utils";
@@ -1028,14 +1031,17 @@ export function DevicesView({
                                 className="flex items-center gap-3 bg-muted/40 px-4 py-3"
                               >
                                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground ring-1 ring-border">
-                                  <UserIcon size={16} />
+                                  {a.site_location ? <MapPinIcon size={16} /> : <UserIcon size={16} />}
                                 </div>
                                 <div className="min-w-0 flex-1">
                                   <p className="truncate text-sm font-medium text-foreground">
-                                    {a.first_name} {a.last_name}
+                                    {holderName(a)}
                                   </p>
                                   <p className="truncate text-xs text-muted-foreground">
-                                    {[a.employee_code, a.department]
+                                    {(a.site_location
+                                      ? [a.site_spot, a.site_requester && `ผู้ขอ ${a.site_requester}`]
+                                      : [a.employee_code, a.department]
+                                    )
                                       .filter(Boolean)
                                       .join(" · ")}
                                   </p>
@@ -1053,7 +1059,11 @@ export function DevicesView({
                                       />
                                     </>
                                   ) : (
-                                    <p>คืน {a.returned_at}</p>
+                                    <p>
+                                      คืน {a.returned_at}
+                                      {a.return_condition &&
+                                        ` · ${returnConditionOf(a.return_condition)?.label}`}
+                                    </p>
                                   )}
                                 </div>
                               </li>

@@ -374,11 +374,33 @@ export function SettingView({
                             <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
                             {o.is_active ? "ใช้งานอยู่" : "ปิดโครงการแล้ว"}
                           </span>
+                          {/* ปิดโครงการแล้วแต่ยังมีอุปกรณ์ค้างที่ไซต์ = ต้องรับคืน */}
+                          {o.site_devices > 0 && (
+                            <span
+                              className={`mt-1 block text-2xs ${
+                                o.is_active
+                                  ? "text-muted-foreground"
+                                  : "font-medium text-amber-700 dark:text-amber-400"
+                              }`}
+                            >
+                              {o.is_active
+                                ? `อุปกรณ์ที่ไซต์ ${o.site_devices} เครื่อง`
+                                : `ยังมีอุปกรณ์ค้าง ${o.site_devices} เครื่อง รับคืนได้ที่หน้าหลัก`}
+                            </span>
+                          )}
                         </td>
                       )}
                       <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">
                         {o.usage_count > 0
-                          ? `${o.usage_count} ${category.usedIn}`
+                          ? hasStatus && o.site_devices > 0
+                            ? [
+                                o.usage_count - o.site_devices > 0 &&
+                                  `${o.usage_count - o.site_devices} ${category.usedIn}`,
+                                `อุปกรณ์ ${o.site_devices} เครื่อง`,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")
+                            : `${o.usage_count} ${category.usedIn}`
                           : "-"}
                       </td>
                       <td className="px-4 py-2.5">
@@ -494,11 +516,17 @@ export function SettingView({
                     </label>
                   ))}
                 </div>
-                {!editIsActive && editing.usage_count > 0 && (
+                {!editIsActive && editing.usage_count - editing.site_devices > 0 && (
                   <p className="mt-2 text-2xs text-muted-foreground">
-                    พนักงาน {editing.usage_count} คนที่อยู่สถานที่นี้ยังแสดงสถานที่เดิม
+                    พนักงาน {editing.usage_count - editing.site_devices} คนที่อยู่สถานที่นี้ยังแสดงสถานที่เดิม
                     คนที่ยังทำงานอยู่จะขึ้นแจ้งเตือนในหน้ารายชื่อพนักงานให้แก้ไขสถานที่ใหม่
                     คนที่ลาออกแล้วคงสถานที่เดิมไว้
+                  </p>
+                )}
+                {!editIsActive && editing.site_devices > 0 && (
+                  <p className="mt-2 text-2xs text-amber-700 dark:text-amber-400">
+                    ยังมีอุปกรณ์ที่ไซต์นี้ {editing.site_devices} เครื่อง เมื่อได้รับของกลับมาแล้ว
+                    กด &quot;รับคืนจากไซต์&quot; ที่หน้าหลัก
                   </p>
                 )}
               </div>

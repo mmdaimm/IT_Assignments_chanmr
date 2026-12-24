@@ -2,9 +2,11 @@ import type {
   Accessory,
   ActivityAction,
   Device,
+  DeviceAssignmentRow,
   DeviceRequest,
   Employee,
   ReceiptResult,
+  ReturnCondition,
   RequestStatus,
   RequestType,
   SettingCategory,
@@ -382,6 +384,47 @@ export const BORROW_BADGE = {
   ok: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   overdue: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
 };
+
+/* ------------------------------ ไซต์งาน ------------------------------ */
+
+/** สภาพตอนรับคืนจากไซต์ (ตรงกับ API: ชำรุด = เครื่องเป็นส่งซ่อม · สูญหาย = ปลดระวาง) */
+export const RETURN_CONDITIONS: {
+  value: ReturnCondition;
+  label: string;
+  hint: string;
+  tone: string;
+}[] = [
+  {
+    value: "GOOD",
+    label: "ปกติ",
+    hint: "เครื่องกลับเข้าคลัง พร้อมให้เบิก",
+    tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  },
+  {
+    value: "DAMAGED",
+    label: "ชำรุด",
+    hint: "เครื่องเปลี่ยนเป็นส่งซ่อม",
+    tone: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  },
+  {
+    value: "LOST",
+    label: "สูญหาย",
+    hint: "เครื่องเปลี่ยนเป็นปลดระวาง",
+    tone: "bg-rose-500/10 text-rose-700 dark:text-rose-400",
+  },
+];
+export const returnConditionOf = (value: ReturnCondition | null) =>
+  RETURN_CONDITIONS.find((c) => c.value === value);
+
+/** สีป้าย "ไซต์งาน" */
+export const SITE_BADGE = "bg-violet-500/10 text-violet-700 dark:text-violet-300";
+
+type Holder = Pick<DeviceAssignmentRow, "site_location" | "first_name" | "last_name">;
+/** ชื่อผู้ถือ: ชื่อพนักงาน หรือ "ไซต์ ..." */
+export const holderName = (a: Holder) =>
+  a.site_location
+    ? `ไซต์ ${a.site_location}`
+    : `${a.first_name ?? ""} ${a.last_name ?? ""}`.trim();
 
 export const ACCESSORIES: { value: Accessory; label: string }[] = [
   { value: "ADAPTER", label: "Adapter" },

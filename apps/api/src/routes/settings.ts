@@ -101,9 +101,17 @@ const MANAGER_LOCK_MSG = `แผนก "${MANAGER_DEPARTMENT}" เป็นแ�
 
 const usageKey = (category: string, value: string) => `${category}\u0000${value.toLowerCase()}`;
 
-const countUsage = (category: Category, value: string) => {
+/** อุปกรณ์ที่ยังอยู่ที่ไซต์ (จับคู่กับไซต์และยังไม่รับคืน) */
+const SITE_DEVICES_SQL =
+  'SELECT site_location AS value, COUNT(*) AS n FROM device_assignments WHERE site_location IS NOT NULL AND returned_at IS NULL';
+const countSiteDevices = (value: string) =>
+  count(`SELECT COUNT(*) AS n FROM device_assignments WHERE site_location = ? AND returned_at IS NULL`, [value]);
+
+/** จำนวนข้อมูลที่ใช้ค่านี้ (สถานที่: พนักงาน + อุปกรณ์ที่ยังอยู่ที่ไซต์ ลบไม่ได้จนกว่าจะรับคืนหมด) */
+const countUsage = async (category: Category, value: string) => {
   const { table, column } = CATEGORIES[category];
-  return count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?${andUsageScope(category)}`, [value]);
+  const n = await count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?${andUsageScope(category)}`, [value]);
+  return category === 'LOCATION' ? n + (await countSiteDevices(value)) : n;
 };
 
 // ตัดช่องว่างหัวท้าย ถ้าเหลือแต่ช่องว่างถือว่าไม่ได้กรอก
@@ -130,6 +138,7 @@ const toOption = async (o: {
   is_software: Boolean(o.is_software),
   is_active: Boolean(o.is_active),
   usage_count: await countUsage(o.category, o.value),
+  site_devices: o.category === 'LOCATION' ? await countSiteDevices(o.value) : 0,
 });
 
 const settingsRoutes: FastifyPluginAsync = async (app) => {
@@ -151,6 +160,9 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
         for (const r of rows) usage.set(usageKey(category, r.value), Number(r.n));
       }),
     );
+    const siteDevices = new Map<string, number>();
+    const [sites] = await pool.query<RowDataPacket[]>(`${SITE_DEVICES_SQL} GROUP BY site_location`);
+    for (const r of sites) siteDevices.set(usageKey('LOCATION', r.value), Number(r.n));
 
     return options.map((o) => ({
       id: o.id,
@@ -160,7 +172,10 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
       spec_group: o.spec_group,
       is_software: Boolean(o.is_software),
       is_active: Boolean(o.is_active),
-      usage_count: usage.get(usageKey(o.category, o.value)) ?? 0,
+      usage_count:
+        (usage.get(usageKey(o.category, o.value)) ?? 0) + (siteDevices.get(usageKey(o.category, o.value)) ?? 0),
+      // สถานที่: อุปกรณ์ที่ยังอยู่ที่ไซต์ (ปิดโครงการแล้วยังเหลือ = ต้องรับคืน)
+      site_devices: siteDevices.get(usageKey(o.category, o.value)) ?? 0,
     }));
   });
 
@@ -264,6 +279,13 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
             `UPDATE ${table} SET ${column} = ? WHERE ${column} = ?${andScope(current.category)}`,
             [value, current.value],
           );
+          // สถานที่: ชื่อไซต์ในการจับคู่กับไซต์ (รวมประวัติที่รับคืนแล้ว) เปลี่ยนตาม
+          if (current.category === 'LOCATION') {
+            await conn.execute('UPDATE device_assignments SET site_location = ? WHERE site_location = ?', [
+              value,
+              current.value,
+            ]);
+          }
         }
         return {
           id: current.id,

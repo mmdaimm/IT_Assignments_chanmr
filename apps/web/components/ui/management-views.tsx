@@ -33,6 +33,7 @@ export function FilterToolbarCard({
   onOpenAdd,
   onImport,
   onExport,
+  extraActions,
 }: {
   query: string;
   onQueryChange: (val: string) => void;
@@ -52,9 +53,11 @@ export function FilterToolbarCard({
   onImport?: () => void;
   /** ส่งออกรายการที่กรองอยู่เป็น Excel (ไม่ส่ง = ไม่มีปุ่ม) */
   onExport?: () => void;
+  /** ปุ่มเพิ่มเติมของหน้านั้น ๆ วางก่อนปุ่มเพิ่ม/นำเข้า/ส่งออก */
+  extraActions?: React.ReactNode;
 }) {
   // ปุ่มจัดการ (เพิ่ม/นำเข้า/ส่งออก) อยู่บนหัวการ์ด แถวค้นหาเหลือแค่ช่องค้นหา ตัวกรอง และปุ่มค้นหา
-  const hasActions = Boolean(onOpenAdd || onImport || onExport);
+  const hasActions = Boolean(onOpenAdd || onImport || onExport || extraActions);
   const fieldClass =
     "h-10 w-full rounded-lg border border-border bg-background text-[13px] text-foreground outline-none transition-colors focus:border-primary";
   return (
@@ -63,6 +66,7 @@ export function FilterToolbarCard({
         <h2 className="text-sm font-semibold text-foreground">เครื่องมือค้นหา</h2>
         {hasActions && (
           <div className="flex flex-wrap items-center gap-2">
+            {extraActions}
             {onOpenAdd && (
               <button
                 type="button"

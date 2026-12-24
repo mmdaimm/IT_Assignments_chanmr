@@ -12,6 +12,8 @@ import {
   ACCESSORIES,
   RECEIPT_RESULTS,
   borrowDue,
+  holderName,
+  returnConditionOf,
   ACTIVITY_ACTION_LABEL,
   DEVICE_STATUS_LABEL,
   DOC_STATUS_LABEL,
@@ -31,9 +33,6 @@ export function htmlToText(html: string | null): string {
   const doc = new DOMParser().parseFromString(withBreaks, "text/html");
   return (doc.body.textContent ?? "").replace(/\n{2,}/g, "\n").trim();
 }
-
-const fullName = (r: { first_name: string; last_name: string }) =>
-  `${r.first_name} ${r.last_name}`.trim();
 
 export const DEVICE_EXPORT_COLUMNS: XlsxColumn<Device>[] = [
   { header: "ID", value: (d) => d.id, width: 6 },
@@ -77,7 +76,10 @@ export const EMPLOYEE_EXPORT_COLUMNS: XlsxColumn<Employee>[] = [
 
 export const ASSIGNMENT_EXPORT_COLUMNS: XlsxColumn<DeviceAssignmentRow>[] = [
   { header: "รหัสพนักงาน", value: (a) => a.employee_code },
-  { header: "ชื่อ-นามสกุล", value: (a) => fullName(a) },
+  { header: "ชื่อ-นามสกุล", value: (a) => (a.site_location ? null : holderName(a)) },
+  { header: "ไซต์งาน", value: (a) => a.site_location },
+  { header: "จุดติดตั้ง", value: (a) => a.site_spot },
+  { header: "ผู้ร้องขอ (ไซต์)", value: (a) => a.site_requester },
   { header: "แผนก", value: (a) => a.department },
   { header: "รหัสทรัพย์สิน", value: (a) => a.asset_code },
   { header: "อุปกรณ์", value: (a) => getDeviceDisplayName(a) },
@@ -90,6 +92,8 @@ export const ASSIGNMENT_EXPORT_COLUMNS: XlsxColumn<DeviceAssignmentRow>[] = [
   { header: "วันที่คืน", value: (a) => a.returned_at, width: 12 },
   { header: "กำหนดคืน (ยืม)", value: (a) => a.due_date, width: 12 },
   { header: "สถานะ", value: (a) => (a.returned_at ? "คืนแล้ว" : "กำลังใช้งาน") },
+  { header: "สภาพตอนรับคืน", value: (a) => returnConditionOf(a.return_condition)?.label },
+  { header: "ผู้รับคืน", value: (a) => a.returned_by_name },
   {
     header: "เกินกำหนดคืน",
     value: (a) =>
