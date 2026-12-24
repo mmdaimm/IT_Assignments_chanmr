@@ -18,7 +18,7 @@ import {
   type SettingOption,
 } from "@/lib/api";
 import {
-  EMPLOYEE_STATUS_DOT,
+  EMPLOYEE_STATUS_BADGE,
   EMPLOYEE_STATUS_LABEL,
   optionValues,
   withCurrent,
@@ -36,6 +36,7 @@ import {
   RichContent,
 } from "@/components/ui/detail-dialog";
 import { BorrowBadge } from "@/components/ui/borrow-badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { ReturnBadge } from "@/components/ui/return-badge";
 import {
   BriefcaseIcon,
@@ -128,198 +129,204 @@ export function ProfileView({
   };
 
   const fullName = `${profile.first_name} ${profile.last_name}`;
+  const borrowed = profile.devices.filter((d) => d.due_date).length;
 
   return (
-    <div className="space-y-5">
-      {/* ---------------------------- หัวโปรไฟล์ ---------------------------- */}
-      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-        <div className="h-20 bg-gradient-to-br from-indigo-500/25 via-indigo-500/10 to-transparent" />
-        <div className="-mt-10 flex flex-wrap items-end gap-4 px-6 pb-5">
+    <div className="grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]">
+      {/* ------------------------- การ์ดโปรไฟล์ (ซ้าย) ------------------------ */}
+      <aside className="overflow-hidden rounded-2xl border border-border bg-card shadow-card lg:sticky lg:top-[92px]">
+        <div className="h-24 bg-gradient-to-br from-primary/30 via-primary/10 to-emerald-400/10" />
+        <div className="-mt-12 flex flex-col items-center px-6 pb-6 text-center">
           {profile.line_picture_url ? (
             // รูปโปรไฟล์จาก LINE (โดเมนภายนอก)
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={profile.line_picture_url}
               alt=""
-              className="h-20 w-20 rounded-2xl object-cover shadow-lg ring-4 ring-card"
+              className="h-24 w-24 rounded-full object-cover shadow-lg ring-4 ring-card"
             />
           ) : (
-            <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-500 text-3xl font-semibold text-white shadow-lg ring-4 ring-card">
+            <div className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 text-4xl font-semibold text-white shadow-lg ring-4 ring-card">
               {profile.first_name.slice(0, 1)}
             </div>
           )}
-          <div className="min-w-0 flex-1 pb-1">
-            <h2 className="truncate text-xl font-semibold tracking-tight text-foreground">
-              {fullName}
-            </h2>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              <span>
-                {[profile.employee_code, profile.department]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
-                <span
-                  className={`h-2 w-2 rounded-full ${EMPLOYEE_STATUS_DOT[profile.status].split(" ")[0]}`}
-                />
-                {EMPLOYEE_STATUS_LABEL[profile.status]}
-              </span>
-              {profile.line_display_name && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#06C755]/10 px-2.5 py-0.5 text-xs font-medium text-[#06A846]">
-                  LINE · {profile.line_display_name}
-                </span>
-              )}
-            </div>
+          <h2 className="mt-4 text-lg font-semibold tracking-tight text-foreground">
+            {fullName}
+          </h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {profile.department ?? "ไม่ระบุแผนก"}
+          </p>
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-1 font-mono text-[11px] font-medium text-foreground">
+              {profile.employee_code}
+            </span>
+            <StatusBadge
+              label={EMPLOYEE_STATUS_LABEL[profile.status]}
+              tone={EMPLOYEE_STATUS_BADGE[profile.status]}
+            />
           </div>
         </div>
-      </section>
 
-      {/* --------------------------- ข้อมูลส่วนตัว --------------------------- */}
-      <section className="rounded-2xl border border-border bg-card shadow-card">
-        <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-4">
-          <h3 className="text-sm font-semibold text-foreground">ข้อมูลส่วนตัว</h3>
-          {!editing && (
-            <button
-              type="button"
-              onClick={startEdit}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-            >
-              <PencilIcon size={14} />
-              แก้ไขข้อมูล
-            </button>
-          )}
+        {/* ตัวเลขสรุป */}
+        <div className="grid grid-cols-2 divide-x divide-border border-y border-border">
+          <Stat value={profile.devices.length} label="อุปกรณ์ที่ถืออยู่" />
+          <Stat value={borrowed} label="กำลังยืม" />
         </div>
 
-        {editing ? (
-          <form onSubmit={handleSave} className="space-y-4 px-6 py-5">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="ชื่อจริง" required>
-                <TextInput required maxLength={100} {...field("first_name")} />
-              </Field>
-              <Field label="นามสกุล" required>
-                <TextInput required maxLength={100} {...field("last_name")} />
-              </Field>
-              {/* แผนกเป็นตัวกำหนดสิทธิ์ แก้เองไม่ได้ ต้องให้แผนก IT แก้ในหน้ารายชื่อพนักงาน */}
-              <Field label="แผนก" hint="เปลี่ยนแผนกได้โดยติดต่อแผนก IT">
-                <TextInput
-                  value={profile.department ?? "-"}
-                  disabled
-                  readOnly
-                />
-              </Field>
-              <Field label="สถานที่ทำงาน">
-                <SelectInput
-                  {...field("location")}
-                  placeholder="- เลือกสถานที่ -"
-                  options={withCurrent(locations, form.location)}
-                />
-              </Field>
-              <Field label="เบอร์โทร">
-                <TextInput
-                  type="tel"
-                  inputMode="tel"
-                  maxLength={20}
-                  placeholder="081-234-5678"
-                  {...field("phone")}
-                />
-              </Field>
-              <Field label="อีเมล">
-                <TextInput
-                  type="email"
-                  maxLength={255}
-                  placeholder="name@company.co.th"
-                  {...field("email")}
-                />
-              </Field>
+        {/* ช่องทางติดต่อ */}
+        <ul className="space-y-3 px-6 py-5 text-sm">
+          <ContactItem icon={PhoneIcon} value={profile.phone} href={profile.phone && `tel:${profile.phone}`} />
+          <ContactItem icon={MailIcon} value={profile.email} href={profile.email && `mailto:${profile.email}`} />
+          <ContactItem icon={MapPinIcon} value={profile.location} />
+        </ul>
+
+        {/* บัญชี LINE */}
+        <div className="border-t border-border px-6 py-4">
+          {profile.line_display_name ? (
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#06C755]/10 text-[#06A846]">
+                <Link2Icon size={16} />
+              </span>
+              <div className="min-w-0 text-left">
+                <p className="truncate text-sm font-medium text-foreground">
+                  {profile.line_display_name}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  เชื่อมต่อ LINE แล้ว
+                  {profile.line_linked_at && ` · ${profile.line_linked_at.slice(0, 10)}`}
+                </p>
+              </div>
             </div>
-
-            {/* ช่องที่แก้เองไม่ได้ */}
-            <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <LockIcon size={12} />
-              รหัสพนักงาน สถานะ และบัญชี LINE แก้ไขได้เฉพาะทีม IT
-            </p>
-
-            <FormError>{error}</FormError>
-
-            <div className="flex justify-end gap-2 border-t border-border pt-4">
-              <button
-                type="button"
-                onClick={() => setEditing(false)}
-                disabled={saving}
-                className="h-9 rounded-lg border border-border px-3.5 text-xs font-medium text-foreground hover:bg-muted"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="submit"
-                disabled={
-                  saving || !form.first_name.trim() || !form.last_name.trim()
-                }
-                className="h-9 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <dl className="grid gap-3 px-6 py-5 sm:grid-cols-2">
-            <InfoItem
-              icon={HashIcon}
-              label="รหัสพนักงาน"
-              value={profile.employee_code}
-              locked
-            />
-            <InfoItem icon={UserIcon} label="ชื่อ-นามสกุล" value={fullName} />
-            <InfoItem
-              icon={BriefcaseIcon}
-              label="แผนก"
-              value={profile.department}
-            />
-            <InfoItem
-              icon={MapPinIcon}
-              label="สถานที่ทำงาน"
-              value={profile.location}
-            />
-            <InfoItem icon={PhoneIcon} label="เบอร์โทร" value={profile.phone} />
-            <InfoItem icon={MailIcon} label="อีเมล" value={profile.email} />
-            <InfoItem
-              icon={Link2Icon}
-              label="บัญชี LINE"
-              value={
-                profile.line_display_name &&
-                `${profile.line_display_name}${profile.line_linked_at ? ` (ผูกเมื่อ ${profile.line_linked_at.slice(0, 10)})` : ""}`
-              }
-              locked
-            />
-          </dl>
-        )}
-      </section>
-
-      {/* ------------------------- อุปกรณ์ที่ถืออยู่ ------------------------- */}
-      <section className="rounded-2xl border border-border bg-card shadow-card">
-        <div className="border-b border-border px-6 py-4">
-          <h3 className="text-sm font-semibold text-foreground">
-            อุปกรณ์ที่ถืออยู่ ({profile.devices.length})
-          </h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            กดที่อุปกรณ์เพื่อดูรายละเอียดและรูป · ข้อมูลอุปกรณ์แก้ไขไม่ได้
-            หากข้อมูลไม่ถูกต้องกรุณาติดต่อทีม IT
-          </p>
-        </div>
-        <div className="space-y-2 px-6 py-5">
-          {profile.devices.length === 0 ? (
-            <DetailEmpty>ยังไม่มีอุปกรณ์ที่ถืออยู่</DetailEmpty>
           ) : (
-            profile.devices.map((d) => (
-              <DeviceRow
-                key={d.assignment_id}
-                device={d}
-                onOpen={() => setViewing(d)}
-              />
-            ))
+            <p className="text-xs text-muted-foreground">ยังไม่ได้เชื่อมต่อบัญชี LINE</p>
           )}
         </div>
-      </section>
+      </aside>
+
+      <div className="min-w-0 space-y-5">
+        {/* --------------------------- ข้อมูลส่วนตัว --------------------------- */}
+        <section className="rounded-2xl border border-border bg-card shadow-card">
+          <SectionHeader
+            title="ข้อมูลส่วนตัว"
+            description={
+              editing
+                ? "แก้ไขข้อมูลแล้วกดบันทึก"
+                : "ข้อมูลนี้ใช้ในใบขออุปกรณ์และการติดต่อจากฝ่าย IT"
+            }
+            action={
+              !editing && (
+                <button
+                  type="button"
+                  onClick={startEdit}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                >
+                  <PencilIcon size={14} />
+                  แก้ไขข้อมูล
+                </button>
+              )
+            }
+          />
+
+          {editing ? (
+            <form onSubmit={handleSave} className="space-y-5 px-6 py-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="ชื่อจริง" required>
+                  <TextInput required maxLength={100} {...field("first_name")} />
+                </Field>
+                <Field label="นามสกุล" required>
+                  <TextInput required maxLength={100} {...field("last_name")} />
+                </Field>
+                <Field label="เบอร์โทร">
+                  <TextInput
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={20}
+                    placeholder="081-234-5678"
+                    {...field("phone")}
+                  />
+                </Field>
+                <Field label="อีเมล">
+                  <TextInput
+                    type="email"
+                    maxLength={255}
+                    placeholder="name@company.co.th"
+                    {...field("email")}
+                  />
+                </Field>
+                <Field label="สถานที่ทำงาน">
+                  <SelectInput
+                    {...field("location")}
+                    placeholder="- เลือกสถานที่ -"
+                    options={withCurrent(locations, form.location)}
+                  />
+                </Field>
+                {/* แผนกเป็นตัวกำหนดสิทธิ์ แก้เองไม่ได้ ต้องให้แผนก IT แก้ในหน้ารายชื่อพนักงาน */}
+                <Field label="แผนก" hint="เปลี่ยนแผนกได้โดยติดต่อแผนก IT">
+                  <TextInput value={profile.department ?? "-"} disabled readOnly />
+                </Field>
+              </div>
+
+              <p className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
+                <LockIcon size={12} className="shrink-0" />
+                รหัสพนักงาน แผนก สถานะ และบัญชี LINE แก้ไขได้เฉพาะฝ่าย IT
+              </p>
+
+              <FormError>{error}</FormError>
+
+              <div className="flex justify-end gap-2 border-t border-border pt-4">
+                <button
+                  type="button"
+                  onClick={() => setEditing(false)}
+                  disabled={saving}
+                  className="h-9 rounded-lg border border-border px-3.5 text-xs font-medium text-foreground hover:bg-muted"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || !form.first_name.trim() || !form.last_name.trim()}
+                  className="h-9 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {saving ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <dl className="grid px-6 py-2 sm:grid-cols-2 sm:gap-x-8">
+              <InfoItem icon={UserIcon} label="ชื่อ-นามสกุล" value={fullName} />
+              <InfoItem icon={HashIcon} label="รหัสพนักงาน" value={profile.employee_code} locked />
+              <InfoItem icon={PhoneIcon} label="เบอร์โทร" value={profile.phone} />
+              <InfoItem icon={MailIcon} label="อีเมล" value={profile.email} />
+              <InfoItem icon={MapPinIcon} label="สถานที่ทำงาน" value={profile.location} />
+              <InfoItem icon={BriefcaseIcon} label="แผนก" value={profile.department} locked />
+            </dl>
+          )}
+        </section>
+
+        {/* ------------------------- อุปกรณ์ที่ถืออยู่ ------------------------- */}
+        <section className="rounded-2xl border border-border bg-card shadow-card">
+          <SectionHeader
+            title={
+              <>
+                อุปกรณ์ที่ถืออยู่
+                <span className="ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/10 px-1.5 text-[11px] font-semibold text-primary">
+                  {profile.devices.length}
+                </span>
+              </>
+            }
+            description="กดที่อุปกรณ์เพื่อดูรายละเอียดและรูป หากข้อมูลไม่ถูกต้องกรุณาติดต่อฝ่าย IT"
+          />
+          <div className="space-y-2 px-6 py-5">
+            {profile.devices.length === 0 ? (
+              <DetailEmpty>ยังไม่มีอุปกรณ์ที่ถืออยู่</DetailEmpty>
+            ) : (
+              profile.devices.map((d) => (
+                <DeviceRow key={d.assignment_id} device={d} onOpen={() => setViewing(d)} />
+              ))
+            )}
+          </div>
+        </section>
+      </div>
 
       {viewing && (
         <DeviceDetailDialog device={viewing} onClose={() => setViewing(null)} />
@@ -329,6 +336,62 @@ export function ProfileView({
 }
 
 /* --------------------------------- ชิ้นส่วน -------------------------------- */
+
+function SectionHeader({
+  title,
+  description,
+  action,
+}: {
+  title: ReactNode;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3 border-b border-border px-6 py-4">
+      <div className="min-w-0">
+        <h3 className="flex items-center text-sm font-semibold text-foreground">{title}</h3>
+        {description && (
+          <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+        )}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function Stat({ value, label }: { value: number; label: string }) {
+  return (
+    <div className="px-4 py-3 text-center">
+      <p className="text-xl font-semibold tabular-nums text-foreground">{value}</p>
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
+function ContactItem({
+  icon: Icon,
+  value,
+  href,
+}: {
+  icon: ComponentType<IconProps>;
+  value: string | null;
+  href?: string | null;
+}) {
+  return (
+    <li className="flex items-center gap-3">
+      <Icon size={15} className="shrink-0 text-muted-foreground" />
+      {!value ? (
+        <span className="text-muted-foreground">-</span>
+      ) : href ? (
+        <a href={href} className="min-w-0 truncate text-foreground hover:text-primary hover:underline">
+          {value}
+        </a>
+      ) : (
+        <span className="min-w-0 truncate text-foreground">{value}</span>
+      )}
+    </li>
+  );
+}
 
 function InfoItem({
   icon: Icon,
@@ -343,17 +406,17 @@ function InfoItem({
   locked?: boolean;
 }) {
   return (
-    <div className="flex gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3">
-      <Icon size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
+    <div className="flex gap-3 border-b border-border/70 py-3.5 last:border-b-0 sm:[&:nth-last-child(2):nth-child(odd)]:border-b-0">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+        <Icon size={15} />
+      </span>
       <div className="min-w-0 flex-1">
-        <dt className="flex items-center gap-1 text-xs text-muted-foreground">
+        <dt className="flex items-center gap-1 text-[11px] text-muted-foreground">
           {label}
-          {locked && <LockIcon size={11} aria-label="แก้ไขได้เฉพาะทีม IT" />}
+          {locked && <LockIcon size={10} aria-label="แก้ไขได้เฉพาะฝ่าย IT" />}
         </dt>
         <dd className="mt-0.5 break-words text-sm font-medium text-foreground">
-          {value || (
-            <span className="font-normal text-muted-foreground">-</span>
-          )}
+          {value || <span className="font-normal text-muted-foreground">-</span>}
         </dd>
       </div>
     </div>
