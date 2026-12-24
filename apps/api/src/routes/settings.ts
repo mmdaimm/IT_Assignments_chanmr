@@ -44,6 +44,16 @@ const andScope = (category: Category) => {
   return scope ? ` AND ${scope}` : '';
 };
 
+/**
+ * เงื่อนไขเพิ่มเฉพาะตอนนับการใช้งาน (ไม่ใช้ตอนเปลี่ยนชื่อ)
+ * แผนก: นับเฉพาะคนที่ยังทำงานอยู่ คนที่ลาออกแล้วคงชื่อแผนกเดิมไว้เป็นประวัติ ไม่กันการลบแผนก
+ */
+const USAGE_SCOPE: Partial<Record<Category, string>> = {
+  DEPARTMENT: "status = 'ACTIVE'",
+};
+const andUsageScope = (category: Category) =>
+  andScope(category) + (USAGE_SCOPE[category] ? ` AND ${USAGE_SCOPE[category]}` : '');
+
 type Category = keyof typeof CATEGORIES;
 
 /**
@@ -93,7 +103,7 @@ const usageKey = (category: string, value: string) => `${category}\u0000${value.
 
 const countUsage = (category: Category, value: string) => {
   const { table, column } = CATEGORIES[category];
-  return count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?${andScope(category)}`, [value]);
+  return count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?${andUsageScope(category)}`, [value]);
 };
 
 // ตัดช่องว่างหัวท้าย ถ้าเหลือแต่ช่องว่างถือว่าไม่ได้กรอก
@@ -136,7 +146,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
         const { table, column } = CATEGORIES[category];
         const [rows] = await pool.query<RowDataPacket[]>(
           `SELECT ${column} AS value, COUNT(*) AS n FROM ${table}
-           WHERE ${column} IS NOT NULL${andScope(category)} GROUP BY ${column}`,
+           WHERE ${column} IS NOT NULL${andUsageScope(category)} GROUP BY ${column}`,
         );
         for (const r of rows) usage.set(usageKey(category, r.value), Number(r.n));
       }),
