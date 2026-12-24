@@ -585,6 +585,14 @@ export function EmployeesView({
                 </span>
               )}
             </div>
+            {/* เปลี่ยนเป็นลาออก: API ยกเลิกงานค้างให้อัตโนมัติ (lib/employee-leave.ts ของ API) */}
+            {editing?.status === "ACTIVE" && form.status === "INACTIVE" && (
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                เมื่อบันทึก ใบขอที่ยังไม่เสร็จ ใบโอนย้ายที่พนักงานคนนี้เป็นผู้รับ
+                และคำขอขยายเวลายืม จะถูกยกเลิกอัตโนมัติ
+                อุปกรณ์ที่ยังถืออยู่ให้บันทึกคืนที่หน้าหลัก
+              </p>
+            )}
 
             <FormSection icon={UserIcon} title="ข้อมูลพนักงาน">
               <Field label="รหัสพนักงาน" required>

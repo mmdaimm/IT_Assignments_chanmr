@@ -10,6 +10,7 @@ import { createBody, idParams, nullableText, patchBody, text } from '../lib/sche
 import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
 import { cleanBody } from '../lib/text';
 import { assertContactUnique } from '../lib/contact';
+import { cancelOpenWork, handOverIssuedRequests, notifyTransfersCancelled } from '../lib/employee-leave';
 import { MANAGER_DEPARTMENT, canManage, endAllSessions, type SessionUser } from '../lib/auth';
 
 type EmployeeInput = {
@@ -191,14 +192,28 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
       const leavesManagers =
         body.status === 'INACTIVE' ||
         (body.department !== undefined && body.department?.toUpperCase() !== MANAGER_DEPARTMENT);
-      await withTransaction(async (conn) => {
+      const cancelledTransfers = await withTransaction(async (conn) => {
         if (leavesManagers) await assertNotLastManager(conn, id);
+        const [before] = await conn.query<RowDataPacket[]>(
+          'SELECT status, department FROM employees WHERE id = ? FOR UPDATE',
+          [id],
+        );
+        if (!before[0]) throw notFound('ไม่พบพนักงาน');
         await assertContactUnique(conn, body, id, true);
         const found = await updateRow('employees', id, body, COLUMNS, conn).catch((err) =>
           rethrowDbError(err, DB_MESSAGES),
         );
         if (found === 0) throw notFound('ไม่พบพนักงาน');
+
+        const wasActive = before[0].status === 'ACTIVE';
+        const wasIT = String(before[0].department ?? '').trim().toUpperCase() === MANAGER_DEPARTMENT;
+        const leaving = wasActive && body.status === 'INACTIVE';
+        // คน IT ออกจากแผนก IT: ใบที่ออกไว้ให้คนที่ทำรายการรับต่อ
+        if (wasIT && leavesManagers) await handOverIssuedRequests(conn, id, req.user ?? null);
+        // ลาออก: ยกเลิกใบขอและคำขอขยายเวลาที่ค้างอยู่
+        return leaving ? cancelOpenWork(conn, id, req.user ?? null) : [];
       });
+      await notifyTransfersCancelled(cancelledTransfers, req.user?.id);
       return findEmployee(id);
     },
   );
