@@ -389,6 +389,8 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
           if (body.request_id || body.due_date) {
             throw badRequest('การจับคู่กับไซต์งานไม่มีใบขอหรือกำหนดคืน');
           }
+          // รับคืนต้องผ่านการรับคืนจากไซต์ (เก็บสภาพและ IT ที่รับ)
+          if (body.returned_at) throw badRequest('จับคู่กับไซต์งานแล้วค่อยรับคืนจากไซต์ ใส่วันที่คืนตอนจับคู่ไม่ได้');
           await assertAssignable(conn, deviceId);
           await assertNotReserved(conn, deviceId);
           const site = await activeSite(conn, body.site_location!);
@@ -474,11 +476,22 @@ const assignmentsRoutes: FastifyPluginAsync = async (app) => {
       if (returnedAt && (body.assigned_at || body.returned_at)) {
         assertReturnedAt(assignedAt, returnedAt);
       }
-      const siteReturn = isSite && !current.returned_at && !!body.returned_at;
+      const returning = !current.returned_at && !!body.returned_at;
+      const siteReturn = isSite && returning;
       // ตรวจเฉพาะตอนเปลี่ยนอุปกรณ์หรือพนักงาน ส่วนการบันทึกคืน (returned_at) ต้องทำได้เสมอ
       // แม้พนักงานจะลาออกหรืออุปกรณ์ส่งซ่อมไปแล้ว
       await withTransaction(async (conn) => {
-        if (siteReturn) await conn.query('SELECT id FROM devices WHERE id = ? FOR UPDATE', [current.device_id]);
+        if (returning) {
+          // ล็อกอุปกรณ์ก่อนรายการ (ลำดับเดียวกับรับคืนทั้งชุด) แล้วตรวจซ้ำ กัน IT 2 คนรับคืนรายการเดียวกันพร้อมกัน
+          await conn.query('SELECT id FROM devices WHERE id = ? FOR UPDATE', [current.device_id]);
+          const [locked] = await conn.query<RowDataPacket[]>(
+            'SELECT returned_at FROM device_assignments WHERE id = ? FOR UPDATE',
+            [current.id],
+          );
+          if (!locked[0] || locked[0].returned_at) {
+            throw conflict('รายการนี้ถูกบันทึกคืนไปแล้ว กรุณาโหลดหน้าใหม่');
+          }
+        }
         await assertAssignable(conn, body.device_id, body.employee_id);
         // ไซต์งาน: ชื่อไซต์คงตามเดิม (กันส่งตัวพิมพ์ต่างมาทับ)
         const { site_location: _site, ...fields } = body;
