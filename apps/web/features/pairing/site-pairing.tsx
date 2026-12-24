@@ -5,8 +5,10 @@ import {
   createAssignment,
   type Device,
   type DeviceAssignmentRow,
+  type Employee,
   type SettingOption,
 } from "@/lib/api";
+import { RequesterInput } from "@/features/pairing/requester-input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { inputClass } from "@/components/ui/form-fields";
 import { MapPinIcon, PlusIcon, SearchIcon, Trash2Icon, XIcon } from "@/components/ui/icons";
@@ -20,12 +22,15 @@ import { dayFromToday, errorMessage, nullIfBlank, today } from "@/lib/utils";
  */
 export function SitePairing({
   devices,
+  employees,
   settings,
   latestByDevice,
   reservedIds,
   onSaved,
 }: {
   devices: Device[];
+  /** รายชื่อให้เลือกเป็นผู้ร้องขอ (พิมพ์เองได้) */
+  employees: Employee[];
   settings: SettingOption[];
   /** การจับคู่ล่าสุดของแต่ละเครื่อง (ยังไม่คืน = ไม่ว่าง) */
   latestByDevice: Map<number, DeviceAssignmentRow>;
@@ -138,14 +143,7 @@ export function SitePairing({
         </label>
         <label className="block">
           <span className="mb-1.5 block text-xs font-semibold text-foreground">ผู้ร้องขอ</span>
-          <input
-            type="text"
-            maxLength={100}
-            value={requester}
-            onChange={(e) => setRequester(e.target.value)}
-            placeholder="ชื่อคนที่ขอ"
-            className={inputClass()}
-          />
+          <RequesterInput value={requester} onChange={setRequester} employees={employees} />
         </label>
       </div>
 

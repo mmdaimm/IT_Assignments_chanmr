@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { getAssignments, getCanManage, getSettings } from "@/lib/server-api";
+import { getAssignments, getCanManage, getEmployees, getSettings } from "@/lib/server-api";
 import { MatchedView } from "@/features/matched/matched-view";
 
 async function AssignmentsData() {
@@ -8,7 +8,11 @@ async function AssignmentsData() {
     getSettings(),
     getCanManage(),
   ]);
-  return <MatchedView deviceAssign={assignments} settings={settings} canManage={canManage} />;
+  // IT แก้ผู้ร้องขอของไซต์งานได้ (เลือกจากรายชื่อพนักงาน) แผนกอื่นไม่ต้องโหลด
+  const employees = canManage ? await getEmployees() : [];
+  return (
+    <MatchedView deviceAssign={assignments} settings={settings} canManage={canManage} employees={employees} />
+  );
 }
 
 export default function MatchedPage() {

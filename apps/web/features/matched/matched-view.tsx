@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   type DeviceAssignmentRow,
   type DueChange,
+  type Employee,
   type ReturnCondition,
   type SettingOption,
   getDueChanges,
@@ -44,6 +45,7 @@ import {
   returnConditionOf,
 } from "@/lib/constants";
 import { SiteReturnDialog } from "@/features/matched/site-return-dialog";
+import { RequesterInput } from "@/features/pairing/requester-input";
 import { BorrowBadge } from "@/components/ui/borrow-badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { dayFromToday, errorMessage, nullIfBlank, today } from "@/lib/utils";
@@ -85,9 +87,12 @@ export function MatchedView({
   deviceAssign,
   settings,
   canManage,
+  employees = [],
 }: {
   deviceAssign: DeviceAssignmentRow[];
   settings: SettingOption[];
+  /** IT: รายชื่อพนักงานให้เลือกเป็นผู้ร้องขอของไซต์งาน */
+  employees?: Employee[];
   /** แผนก IT เท่านั้น: แผนกอื่นไม่เห็นปุ่มคืนอุปกรณ์ (ดูรายละเอียดได้อย่างเดียว) */
   canManage: boolean;
 }) {
@@ -694,25 +699,35 @@ export function MatchedView({
           onClose={() => setSiteEditing(null)}
         >
           <div className="space-y-3">
-            {(
-              [
-                ["spot", "จุดติดตั้ง", "เช่น ตู้ไฟชั้น 2 อาคาร B", 100],
-                ["requester", "ผู้ร้องขอ", "ชื่อคนที่ขอ", 100],
-                ["note", "หมายเหตุ", "", 255],
-              ] as const
-            ).map(([key, label, placeholder, max]) => (
-              <label key={key} className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-foreground">{label}</span>
-                <input
-                  type="text"
-                  maxLength={max}
-                  value={siteForm[key]}
-                  onChange={(e) => setSiteForm((f) => ({ ...f, [key]: e.target.value }))}
-                  placeholder={placeholder}
-                  className={inputClass()}
-                />
-              </label>
-            ))}
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-foreground">จุดติดตั้ง</span>
+              <input
+                type="text"
+                maxLength={100}
+                value={siteForm.spot}
+                onChange={(e) => setSiteForm((f) => ({ ...f, spot: e.target.value }))}
+                placeholder="เช่น ตู้ไฟชั้น 2 อาคาร B"
+                className={inputClass()}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-foreground">ผู้ร้องขอ</span>
+              <RequesterInput
+                value={siteForm.requester}
+                onChange={(requester) => setSiteForm((f) => ({ ...f, requester }))}
+                employees={employees}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-foreground">หมายเหตุ</span>
+              <input
+                type="text"
+                maxLength={255}
+                value={siteForm.note}
+                onChange={(e) => setSiteForm((f) => ({ ...f, note: e.target.value }))}
+                className={inputClass()}
+              />
+            </label>
           </div>
         </ConfirmDialog>
       )}

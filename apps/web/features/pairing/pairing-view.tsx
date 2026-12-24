@@ -438,6 +438,7 @@ export function PairingView({
       {mode === "site" && (
         <SitePairing
           devices={devices}
+          employees={employees}
           settings={settings}
           latestByDevice={latestAssignmentByDevice}
           reservedIds={reservedIds}
