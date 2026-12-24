@@ -134,6 +134,8 @@ export function EmployeesView({
     filter2: (e, status) => e.status === status,
     // ใหม่/เก่า ตามลำดับที่เพิ่มเข้าระบบ
     sortBy: (e) => [e.id],
+    // ทำงานอยู่ขึ้นก่อนออกแล้วเสมอ ไม่ว่าจะเรียงแบบไหน
+    groupBy: (e) => (e.status === "ACTIVE" ? 0 : 1),
   });
 
   // ดูรายละเอียด + อุปกรณ์ที่ถืออยู่
