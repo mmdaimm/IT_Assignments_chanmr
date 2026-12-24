@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/icons";
 import { SIDEBAR_SECTIONS } from "@/components/layout/navigation";
 import { BrandLogo } from "@/components/layout/brand-logo";
+import { loadDarkMode, saveDarkMode } from "@/lib/theme";
 import {
   CURRENT_USER_CHANGED,
   getCurrentUser,
@@ -116,7 +117,8 @@ export default function DashboardShell({
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [darkMode, setDarkMode] = useState(false);
+  // null = ยังไม่ได้อ่านค่าที่จำไว้ (ตอน render บน server) ไม่แตะ class ที่สคริปต์ใน layout ใส่ไว้
+  const [darkMode, setDarkMode] = useState<boolean | null>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [user, setUser] = useState<CurrentUser | null>(null);
   // หน้าสแกน QR และหน้าพิมพ์สติกเกอร์: ไม่มีเมนู (หน้าสแกนเปิดได้โดยไม่ต้อง log in)
@@ -148,14 +150,17 @@ export default function DashboardShell({
     await logout().catch(() => undefined);
     window.location.replace("/login");
   };
+  // อ่านโหมดที่เลือกไว้หลังหน้าโหลด (ฝั่ง server ไม่รู้ค่า localStorage)
   useEffect(() => {
-    const root = document.documentElement;
-    if (darkMode) {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
-  }, [darkMode]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- ค่ามาจาก localStorage อ่านได้หลัง mount เท่านั้น
+    setDarkMode(loadDarkMode());
+  }, []);
+
+  const toggleDarkMode = () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    saveDarkMode(next);
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -302,7 +307,7 @@ export default function DashboardShell({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setDarkMode((prev) => !prev)}
+              onClick={toggleDarkMode}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-border/80 bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               aria-label="Toggle dark mode"
             >

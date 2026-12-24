@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import DashboardShell from "@/components/layout/dashboard-shell";
+import { THEME_KEY } from "@/lib/theme";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -19,6 +20,10 @@ export const metadata: Metadata = {
   description: "ระบบจัดการอุปกรณ์ IT ของ Chan MR Group",
 };
 
+// ใส่ class dark ก่อนหน้าเว็บวาดครั้งแรก ไม่ให้จอขาวแวบตอนเปิดหน้าในโหมดมืด
+// (สคริปต์คงที่ ไม่มีค่าจากผู้ใช้) อ่าน localStorage ไม่ได้ เช่นโหมดส่วนตัวบางแบบ = ใช้โหมดสว่าง
+const THEME_SCRIPT = `try{if(localStorage.getItem("${THEME_KEY}")==="dark")document.documentElement.classList.add("dark")}catch(e){}`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
@@ -26,6 +31,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>
         {/*
           DashboardShell อ่าน URL ด้วย usePathname() หน้าที่มี dynamic param (เช่น /request/[id])
