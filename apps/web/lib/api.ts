@@ -91,11 +91,16 @@ export type SettingCategory =
   | "MONITOR"
   | "SOFTWARE"; // รายชื่อโปรแกรม (ใช้เป็นชื่ออุปกรณ์ประเภท SOFTWARE)
 
+/** กลุ่มสเปค: แยกตัวเลือก CPU/RAM/HDD/VGA/จอ ของคอมกับมือถือ */
+export type SpecGroup = "COMPUTER" | "MOBILE";
+
 export type SettingOption = {
   id: number;
   category: SettingCategory;
   value: string;
-  has_specs: boolean; // ใช้กับ DEVICE_TYPE: แสดงช่องสเปคคอมในฟอร์มอุปกรณ์
+  has_specs: boolean; // ใช้กับ DEVICE_TYPE: แสดงช่องสเปคในฟอร์มอุปกรณ์ (= มีกลุ่มสเปค)
+  /** DEVICE_TYPE: ใช้สเปคกลุ่มไหน (null = ไม่มีช่องสเปค) · หมวดสเปค: ใช้กับกลุ่มไหน (null = ทุกกลุ่ม) */
+  spec_group: SpecGroup | null;
   is_software: boolean; // ใช้กับ DEVICE_TYPE: ชื่อเลือกจากหมวด SOFTWARE, ไม่มียี่ห้อ/รุ่น/สี/รูป
   usage_count: number; // จำนวนอุปกรณ์/พนักงานที่ใช้ค่านี้อยู่
 };
@@ -359,12 +364,12 @@ export const getSettings = () => request<SettingOption[]>("/settings");
 export const createSetting = (input: {
   category: SettingCategory;
   value: string;
-  has_specs?: boolean;
+  spec_group?: SpecGroup | null;
   is_software?: boolean;
 }) => send<SettingOption>("POST", "/settings", input);
 export const updateSetting = (
   id: number,
-  input: { value?: string; has_specs?: boolean; is_software?: boolean },
+  input: { value?: string; spec_group?: SpecGroup | null; is_software?: boolean },
 ) => send<SettingOption>("PATCH", `/settings/${id}`, input);
 export const deleteSetting = (id: number) =>
   send<void>("DELETE", `/settings/${id}`);

@@ -85,6 +85,8 @@ import {
   REQUEST_STATUS_STYLE,
   hasMonitor,
   hasSpecs,
+  SPEC_CATEGORIES,
+  specOptionValues,
   isSoftware,
   optionValues,
   withCurrent,
@@ -232,8 +234,14 @@ export function DevicesView({
   // ซอฟต์แวร์: ไม่มีช่องสี และไม่มีช่องรูป
   const software = isSoftware(settings, form.device_type);
   // ตัวเลือก dropdown จากหน้า Setting + ค่าเดิมของอุปกรณ์ที่กำลังแก้ (ถ้าไม่อยู่ในรายการ)
+  // หมวดสเปค (CPU/RAM/HDD/VGA/จอ) แสดงเฉพาะตัวเลือกของกลุ่มสเปคเดียวกับประเภทที่เลือก
   const options = (category: SettingCategory, current: string) =>
-    withCurrent(optionValues(settings, category), current);
+    withCurrent(
+      SPEC_CATEGORIES.includes(category)
+        ? specOptionValues(settings, category, form.device_type)
+        : optionValues(settings, category),
+      current,
+    );
 
   const openAddForm = () => {
     setEditingId(null);

@@ -604,6 +604,43 @@ const MIGRATIONS: { name: string; sql?: string; run?: () => Promise<void> }[] = 
       }
     },
   },
+  {
+    // กลุ่มสเปค: ตัวเลือก CPU/RAM/HDD/VGA/จอ ของคอมกับมือถือแยกกัน (routes/settings.ts)
+    // เพิ่มคอลัมน์ครั้งแรก: ประเภทที่ติ๊กมีสเปคอยู่แล้วชื่อคล้ายมือถือ/แท็บเล็ต = MOBILE ที่เหลือ = COMPUTER
+    // ตัวเลือกสเปคที่อุปกรณ์ใช้อยู่แค่กลุ่มเดียว = กลุ่มนั้น ใช้หลายกลุ่มหรือยังไม่มีใครใช้ = ทุกกลุ่ม (NULL)
+    name: 'setting_options_spec_group',
+    run: async () => {
+      const added = await addColumnIfMissing(
+        'setting_options',
+        'spec_group',
+        "ENUM('COMPUTER','MOBILE') NULL AFTER has_specs",
+      );
+      if (!added) return;
+      await pool.query(
+        `UPDATE setting_options
+            SET spec_group = IF(LOWER(value) REGEXP 'mobile|phone|tablet|ipad|โทรศัพท์|มือถือ|แท็บเล็ต', 'MOBILE', 'COMPUTER')
+          WHERE category = 'DEVICE_TYPE' AND has_specs`,
+      );
+      const columns = { CPU: 'cpu', RAM: 'ram', HDD: 'hdd', VGA: 'vga', MONITOR: 'monitor' } as const;
+      for (const [category, column] of Object.entries(columns)) {
+        await pool.query(
+          `UPDATE setting_options o
+             JOIN (
+               SELECT d.${column} AS value, MIN(t.spec_group) AS spec_group
+                 FROM devices d
+                 JOIN setting_options t
+                   ON t.category = 'DEVICE_TYPE' AND t.value = d.device_type AND t.spec_group IS NOT NULL
+                WHERE d.${column} IS NOT NULL
+                GROUP BY d.${column}
+               HAVING COUNT(DISTINCT t.spec_group) = 1
+             ) used ON used.value = o.value
+              SET o.spec_group = used.spec_group
+            WHERE o.category = ?`,
+          [category],
+        );
+      }
+    },
+  },
 ];
 
 /**

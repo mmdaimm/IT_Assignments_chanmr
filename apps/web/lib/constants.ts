@@ -9,6 +9,7 @@ import type {
   RequestType,
   SettingCategory,
   SettingOption,
+  SpecGroup,
 } from "@/lib/api";
 
 /////////////////////////SETTING/////////////////////////
@@ -39,6 +40,33 @@ export const optionValues = (
 // ให้ใส่ไว้ใน dropdown ด้วย ไม่งั้นค่านั้นจะหายตอนกดบันทึก
 export const withCurrent = (values: string[], current: string | null) =>
   current && !values.includes(current) ? [...values, current] : values;
+
+/** หมวดตัวเลือกที่แยกตามกลุ่มสเปค */
+export const SPEC_CATEGORIES: SettingCategory[] = ["CPU", "RAM", "HDD", "VGA", "MONITOR"];
+
+export const SPEC_GROUP_LABEL: Record<SpecGroup, string> = {
+  COMPUTER: "คอมพิวเตอร์",
+  MOBILE: "มือถือ / แท็บเล็ต",
+};
+
+/** กลุ่มสเปคของประเภทอุปกรณ์ (null = ไม่มีช่องสเปค) */
+export const specGroupOf = (settings: SettingOption[], deviceType: string) =>
+  settings.find((o) => o.category === "DEVICE_TYPE" && o.value === deviceType)?.spec_group ?? null;
+
+/**
+ * ตัวเลือกสเปคของประเภทอุปกรณ์นี้: ตัวเลือกของกลุ่มเดียวกัน + ตัวเลือกที่ใช้ได้ทุกกลุ่ม
+ * ประเภทที่ไม่มีกลุ่มสเปค (เช่น Monitor ที่มีแค่ช่องจอ) แสดงทุกตัวเลือก
+ */
+export const specOptionValues = (
+  settings: SettingOption[],
+  category: SettingCategory,
+  deviceType: string,
+) => {
+  const group = specGroupOf(settings, deviceType);
+  return settings
+    .filter((o) => o.category === category && (!group || !o.spec_group || o.spec_group === group))
+    .map((o) => o.value);
+};
 
 // ประเภทที่ติ๊ก "มีสเปคคอม" ไว้ในหน้า Setting จะแสดงช่อง CPU/RAM/VGA/HDD/TeamViewer
 export const hasSpecs = (settings: SettingOption[], deviceType: string) =>

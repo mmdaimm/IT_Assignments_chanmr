@@ -5,12 +5,13 @@ import { useServerState } from "@/hooks";
 import {
   type SettingCategory,
   type SettingOption,
+  type SpecGroup,
   createSetting,
   deleteSetting,
   getSettings,
   updateSetting,
 } from "@/lib/api";
-import { SETTING_CATEGORIES } from "@/lib/constants";
+import { SETTING_CATEGORIES, SPEC_CATEGORIES, SPEC_GROUP_LABEL } from "@/lib/constants";
 import { ModalShell } from "@/components/ui/management-views";
 import { ConfirmDialog, DialogSubject } from "@/components/ui/confirm-dialog";
 import { PencilIcon, PlusIcon, Trash2Icon } from "@/components/ui/icons";
@@ -18,6 +19,54 @@ import { inputClass as fieldClass } from "@/components/ui/form-fields";
 import { errorMessage as errMsg } from "@/lib/utils";
 
 const inputClass = fieldClass();
+
+/** ค่าใน select กลุ่มสเปค ("" = ไม่มีสเปค / ทุกกลุ่ม) */
+const toGroup = (v: string) => (v === "" ? null : (v as SpecGroup));
+
+/** dropdown กลุ่มสเปค: ประเภทอุปกรณ์ = ใช้สเปคกลุ่มไหน · ตัวเลือกสเปค = ใช้กับกลุ่มไหน */
+function SpecGroupSelect({
+  forDeviceType,
+  value,
+  onChange,
+  id,
+  className = "",
+}: {
+  forDeviceType: boolean;
+  value: SpecGroup | null;
+  onChange: (v: SpecGroup | null) => void;
+  id?: string;
+  className?: string;
+}) {
+  return (
+    <select
+      id={id}
+      value={value ?? ""}
+      onChange={(e) => onChange(toGroup(e.target.value))}
+      className={`${inputClass} ${className}`}
+    >
+      <option value="">{forDeviceType ? "ไม่มีช่องสเปค" : "ใช้ได้ทุกกลุ่ม"}</option>
+      {(Object.keys(SPEC_GROUP_LABEL) as SpecGroup[]).map((g) => (
+        <option key={g} value={g}>
+          {forDeviceType ? `สเปค${SPEC_GROUP_LABEL[g]}` : SPEC_GROUP_LABEL[g]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function SpecGroupBadge({ group }: { group: SpecGroup }) {
+  return (
+    <span
+      className={`rounded-full px-2 py-0.5 text-2xs font-medium ${
+        group === "COMPUTER"
+          ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400"
+          : "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+      }`}
+    >
+      {SPEC_GROUP_LABEL[group]}
+    </span>
+  );
+}
 
 export function SettingView({
   settings: initial,
@@ -28,13 +77,13 @@ export function SettingView({
   const [active, setActive] = useState<SettingCategory>("DEVICE_TYPE");
 
   const [newValue, setNewValue] = useState("");
-  const [newHasSpecs, setNewHasSpecs] = useState(false);
+  const [newGroup, setNewGroup] = useState<SpecGroup | null>(null);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
   const [editing, setEditing] = useState<SettingOption | null>(null);
   const [editValue, setEditValue] = useState("");
-  const [editHasSpecs, setEditHasSpecs] = useState(false);
+  const [editGroup, setEditGroup] = useState<SpecGroup | null>(null);
   const [editIsSoftware, setEditIsSoftware] = useState(false);
   const [deleting, setDeleting] = useState<SettingOption | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,6 +94,9 @@ export function SettingView({
   const isLocked = (o: SettingOption) =>
     o.category === "DEPARTMENT" && o.value.trim().toUpperCase() === "IT";
   const isDeviceType = active === "DEVICE_TYPE";
+  const isSpec = SPEC_CATEGORIES.includes(active);
+  // หมวดที่มีคอลัมน์ "กลุ่มสเปค"
+  const hasGroup = isDeviceType || isSpec;
   const items = settings.filter((o) => o.category === active);
   const countOf = (key: SettingCategory) =>
     settings.filter((o) => o.category === key).length;
@@ -55,7 +107,7 @@ export function SettingView({
   const switchCategory = (key: SettingCategory) => {
     setActive(key);
     setNewValue("");
-    setNewHasSpecs(false);
+    setNewGroup(null);
     setAddError(null);
   };
 
@@ -69,10 +121,9 @@ export function SettingView({
       await createSetting({
         category: active,
         value,
-        ...(isDeviceType && { has_specs: newHasSpecs }),
+        ...(hasGroup && { spec_group: newGroup }),
       });
       setNewValue("");
-      setNewHasSpecs(false);
       await refresh();
     } catch (err) {
       setAddError(errMsg(err, "เพิ่มตัวเลือกไม่สำเร็จ"));
@@ -84,7 +135,7 @@ export function SettingView({
   const openEdit = (o: SettingOption) => {
     setEditing(o);
     setEditValue(o.value);
-    setEditHasSpecs(o.has_specs);
+    setEditGroup(o.spec_group);
     setEditIsSoftware(o.is_software);
     setModalError(null);
   };
@@ -110,10 +161,8 @@ export function SettingView({
     try {
       await updateSetting(editing.id, {
         value,
-        ...(isDeviceType && {
-          has_specs: editHasSpecs,
-          is_software: editIsSoftware,
-        }),
+        ...(hasGroup && { spec_group: editGroup }),
+        ...(isDeviceType && { is_software: editIsSoftware }),
       });
       await refresh();
       setEditing(null);
@@ -204,16 +253,13 @@ export function SettingView({
                   placeholder={`ชื่อ${category.label}`}
                   className={`${inputClass} min-w-0 flex-1 basis-60`}
                 />
-                {isDeviceType && (
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={newHasSpecs}
-                      onChange={(e) => setNewHasSpecs(e.target.checked)}
-                      className="h-4 w-4 accent-cyan-500"
-                    />
-                    มีสเปคคอม
-                  </label>
+                {hasGroup && (
+                  <SpecGroupSelect
+                    forDeviceType={isDeviceType}
+                    value={newGroup}
+                    onChange={setNewGroup}
+                    className="w-auto basis-48"
+                  />
                 )}
                 <button
                   type="submit"
@@ -226,8 +272,14 @@ export function SettingView({
               </div>
               {isDeviceType && (
                 <p className="text-[11px] text-muted-foreground">
-                  ติ๊ก &quot;มีสเปคคอม&quot; เพื่อให้ฟอร์มอุปกรณ์แสดงช่อง CPU, RAM, VGA,
-                  Harddisk และ TeamViewer
+                  เลือกกลุ่มสเปคเพื่อให้ฟอร์มอุปกรณ์แสดงช่อง CPU, RAM, VGA, Harddisk และ
+                  TeamViewer พร้อมตัวเลือกสเปคของกลุ่มนั้น
+                </p>
+              )}
+              {isSpec && (
+                <p className="text-[11px] text-muted-foreground">
+                  ฟอร์มอุปกรณ์จะแสดงตัวเลือกนี้เฉพาะประเภทที่ใช้สเปคกลุ่มเดียวกัน
+                  เลือก &quot;ใช้ได้ทุกกลุ่ม&quot; ถ้าใช้ได้ทั้งคอมและมือถือ
                 </p>
               )}
               {addError && (
@@ -242,8 +294,10 @@ export function SettingView({
                 <thead className="bg-muted/60 text-muted-foreground">
                   <tr>
                     <th className="px-4 py-2.5 font-semibold">ชื่อ</th>
-                    {isDeviceType && (
-                      <th className="px-4 py-2.5 font-semibold">คุณสมบัติ</th>
+                    {hasGroup && (
+                      <th className="px-4 py-2.5 font-semibold">
+                        {isDeviceType ? "คุณสมบัติ" : "กลุ่มสเปค"}
+                      </th>
                     )}
                     <th className="px-4 py-2.5 text-right font-semibold">
                       ใช้งานอยู่
@@ -257,7 +311,7 @@ export function SettingView({
                   {items.length === 0 && (
                     <tr>
                       <td
-                        colSpan={isDeviceType ? 4 : 3}
+                        colSpan={hasGroup ? 4 : 3}
                         className="px-4 py-8 text-center text-muted-foreground"
                       >
                         ยังไม่มี{category.label}
@@ -269,15 +323,20 @@ export function SettingView({
                       <td className="px-4 py-2.5 font-medium text-foreground">
                         {o.value}
                       </td>
+                      {isSpec && (
+                        <td className="px-4 py-2.5">
+                          {o.spec_group ? (
+                            <SpecGroupBadge group={o.spec_group} />
+                          ) : (
+                            <span className="text-muted-foreground">ทุกกลุ่ม</span>
+                          )}
+                        </td>
+                      )}
                       {isDeviceType && (
                         <td className="px-4 py-2.5">
-                          {o.has_specs || o.is_software ? (
+                          {o.spec_group || o.is_software ? (
                             <div className="flex flex-wrap gap-1">
-                              {o.has_specs && (
-                                <span className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-2xs font-medium text-cyan-600 dark:text-cyan-400">
-                                  มีสเปคคอม
-                                </span>
-                              )}
+                              {o.spec_group && <SpecGroupBadge group={o.spec_group} />}
                               {o.is_software && (
                                 <span className="rounded-full bg-violet-500/10 px-2 py-0.5 text-2xs font-medium text-violet-600 dark:text-violet-400">
                                   ซอฟต์แวร์
@@ -353,16 +412,18 @@ export function SettingView({
                 className={inputClass}
               />
             </div>
-            {isDeviceType && (
-              <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-foreground">
-                <input
-                  type="checkbox"
-                  checked={editHasSpecs}
-                  onChange={(e) => setEditHasSpecs(e.target.checked)}
-                  className="h-4 w-4 accent-cyan-500"
+            {hasGroup && (
+              <div>
+                <label htmlFor="edit-group" className="mb-1.5 block font-semibold text-foreground">
+                  กลุ่มสเปค
+                </label>
+                <SpecGroupSelect
+                  id="edit-group"
+                  forDeviceType={isDeviceType}
+                  value={editGroup}
+                  onChange={setEditGroup}
                 />
-                มีสเปคคอม (แสดงช่อง CPU, RAM, VGA, Harddisk, TeamViewer)
-              </label>
+              </div>
             )}
             {isDeviceType && (
               <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-foreground">

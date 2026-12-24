@@ -45,7 +45,7 @@ import {
   hasMonitor,
   hasReceipt,
   hasSpecs,
-  optionValues,
+  specOptionValues,
 } from "@/lib/constants";
 import { errorMessage } from "@/lib/utils";
 import { ConfirmDialog, DialogSubject } from "@/components/ui/confirm-dialog";
@@ -2266,7 +2266,7 @@ function SpecUpdateFields({
                   }
                 />
                 <datalist id={`spec-options-${key}`}>
-                  {optionValues(settings, category).map((o) => (
+                  {specOptionValues(settings, category, device.device_type).map((o) => (
                     <option key={o} value={o} />
                   ))}
                 </datalist>
