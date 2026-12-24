@@ -52,3 +52,6 @@ next-env.d.ts
 
 # ไฟล์ build แบบ standalone (scripts/build-standalone.sh)
 /release/
+
+# Claude Code (skill และการตั้งค่าในเครื่อง ไม่ขึ้น git)
+.claude/
