@@ -6,7 +6,7 @@ import { DB_ERR, badRequest, conflict, notFound, rethrowDbError } from '../lib/h
 import { createBody, idParams, patchBody } from '../lib/schema';
 import { count, withTransaction } from '../lib/sql';
 import { stripText } from '../lib/text';
-import { locationClosedNotice, notifyLocation } from '../lib/notify';
+import { notifyLocationClosed } from '../lib/notify';
 
 // แต่ละหมวดตัวเลือกเก็บเป็นข้อความในคอลัมน์ไหน
 // ชื่อ table/column/scope ใน SQL มาจาก map นี้เท่านั้น ไม่รับจาก client
@@ -301,7 +301,7 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
         };
       }).catch((err) => rethrowDbError(err, DB_MESSAGES));
 
-      if (updated.closedNow) await notifyLocation(updated.value, locationClosedNotice(updated.value));
+      if (updated.closedNow) await notifyLocationClosed(updated.value);
       return toOption(updated);
     },
   );

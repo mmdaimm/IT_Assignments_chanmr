@@ -52,6 +52,18 @@ export const locationClosedNotice = (location: string): Notice => ({
   dedupeKey: `location-closed:${location}`.slice(0, 100),
 });
 
+/**
+ * IT เพิ่งปิดโครงการ: ลบแจ้งเตือนปิดโครงการรอบก่อนของสถานที่นี้ (ถ้าเคยปิดแล้วเปิดกลับ) แล้วแจ้งใหม่
+ * ไม่งั้น key กันซ้ำเดิมจะทำให้คนที่อ่านแจ้งเตือนรอบก่อนไปแล้วไม่ได้รับแจ้งอีก
+ */
+export const notifyLocationClosed = async (location: string) => {
+  const n = locationClosedNotice(location);
+  await quietly(
+    pool.query("DELETE FROM notifications WHERE kind = 'LOCATION_CLOSED' AND dedupe_key = ?", [n.dedupeKey]),
+  );
+  await notifyLocation(location, n);
+};
+
 /** แจ้งพนักงานที่ยังทำงานอยู่ทุกคนที่อยู่สถานที่นี้ */
 export const notifyLocation = (location: string, n: Notice) =>
   quietly(
