@@ -27,6 +27,7 @@ import {
   StatusTransition,
 } from "@/components/ui/confirm-dialog";
 import {
+  AlertTriangleIcon,
   BriefcaseIcon,
   HashIcon,
   LaptopIcon,
@@ -55,11 +56,15 @@ import {
   EMPLOYEE_STATUS_BADGE,
   EMPLOYEE_STATUS_DOT,
   EMPLOYEE_STATUS_LABEL,
+  closedOptionValues,
   optionValues,
   withCurrent,
 } from "@/lib/constants";
 import { BorrowBadge } from "@/components/ui/borrow-badge";
 import { errorMessage, nullIfBlank } from "@/lib/utils";
+
+/** ตัวกรองสถานะพิเศษ: คนที่ยังทำงานอยู่แต่สถานที่ปิดโครงการแล้ว */
+const MOVE_FILTER = "MOVE";
 
 type EmployeeForm = {
   employee_code: string;
@@ -117,6 +122,10 @@ export function EmployeesView({
 }) {
   const departments = optionValues(settings, "DEPARTMENT");
   const locations = optionValues(settings, "LOCATION");
+  // สถานที่ที่ปิดโครงการแล้ว: คนที่ยังทำงานอยู่ต้องย้ายสถานที่ (คนที่ลาออกคงสถานที่เดิมไว้เป็นประวัติ)
+  const closedLocations = new Set(closedOptionValues(settings, "LOCATION"));
+  const needsMove = (e: Employee) =>
+    e.status === "ACTIVE" && !!e.location && closedLocations.has(e.location);
 
   // เริ่มจากข้อมูลที่โหลดมาจาก server แล้วแก้ใน state นี้หลังบันทึกทุกครั้ง
   const [list, setList] = useServerState(employees);
@@ -131,7 +140,7 @@ export function EmployeesView({
       e.email,
     ],
     filter1: (e, dept) => (e.department ?? "").trim() === dept,
-    filter2: (e, status) => e.status === status,
+    filter2: (e, status) => (status === MOVE_FILTER ? needsMove(e) : e.status === status),
     // ใหม่/เก่า ตามลำดับที่เพิ่มเข้าระบบ
     sortBy: (e) => [e.id],
     // ทำงานอยู่ขึ้นก่อนออกแล้วเสมอ ไม่ว่าจะเรียงแบบไหน
@@ -281,8 +290,26 @@ export function EmployeesView({
     }
   };
 
+  const moveCount = list.filter(needsMove).length;
+
   return (
     <>
+      {canManage && moveCount > 0 && table.toolbar.filter2 !== MOVE_FILTER && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
+          <AlertTriangleIcon size={16} className="shrink-0" />
+          <span className="flex-1">
+            มีพนักงานที่ยังทำงานอยู่ {moveCount} คน อยู่ในสถานที่ที่ปิดโครงการแล้ว
+            กรุณาแก้ไขสถานที่ทำงานใหม่
+          </span>
+          <button
+            type="button"
+            onClick={() => table.applyFilter2(MOVE_FILTER)}
+            className="h-8 rounded-lg border border-amber-500/40 bg-card px-3 font-medium text-amber-800 transition-colors hover:bg-amber-500/10 dark:text-amber-300"
+          >
+            ดูรายชื่อ
+          </button>
+        </div>
+      )}
       <FilterToolbarCard
         {...table.toolbar}
         queryPlaceholder="ค้นหา รหัสพนักงาน, ชื่อ-นามสกุล หรือ ตำแหน่ง"
@@ -292,6 +319,7 @@ export function EmployeesView({
         filter2Options={[
           { value: "ACTIVE", label: "ปฏิบัติงาน" },
           { value: "INACTIVE", label: "ลาออก" },
+          { value: MOVE_FILTER, label: "อยู่สถานที่ที่ปิดแล้ว" },
         ]}
         onOpenAdd={canManage ? () => openForm(null) : undefined}
         onImport={canManage ? () => setImporting(true) : undefined}
@@ -368,6 +396,11 @@ export function EmployeesView({
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {e.location ?? "-"}
+                    {needsMove(e) && (
+                      <span className="mt-0.5 block w-fit whitespace-nowrap rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                        ปิดโครงการแล้ว
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">
                     {e.phone || e.email ? (

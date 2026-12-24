@@ -497,7 +497,8 @@ export function SettingView({
                 {!editIsActive && editing.usage_count > 0 && (
                   <p className="mt-2 text-2xs text-muted-foreground">
                     พนักงาน {editing.usage_count} คนที่อยู่สถานที่นี้ยังแสดงสถานที่เดิม
-                    ย้ายสถานที่ได้ในหน้ารายชื่อพนักงาน
+                    คนที่ยังทำงานอยู่จะขึ้นแจ้งเตือนในหน้ารายชื่อพนักงานให้แก้ไขสถานที่ใหม่
+                    คนที่ลาออกแล้วคงสถานที่เดิมไว้
                   </p>
                 )}
               </div>
