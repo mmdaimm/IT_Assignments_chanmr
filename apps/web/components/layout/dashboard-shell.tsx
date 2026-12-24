@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIcon,
+  AlertTriangleIcon,
   ChevronDownIcon,
   ClipboardCheckIcon,
   FilePlusIcon,
@@ -206,8 +207,10 @@ export default function DashboardShell({
         }`}
       >
         {/* Brand Header */}
-        <div className="flex h-[68px] shrink-0 items-center justify-between border-b border-sidebar-border px-3">
-          <BrandLogo />
+        <div className="flex h-[68px] shrink-0 items-center justify-between border-b border-sidebar-border px-4">
+          <Link href="/" aria-label="หน้าหลัก" className="rounded-md focus-visible:outline-2 focus-visible:outline-primary">
+            <BrandLogo />
+          </Link>
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
@@ -220,46 +223,59 @@ export default function DashboardShell({
 
         {/* Scrollable Nav */}
         <div className="scrollbar-thin flex-1 overflow-y-auto">
-          <nav aria-label="Main navigation" className="space-y-6 px-3 py-4">
-            {SIDEBAR_SECTIONS.map((section) => (
-              <div key={section.title}>
-                <p className="mb-1.5 px-3 text-2xs font-semibold uppercase tracking-widest text-muted-foreground">
-                  {section.title}
-                </p>
-                <ul className="space-y-0.5">
-                  {section.items
-                    // ซ่อนเมนูที่ต้องเป็นแผนก IT (ปิดระบบ log in อยู่ = แสดงทุกเมนู)
-                    .filter((item) => !item.manageOnly || !AUTH_ENABLED || user?.can_manage)
-                    .map((item) => {
-                    const isActive = activeNav === item.id;
-                    return (
-                      <li key={item.id}>
-                        <Link
-                          href={NAV_HREF[item.id] ?? "/"}
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            router.refresh();
-                          }}
-                          aria-current={isActive ? "page" : undefined}
-                          className={`flex w-full items-center gap-2.5 rounded-md px-3 py-[7px] text-left text-[13px] font-medium transition-colors ${
-                            isActive
-                              ? "bg-primary/10 text-primary"
-                              : "text-sidebar-foreground hover:bg-muted/70 hover:text-foreground"
-                          }`}
-                        >
-                          {renderIcon(
-                            item.iconKey,
-                            isActive ? "text-primary" : "text-muted-foreground",
-                            16,
-                          )}
-                          <span className="flex-1 truncate">{item.label}</span>
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
+          <nav aria-label="Main navigation" className="space-y-5 px-3 py-5">
+            {SIDEBAR_SECTIONS.map((section) => {
+              // ซ่อนเมนูที่ต้องเป็นแผนก IT (ปิดระบบ log in อยู่ = แสดงทุกเมนู)
+              const items = section.items.filter(
+                (item) => !item.manageOnly || !AUTH_ENABLED || user?.can_manage,
+              );
+              if (items.length === 0) return null;
+              return (
+                <div key={section.title}>
+                  <p className="mb-2 px-3 text-2xs font-semibold tracking-wide text-muted-foreground/80">
+                    {section.title}
+                  </p>
+                  <ul className="space-y-1">
+                    {items.map((item) => {
+                      const isActive = activeNav === item.id;
+                      return (
+                        <li key={item.id}>
+                          <Link
+                            href={NAV_HREF[item.id] ?? "/"}
+                            onClick={() => {
+                              setMobileMenuOpen(false);
+                              router.refresh();
+                            }}
+                            aria-current={isActive ? "page" : undefined}
+                            className={`group relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13px] transition-colors ${
+                              isActive
+                                ? "bg-primary/10 font-semibold text-primary"
+                                : "font-medium text-sidebar-foreground hover:bg-muted hover:text-foreground"
+                            }`}
+                          >
+                            {/* แถบสีหน้าเมนูที่เปิดอยู่ */}
+                            {isActive && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute inset-y-1.5 -left-3 w-1 rounded-r-full bg-primary"
+                              />
+                            )}
+                            {renderIcon(
+                              item.iconKey,
+                              isActive
+                                ? "text-primary"
+                                : "text-muted-foreground transition-colors group-hover:text-foreground",
+                              17,
+                            )}
+                            <span className="flex-1 truncate">{item.label}</span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })}
           </nav>
         </div>
       </aside>
@@ -268,7 +284,7 @@ export default function DashboardShell({
       {/* Main Content Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-4 border-b border-border/80 bg-card/95 px-4 backdrop-blur lg:px-6">
+        <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-4 border-b border-border/80 bg-card/80 px-4 backdrop-blur-md lg:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -278,11 +294,12 @@ export default function DashboardShell({
             >
               <PanelLeftIcon size={17} />
             </button>
-            <span className="text-[15px] font-semibold tracking-tight text-foreground">
+            <span className="hidden h-5 w-px bg-border sm:block" aria-hidden="true" />
+            <span className="truncate text-[15px] font-semibold tracking-tight text-foreground">
               Chan M&amp;R Management
             </span>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setDarkMode((prev) => !prev)}
@@ -297,7 +314,9 @@ export default function DashboardShell({
               <button
                 type="button"
                 onClick={() => setUserMenuOpen((prev) => !prev)}
-                className="flex items-center gap-2.5 rounded-full border border-border/80 bg-background py-1 pl-1.5 pr-3 transition-colors hover:bg-muted/60"
+                aria-haspopup="menu"
+                aria-expanded={userMenuOpen}
+                className="ml-1 flex items-center gap-2.5 rounded-full border border-border/80 bg-background py-1 pl-1 pr-2.5 transition-colors hover:bg-muted/60"
               >
                 {user?.line_picture_url ? (
                   // รูปโปรไฟล์จาก LINE (โดเมนภายนอก)
@@ -305,26 +324,37 @@ export default function DashboardShell({
                   <img
                     src={user.line_picture_url}
                     alt=""
-                    className="h-8 w-8 rounded-full object-cover"
+                    className="h-8 w-8 rounded-full object-cover ring-2 ring-background"
                   />
                 ) : (
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/85 text-xs font-semibold text-white">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-emerald-600 text-xs font-semibold text-white">
                     {displayName.slice(0, 1)}
                   </span>
                 )}
-                <span className="text-xs font-medium text-foreground">
-                  {displayName}
+                <span className="hidden min-w-0 text-left leading-tight sm:block">
+                  <span className="block max-w-[140px] truncate text-xs font-semibold text-foreground">
+                    {displayName}
+                  </span>
+                  {user?.department && (
+                    <span className="block max-w-[140px] truncate text-2xs text-muted-foreground">
+                      {user.department}
+                    </span>
+                  )}
                 </span>
-                <ChevronDownIcon size={14} className="text-muted-foreground" />
+                <ChevronDownIcon
+                  size={14}
+                  className={`text-muted-foreground transition-transform ${userMenuOpen ? "rotate-180" : ""}`}
+                />
               </button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 mt-2 w-56 rounded-xl border border-border bg-card p-1.5 shadow-dropdown">
+                <div role="menu" className="absolute right-0 mt-2 w-60 rounded-xl border border-border bg-card p-1.5 shadow-dropdown">
                   {/* กดชื่อเพื่อไปหน้าข้อมูลส่วนตัว */}
                   <Link
                     href="/profile"
                     onClick={() => setUserMenuOpen(false)}
-                    className="group flex items-center justify-between gap-2 rounded-lg border-b border-border px-2.5 py-2 transition-colors hover:bg-muted"
+                    role="menuitem"
+                    className="group flex items-center justify-between gap-2 rounded-lg px-2.5 py-2.5 transition-colors hover:bg-muted"
                   >
                     <span className="min-w-0">
                       <span className="block truncate text-xs font-semibold text-foreground group-hover:text-primary">
@@ -336,10 +366,12 @@ export default function DashboardShell({
                     </span>
                     <ChevronRightIcon size={14} className="shrink-0 text-muted-foreground" />
                   </Link>
+                  <div className="my-1 h-px bg-border" aria-hidden="true" />
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={handleLogout}
-                    className="mt-0.5 w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                    className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
                   >
                     ออกจากระบบ
                   </button>
@@ -357,30 +389,36 @@ export default function DashboardShell({
             key={pathname}
           >
             {/* ส่วนหัวข้อหน้าและ Breadcrumb จาก PAGE_HEADINGS */}
-            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-              <h1 className="text-lg font-bold tracking-tight text-foreground">
-                {currentHeading.title}
-              </h1>
+            <div className="space-y-1">
               <nav
                 aria-label="Breadcrumb"
-                className="text-xs text-muted-foreground"
+                className="flex items-center gap-1 text-xs text-muted-foreground"
               >
-                <span>หน้าหลัก</span>
-                <span className="mx-1.5">/</span>
-                <span className="font-medium text-foreground">
-                  {currentHeading.breadcrumb}
-                </span>
+                <Link href="/" className="transition-colors hover:text-foreground">
+                  หน้าหลัก
+                </Link>
+                {activeNav !== "home" && (
+                  <>
+                    <ChevronRightIcon size={12} aria-hidden="true" />
+                    <span className="font-medium text-foreground">
+                      {currentHeading.breadcrumb}
+                    </span>
+                  </>
+                )}
               </nav>
+              <h1 className="text-xl font-bold tracking-tight text-foreground">
+                {currentHeading.title}
+              </h1>
             </div>
             {children}
           </div>
 
           {/* Footer */}
-          <footer className="mx-auto mt-8 flex w-full max-w-[1440px] flex-col items-center justify-between gap-2 border-t border-border pt-4 text-xs text-muted-foreground sm:flex-row">
-            <p>Copyrights © All Rights Reserved by Chan M&amp;R Management.</p>
-            <p className="text-destructive">
-              ** ควรใช้ Google Chrome
-              ในการเปิดใช้งานเพื่อให้ระบบทำงานได้อย่างเต็มประสิทธิภาพ
+          <footer className="mx-auto mt-10 flex w-full max-w-[1440px] flex-col items-center justify-between gap-2 border-t border-border pt-4 text-2xs text-muted-foreground sm:flex-row">
+            <p>© {new Date().getFullYear()} Chan M&amp;R Management · All rights reserved.</p>
+            <p className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
+              <AlertTriangleIcon size={12} aria-hidden="true" />
+              ควรใช้ Google Chrome เพื่อให้ระบบทำงานได้เต็มประสิทธิภาพ
             </p>
           </footer>
         </main>
