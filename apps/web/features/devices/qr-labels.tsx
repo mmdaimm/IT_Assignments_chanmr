@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { getDevices, type Device } from "@/lib/api";
+import { getDevices, getSettings, type Device, type SettingOption } from "@/lib/api";
+import { hasSpecs } from "@/lib/constants";
 import { deviceQrText, isLocalOrigin, qrPath, scanUrl } from "@/lib/qr";
 import { errorMessage } from "@/lib/utils";
 
@@ -40,6 +41,7 @@ function Label({ code, qrText }: { code: string; qrText: string }) {
 /** siteUrl = ที่อยู่เว็บจริงจาก PUBLIC_URL (null = ใช้ที่อยู่ที่เปิดหน้านี้) */
 export function QrLabels({ siteUrl }: { siteUrl: string | null }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
+  const [settings, setSettings] = useState<SettingOption[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [origin, setOrigin] = useState("");
   const [mode, setMode] = useState<LabelMode>("link");
@@ -54,9 +56,10 @@ export function QrLabels({ siteUrl }: { siteUrl: string | null }) {
       // ค่าเสีย = ไม่มีรายการ
     }
     const wanted = new Set(ids);
-    getDevices().then(
-      (all) => {
+    Promise.all([getDevices(), getSettings()]).then(
+      ([all, options]) => {
         setOrigin(siteUrl ?? window.location.origin);
+        setSettings(options);
         setDevices(all.filter((d) => wanted.has(d.id) && d.asset_code));
       },
       (err) => setError(errorMessage(err, "โหลดรายการอุปกรณ์ไม่สำเร็จ")),
@@ -66,7 +69,7 @@ export function QrLabels({ siteUrl }: { siteUrl: string | null }) {
   const labels = (devices ?? []).map((device) => {
     const code = device.asset_code ?? "";
     if (mode === "link") return { device, code, qrText: scanUrl(origin, code), omitted: [] };
-    const { text, omitted } = deviceQrText(device);
+    const { text, omitted } = deviceQrText(device, hasSpecs(settings, device.device_type));
     return { device, code, qrText: text, omitted };
   });
   const cut = labels.filter((l) => l.omitted.length > 0);

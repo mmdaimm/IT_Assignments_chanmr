@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db';
 import { decryptRow } from '../lib/crypto';
+import { hasSpecsSql } from '../lib/device-privacy';
 import { HttpError } from '../lib/http';
 import { nullableText, patchBody, text } from '../lib/schema';
 import { assertContactUnique } from '../lib/contact';
@@ -45,7 +46,10 @@ async function loadProfile(employeeId: number) {
   const [devices] = await pool.query<RowDataPacket[]>(
     `SELECT a.id AS assignment_id, a.assigned_at, a.note AS assignment_note, a.due_date,
             d.id, d.asset_code, d.device_name, d.device_type, d.brand, d.model, d.serial_number,
-            d.teamview_id, d.color, d.cpu, d.vga, d.ram, d.hdd, d.monitor,
+            d.teamview_id, d.color, d.monitor,
+            -- ประเภทที่ไม่มีช่องสเปค: ไม่แสดงค่าที่ค้างจากประเภทเดิม (ยังเก็บไว้ใน DB)
+            IF(${hasSpecsSql('d')}, d.cpu, NULL) AS cpu, IF(${hasSpecsSql('d')}, d.vga, NULL) AS vga,
+            IF(${hasSpecsSql('d')}, d.ram, NULL) AS ram, IF(${hasSpecsSql('d')}, d.hdd, NULL) AS hdd,
             d.purchase_date, d.warranty_expiry, d.status, d.notes,
             -- ใบขอคืนที่ยังไม่จบของการจับคู่นี้ (ฟอร์มขอคืนเลือกเครื่องนี้ซ้ำไม่ได้)
             (SELECT r.request_no FROM device_requests r

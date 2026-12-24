@@ -20,6 +20,7 @@ import {
 import {
   EMPLOYEE_STATUS_BADGE,
   EMPLOYEE_STATUS_LABEL,
+  hasSpecs,
   optionValues,
   withCurrent,
 } from "@/lib/constants";
@@ -329,7 +330,11 @@ export function ProfileView({
       </div>
 
       {viewing && (
-        <DeviceDetailDialog device={viewing} onClose={() => setViewing(null)} />
+        <DeviceDetailDialog
+          device={viewing}
+          showSpecs={hasSpecs(settings, viewing.device_type)}
+          onClose={() => setViewing(null)}
+        />
       )}
     </div>
   );
@@ -481,11 +486,16 @@ function DeviceRow({
 }
 
 /** หน้าต่างรายละเอียดเต็ม: สเปค หมายเหตุ และรูปทุกช่อง */
+const SPEC_KEYS: (keyof ProfileDevice)[] = ["cpu", "ram", "hdd", "vga"];
+
 function DeviceDetailDialog({
   device: d,
+  showSpecs,
   onClose,
 }: {
   device: ProfileDevice;
+  /** ประเภทนี้มีช่องสเปค (ไม่มี = ไม่แสดง CPU/RAM/HDD/VGA ที่อาจค้างจากประเภทเดิม) */
+  showSpecs: boolean;
   onClose: () => void;
 }) {
   const picBySlot = new Map(d.pictures.map((p) => [p.slot_key, p]));
@@ -531,7 +541,7 @@ function DeviceDetailDialog({
                   },
                 ]
               : []),
-            ...DEVICE_FIELDS.filter((f) => d[f.key]).map((f) => ({
+            ...DEVICE_FIELDS.filter((f) => d[f.key] && (showSpecs || !SPEC_KEYS.includes(f.key))).map((f) => ({
               label: f.label,
               value: String(d[f.key]),
             })),

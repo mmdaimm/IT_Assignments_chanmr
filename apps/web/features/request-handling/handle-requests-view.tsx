@@ -332,14 +332,10 @@ const REASON: Record<
 
 type SpecForm = Record<SpecField, string>;
 
-/** ช่องสเปคที่แสดงตามประเภทเครื่อง (เหมือนฟอร์มอุปกรณ์) หรือช่องที่มีค่าบันทึกไว้แล้ว */
+/** ช่องสเปคที่แสดงตามประเภทเครื่อง (เหมือนฟอร์มอุปกรณ์) ค่าที่ค้างจากประเภทเดิมไม่แสดงแต่ยังเก็บไว้ */
 const specRowsFor = (settings: SettingOption[], d: UpgradeDevice) =>
   SPEC_ROWS.filter(({ key }) =>
-    d[key]
-      ? true
-      : key === "monitor"
-        ? hasMonitor(d.device_type)
-        : hasSpecs(settings, d.device_type),
+    key === "monitor" ? !!d[key] || hasMonitor(d.device_type) : hasSpecs(settings, d.device_type),
   );
 
 type ReceiptForm = Record<keyof ReceiptInput, string>;

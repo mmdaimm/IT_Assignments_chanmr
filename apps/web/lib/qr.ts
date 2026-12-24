@@ -49,7 +49,8 @@ const join = (parts: (string | null | false | undefined)[]) =>
  * ใครสแกนก็อ่านได้ จึงไม่ใส่ชื่อคนถือเครื่อง TeamViewer ID หมายเหตุ และสถานะ (เปลี่ยนบ่อย)
  * ถ้ายาวเกินจะตัดบรรทัดที่สำคัญน้อยออกก่อน (omitted = ชื่อบรรทัดที่ถูกตัด)
  */
-export function deviceQrText(d: Device) {
+/** showSpecs = false: ประเภทนี้ไม่มีช่องสเปค ไม่ใส่ CPU/RAM/HDD/VGA ที่อาจค้างจากประเภทเดิม (ข้อมูลยังเก็บไว้) */
+export function deviceQrText(d: Device, showSpecs = true) {
   const name = d.device_name || d.device_type;
   const lower = name.toLowerCase();
   // ประเภท/ยี่ห้อ/รุ่น ที่ยังไม่อยู่ในชื่อเครื่อง (ชื่อมักเป็น "Notebook Dell Latitude 5440" อยู่แล้ว)
@@ -64,9 +65,9 @@ export function deviceQrText(d: Device) {
     ["รหัส", join([d.asset_code, name]), 0],
     ["Serial", d.serial_number ? `S/N ${d.serial_number}` : "", 1],
     ["ประเภท/รุ่น", join(extra), 4],
-    ["CPU", d.cpu ? `CPU ${d.cpu}` : "", 2],
-    ["RAM/HDD", join([d.ram && `RAM ${d.ram}`, d.hdd && `HDD ${d.hdd}`]), 3],
-    ["VGA/จอ", join([d.vga && `VGA ${d.vga}`, d.monitor && `จอ ${d.monitor}`]), 6],
+    ["CPU", showSpecs && d.cpu ? `CPU ${d.cpu}` : "", 2],
+    ["RAM/HDD", showSpecs ? join([d.ram && `RAM ${d.ram}`, d.hdd && `HDD ${d.hdd}`]) : "", 3],
+    ["VGA/จอ", join([showSpecs && d.vga && `VGA ${d.vga}`, d.monitor && `จอ ${d.monitor}`]), 6],
     ["สี", d.color ? `สี ${d.color}` : "", 8],
     ["วันที่ซื้อ/ประกัน", join([purchase && `ซื้อ ${purchase}`, warranty && `ประกันถึง ${warranty}`]), 5],
     ["หัว", "ทรัพย์สิน Chan M&R", 0],

@@ -14,3 +14,15 @@ export function hideDeviceInternal<T extends RowDataPacket>(row: T, user: Sessio
     ...('notes' in row && { notes: null }),
   };
 }
+
+/**
+ * ประเภทอุปกรณ์ (alias ตาราง devices) มีช่องสเปค: CPU/RAM/HDD/VGA ของประเภทที่ไม่มีช่องสเปค
+ * (ค่าที่ค้างจากตอนเป็นประเภทอื่น) ยังเก็บไว้ใน DB แต่ไม่แสดงในหน้าที่อ่านอย่างเดียว
+ * alias เป็นค่าคงที่ในโค้ดเท่านั้น
+ */
+export const hasSpecsSql = (alias: string) =>
+  `EXISTS (SELECT 1 FROM setting_options t
+            WHERE t.category = 'DEVICE_TYPE' AND t.value = ${alias}.device_type AND t.has_specs)`;
+
+/** ช่องสเปคที่ซ่อนเมื่อประเภทไม่มีช่องสเปค (Monitor มีกติกาของตัวเองตามประเภท ไม่รวม) */
+export const SPEC_COLUMNS = ['cpu', 'ram', 'hdd', 'vga'] as const;
