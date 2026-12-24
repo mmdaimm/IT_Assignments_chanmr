@@ -14,9 +14,11 @@ import {
   fileUrl,
   updateProfile,
   type Profile,
+  type DeviceRequest,
   type ProfileDevice,
   type SettingOption,
 } from "@/lib/api";
+import { RequestHistory, requestHistoryNote } from "@/features/profile/request-history";
 import {
   EMPLOYEE_STATUS_BADGE,
   EMPLOYEE_STATUS_LABEL,
@@ -79,9 +81,12 @@ const toForm = (p: Profile): ProfileForm => ({
 export function ProfileView({
   profile: initial,
   settings,
+  requests,
 }: {
   profile: Profile;
   settings: SettingOption[];
+  /** ใบขอทั้งหมดของตัวเอง (ใหม่สุดก่อน) */
+  requests: DeviceRequest[];
 }) {
   const [profile, setProfile] = useServerState(initial);
   const [editing, setEditing] = useState(false);
@@ -90,6 +95,8 @@ export function ProfileView({
   const [error, setError] = useState<string | null>(null);
   // อุปกรณ์ที่เปิดดูรายละเอียดเต็ม (หน้าต่าง)
   const [viewing, setViewing] = useState<ProfileDevice | null>(null);
+  // การ์ดล่าง: อุปกรณ์ที่ถืออยู่ หรือใบขอที่เคยทำ
+  const [tab, setTab] = useState<"devices" | "requests">("devices");
 
   const locations = optionValues(settings, "LOCATION");
 
@@ -304,26 +311,58 @@ export function ProfileView({
           )}
         </section>
 
-        {/* ------------------------- อุปกรณ์ที่ถืออยู่ ------------------------- */}
+        {/* ------------- อุปกรณ์ที่ถืออยู่ / ใบขอที่เคยทำ (สลับแท็บในการ์ดเดียว) ------------- */}
         <section className="rounded-2xl border border-border bg-card shadow-card">
-          <SectionHeader
-            title={
-              <>
-                อุปกรณ์ที่ถืออยู่
-                <span className="ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/10 px-1.5 text-[11px] font-semibold text-primary">
-                  {profile.devices.length}
-                </span>
-              </>
-            }
-            description="กดที่อุปกรณ์เพื่อดูรายละเอียดและรูป หากข้อมูลไม่ถูกต้องกรุณาติดต่อฝ่าย IT"
-          />
-          <div className="space-y-2 px-6 py-5">
-            {profile.devices.length === 0 ? (
-              <DetailEmpty>ยังไม่มีอุปกรณ์ที่ถืออยู่</DetailEmpty>
+          <div className="border-b border-border px-6 pt-3">
+            <div role="tablist" aria-label="อุปกรณ์และใบขอ" className="-mb-px flex gap-5">
+              {(
+                [
+                  ["devices", "อุปกรณ์ที่ถืออยู่", profile.devices.length],
+                  ["requests", "ใบขอที่เคยทำ", requests.length],
+                ] as const
+              ).map(([key, label, count]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === key}
+                  onClick={() => setTab(key)}
+                  className={`flex items-center border-b-2 py-2.5 text-sm font-semibold transition-colors ${
+                    tab === key
+                      ? "border-primary text-foreground"
+                      : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                  <span
+                    className={`ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold ${
+                      tab === key ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div role="tabpanel" className="px-6 py-5">
+            <p className="mb-3 text-xs text-muted-foreground">
+              {tab === "devices"
+                ? "กดที่อุปกรณ์เพื่อดูรายละเอียดและรูป หากข้อมูลไม่ถูกต้องกรุณาติดต่อฝ่าย IT"
+                : requestHistoryNote(requests)}
+            </p>
+            {tab === "devices" ? (
+              <div className="space-y-2">
+                {profile.devices.length === 0 ? (
+                  <DetailEmpty>ยังไม่มีอุปกรณ์ที่ถืออยู่</DetailEmpty>
+                ) : (
+                  profile.devices.map((d) => (
+                    <DeviceRow key={d.assignment_id} device={d} onOpen={() => setViewing(d)} />
+                  ))
+                )}
+              </div>
             ) : (
-              profile.devices.map((d) => (
-                <DeviceRow key={d.assignment_id} device={d} onOpen={() => setViewing(d)} />
-              ))
+              <RequestHistory requests={requests} />
             )}
           </div>
         </section>
