@@ -92,6 +92,7 @@ import {
   optionValues,
   withCurrent,
   holderName,
+  specGroupOf,
   returnConditionOf,
 } from "@/lib/constants";
 import { BorrowBadge } from "@/components/ui/borrow-badge";
@@ -235,6 +236,8 @@ export function DevicesView({
   });
 
   const isComputer = hasSpecs(settings, form.device_type);
+  // มือถือ/แท็บเล็ต (กลุ่มสเปคมือถือ) ไม่ใช้ TeamViewer: ซ่อนช่อง แต่ค่าเดิมที่มีอยู่ยังเก็บไว้
+  const showTeamViewer = isComputer && specGroupOf(settings, form.device_type) !== "MOBILE";
   const showMonitor = hasMonitor(form.device_type);
   // ซอฟต์แวร์: ไม่มีช่องสี และไม่มีช่องรูป
   const software = isSoftware(settings, form.device_type);
@@ -534,12 +537,14 @@ export function DevicesView({
                       options={options("HDD", form.hdd)}
                     />
                   </Field>
-                  <Field label="TEAM VIEWER">
-                    <TextInput
-                      {...field("teamview_id")}
-                      placeholder="ex. 1212221111"
-                    />
-                  </Field>
+                  {showTeamViewer && (
+                    <Field label="TEAM VIEWER">
+                      <TextInput
+                        {...field("teamview_id")}
+                        placeholder="ex. 1212221111"
+                      />
+                    </Field>
+                  )}
                 </>
               )}
             </div>
