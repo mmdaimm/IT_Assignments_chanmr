@@ -18,6 +18,14 @@ import {
   isSoftware,
   optionValues,
 } from "@/lib/constants";
+import {
+  EMAIL_FORMAT_MSG,
+  PHONE_FORMAT_MSG,
+  isValidEmail,
+  isValidPhone,
+  normalizeEmail,
+  normalizePhone,
+} from "@/lib/contact";
 import { excelDate, type SheetRow } from "@/lib/xlsx-read";
 
 /** ต้องไม่เกินค่าที่ API รับ (IMPORT_MAX ใน apps/api/src/lib/import.ts) */
@@ -288,13 +296,16 @@ export function parseEmployees(
         phone = `0${phone}`;
         read.notes.push(`เติมเลข 0 หน้าเบอร์โทรให้: ${phone}`);
       }
+      if (phone && !isValidPhone(phone)) read.errors.push(`${PHONE_FORMAT_MSG}: "${phone}"`);
+      const email = read.text("email");
+      if (email && !isValidEmail(email)) read.errors.push(`${EMAIL_FORMAT_MSG}: "${email}"`);
       const data = {
         employee_code: code,
         first_name: read.text("first_name") ?? "",
         last_name: read.text("last_name") ?? "",
         department: read.option("department", departments),
         location: read.option("location", locations),
-        email: read.text("email"),
+        email,
         phone,
         status: read.status(EMPLOYEE_STATUS_LABEL, { ปฏิบัติงาน: "ACTIVE", ลาออก: "INACTIVE" }),
       };
@@ -305,6 +316,8 @@ export function parseEmployees(
       };
     },
   );
+
+  checkContactDuplicates(rows, current);
 
   const warnings: string[] = [];
   const fresh = rows.filter((r) => !r.exists && r.data.status === "ACTIVE");
@@ -320,6 +333,35 @@ export function parseEmployees(
     warnings.push(`${noPhone} คนไม่มีเบอร์โทร จะเข้าใช้งานด้วย LINE ไม่ได้จนกว่าจะเพิ่มเบอร์`);
   }
   return { rows, ignored, warnings };
+}
+
+/**
+ * เบอร์โทร/อีเมลห้ามซ้ำกับพนักงานคนอื่น (API ปฏิเสธทั้งไฟล์ถ้าซ้ำ จึงแสดงให้เห็นก่อนกดนำเข้า)
+ * เทียบกับพนักงานในระบบ และกับแถวก่อนหน้าในไฟล์ · แถวที่รหัสมีในระบบแล้วจะถูกข้าม ไม่ต้องตรวจ
+ */
+function checkContactDuplicates(rows: ImportRow<EmployeeInput>[], current: Employee[]) {
+  const fields = [
+    { label: "เบอร์โทร", key: "phone", norm: normalizePhone },
+    { label: "อีเมล", key: "email", norm: normalizeEmail },
+  ] as const;
+  for (const { label, key, norm } of fields) {
+    const owners = new Map<string, string>();
+    for (const e of current) {
+      const value = e[key] && norm(e[key]);
+      if (value) owners.set(value, e.employee_code);
+    }
+    const firstSeen = new Map<string, number>();
+    for (const row of rows) {
+      const raw = row.data[key];
+      const value = !row.exists && raw ? norm(raw) : "";
+      if (!value) continue;
+      const owner = owners.get(value);
+      const seen = firstSeen.get(value);
+      if (owner) row.errors.push(`${label} "${raw}" ซ้ำกับพนักงานรหัส ${owner}`);
+      else if (seen !== undefined) row.errors.push(`${label} "${raw}" ซ้ำกับแถว ${seen}`);
+      else firstSeen.set(value, row.number);
+    }
+  }
 }
 
 const escapeHtml = (s: string) =>
