@@ -192,6 +192,7 @@ export function ScanDevice({ scan }: { scan: DeviceScan }) {
           deviceLabel={deviceLabel}
           role="it"
           holderName={holder ? `${holder.first_name} ${holder.last_name}` : null}
+          siteName={site ? [site.location, site.spot].filter(Boolean).join(" · ") : null}
           className={repairButton}
         />
       )}

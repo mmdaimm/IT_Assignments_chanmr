@@ -1395,13 +1395,19 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const user = requireUser(req);
       const deviceId = req.body.device_id;
-      const details = stripText(req.body.details);
-      if (!details) throw badRequest('กรุณาระบุอาการหรือปัญหาที่พบ');
+      const symptom = stripText(req.body.details);
+      if (!symptom) throw badRequest('กรุณาระบุอาการหรือปัญหาที่พบ');
       const [held] = await pool.query<RowDataPacket[]>(
-        'SELECT employee_id FROM device_assignments WHERE device_id = ? AND returned_at IS NULL LIMIT 1',
+        `SELECT employee_id, site_location, site_spot FROM device_assignments
+          WHERE device_id = ? AND returned_at IS NULL LIMIT 1`,
         [deviceId],
       );
       const holderId: number | null = held[0]?.employee_id ?? null;
+      // เครื่องที่อยู่ไซต์งาน (ไม่มีคนถือ): เติมไซต์/จุดติดตั้งท้ายอาการ IT จะได้รู้ว่าต้องไปรับเครื่องที่ไหน
+      const site = held[0]?.site_location as string | undefined;
+      const details = site
+        ? `${symptom} (อยู่ที่ไซต์ ${site}${held[0].site_spot ? ` · ${held[0].site_spot}` : ''})`
+        : symptom;
       const isIT = canReview(user);
       if (holderId !== user.id && !isIT) throw notFound('ไม่พบอุปกรณ์');
       const ownerId = holderId ?? user.id;

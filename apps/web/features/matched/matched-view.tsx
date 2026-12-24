@@ -25,6 +25,7 @@ import {
   LayersIcon,
   Link2Icon,
   MapPinIcon,
+  PencilIcon,
   Undo2Icon,
   UserIcon,
 } from "@/components/ui/icons";
@@ -45,7 +46,7 @@ import {
 import { SiteReturnDialog } from "@/features/matched/site-return-dialog";
 import { BorrowBadge } from "@/components/ui/borrow-badge";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { dayFromToday, errorMessage, today } from "@/lib/utils";
+import { dayFromToday, errorMessage, nullIfBlank, today } from "@/lib/utils";
 
 const rowStatus = (d: DeviceAssignmentRow) =>
   d.returned_at === null ? "ACTIVE" : "RETURNED";
@@ -174,6 +175,39 @@ export function MatchedView({
       setDueError(errorMessage(err, "เปลี่ยนกำหนดคืนไม่สำเร็จ"));
     } finally {
       setDueBusy(false);
+    }
+  };
+
+  // IT แก้จุดติดตั้ง ผู้ร้องขอ และหมายเหตุของเครื่องที่อยู่ไซต์ (ไซต์/อุปกรณ์แก้ไม่ได้ ต้องรับคืนแล้วจับคู่ใหม่)
+  const [siteEditing, setSiteEditing] = useState<DeviceAssignmentRow | null>(null);
+  const [siteForm, setSiteForm] = useState({ spot: "", requester: "", note: "" });
+  const [siteBusy, setSiteBusy] = useState(false);
+  const [siteError, setSiteError] = useState<string | null>(null);
+  const openSiteEdit = (item: DeviceAssignmentRow) => {
+    setSiteForm({
+      spot: item.site_spot ?? "",
+      requester: item.site_requester ?? "",
+      note: item.note ?? "",
+    });
+    setSiteError(null);
+    setSiteEditing(item);
+  };
+  const handleSiteEdit = async () => {
+    if (!siteEditing) return;
+    setSiteBusy(true);
+    setSiteError(null);
+    try {
+      const saved = await updateAssignment(siteEditing.id, {
+        site_spot: nullIfBlank(siteForm.spot),
+        site_requester: nullIfBlank(siteForm.requester),
+        note: nullIfBlank(siteForm.note),
+      });
+      setAssignments((prev) => prev.map((row) => (row.id === saved.id ? saved : row)));
+      setSiteEditing(null);
+    } catch (err) {
+      setSiteError(errorMessage(err, "บันทึกไม่สำเร็จ"));
+    } finally {
+      setSiteBusy(false);
     }
   };
 
@@ -329,10 +363,13 @@ export function MatchedView({
                         label={`${deviceName} - ${employeeFullName}`}
                         onView={() => openView(item)}
                         // แก้ได้เฉพาะกำหนดคืนของการยืมที่ยังไม่คืน
+                        // แก้ได้: กำหนดคืนของการยืม · จุดติดตั้ง/ผู้ร้องขอของไซต์งาน (เฉพาะที่ยังไม่คืน)
                         onEdit={
                           canManage && isActive && item.due_date
                             ? () => openDue(item)
-                            : undefined
+                            : canManage && isActive && atSite
+                              ? () => openSiteEdit(item)
+                              : undefined
                         }
                         // คืนแล้วไม่ต้องมีปุ่มลบ กันบันทึกวันที่คืนทับของเดิม
                         onDelete={canManage && isActive ? () => openReturn(item) : undefined}
@@ -634,6 +671,49 @@ export function MatchedView({
               </div>
             </fieldset>
           )}
+        </ConfirmDialog>
+      )}
+      {siteEditing && (
+        <ConfirmDialog
+          tone="info"
+          icon={PencilIcon}
+          title="แก้ไขข้อมูลที่ไซต์งาน"
+          subject={
+            <DialogSubject
+              badge="ไซต์"
+              title={siteEditing.device_name}
+              subtitle={`${siteEditing.site_location} · ติดตั้งเมื่อ ${siteEditing.assigned_at}`}
+            />
+          }
+          note="ย้ายไปไซต์อื่นหรือเปลี่ยนเครื่อง ให้รับคืนจากไซต์เดิมแล้วจับคู่ใหม่"
+          error={siteError}
+          busy={siteBusy}
+          busyLabel="กำลังบันทึก..."
+          confirmLabel="บันทึก"
+          onConfirm={handleSiteEdit}
+          onClose={() => setSiteEditing(null)}
+        >
+          <div className="space-y-3">
+            {(
+              [
+                ["spot", "จุดติดตั้ง", "เช่น ตู้ไฟชั้น 2 อาคาร B", 100],
+                ["requester", "ผู้ร้องขอ", "ชื่อคนที่ขอ", 100],
+                ["note", "หมายเหตุ", "", 255],
+              ] as const
+            ).map(([key, label, placeholder, max]) => (
+              <label key={key} className="block">
+                <span className="mb-1.5 block text-xs font-semibold text-foreground">{label}</span>
+                <input
+                  type="text"
+                  maxLength={max}
+                  value={siteForm[key]}
+                  onChange={(e) => setSiteForm((f) => ({ ...f, [key]: e.target.value }))}
+                  placeholder={placeholder}
+                  className={inputClass()}
+                />
+              </label>
+            ))}
+          </div>
         </ConfirmDialog>
       )}
       {siteReturnOpen && (

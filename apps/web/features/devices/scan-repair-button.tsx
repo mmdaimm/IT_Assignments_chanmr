@@ -17,6 +17,7 @@ export function ScanRepairButton({
   deviceLabel,
   role,
   holderName,
+  siteName,
   className,
 }: {
   deviceId: number;
@@ -24,6 +25,8 @@ export function ScanRepairButton({
   role: "it" | "holder";
   /** IT: ชื่อคนถือเครื่อง (null = เครื่องว่าง) */
   holderName?: string | null;
+  /** IT: เครื่องติดตั้งอยู่ที่ไซต์งาน (ชื่อไซต์ · จุดติดตั้ง) */
+  siteName?: string | null;
   className: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -91,7 +94,9 @@ export function ScanRepairButton({
                 role === "it"
                   ? holderName
                     ? `ใบจะอยู่ในชื่อผู้ถือเครื่อง: ${holderName} (IT เปิดแทน)`
-                    : "เครื่องว่าง ใบจะอยู่ในชื่อของคุณ"
+                    : siteName
+                      ? `เครื่องอยู่ที่ไซต์ ${siteName} ใบจะอยู่ในชื่อของคุณ ระบบเติมชื่อไซต์ท้ายอาการให้`
+                      : "เครื่องว่าง ใบจะอยู่ในชื่อของคุณ"
                   : "ไม่ต้องพิมพ์หรือเซ็นใบ ส่งแล้วรอฝ่าย IT รับเรื่อง"
               }
             />
