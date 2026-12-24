@@ -169,6 +169,8 @@ export function DevicesView({
     filter2: (d, status) => d.status === status,
     // ใหม่/เก่า ตามลำดับที่เพิ่มเข้าระบบ
     sortBy: (d) => [d.id],
+    // ปลดระวางอยู่ท้ายตารางเสมอ ไม่ว่าจะเรียงแบบไหน (ไฟล์ส่งออกยังเรียงตาม id)
+    groupBy: (d) => (d.status === "RETIRED" ? 1 : 0),
   });
 
   // ใช้ข้อมูลล่าสุดจาก DB เป็นแหล่งเดียว ไม่ประกอบแถวเองในหน้า
@@ -1009,76 +1011,83 @@ export function DevicesView({
                       ),
                   },
                 ]),
-            {
-              title: `ประวัติการจับคู่${Array.isArray(history) ? ` (${history.length})` : ""}`,
-              content:
-                history === null ? (
-                  <DetailEmpty>กำลังโหลด...</DetailEmpty>
-                ) : history === "error" ? (
-                  <DetailEmpty>โหลดประวัติการจับคู่ไม่สำเร็จ</DetailEmpty>
-                ) : history.length === 0 ? (
-                  <DetailEmpty>ยังไม่เคยจับคู่กับพนักงาน</DetailEmpty>
-                ) : (
-                  <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
-                    {history.map((a) => {
-                      const inUse = a.returned_at === null;
-                      return (
-                        <li
-                          key={a.id}
-                          className="flex items-center gap-3 bg-muted/40 px-4 py-3"
-                        >
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground ring-1 ring-border">
-                            <UserIcon size={16} />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium text-foreground">
-                              {a.first_name} {a.last_name}
-                            </p>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {[a.employee_code, a.department]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          </div>
-                          <div className="shrink-0 text-right text-xs text-muted-foreground">
-                            <p>เบิก {a.assigned_at}</p>
-                            {inUse ? (
-                              <>
-                                <p className="font-medium text-emerald-600 dark:text-emerald-400">
-                                  กำลังใช้งาน
-                                </p>
-                                <BorrowBadge
-                                  dueDate={a.due_date}
-                                  className="mt-0.5"
-                                />
-                              </>
-                            ) : (
-                              <p>คืน {a.returned_at}</p>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ),
-            },
-            {
-              title: `ประวัติการอัพเกรดและซ่อม${Array.isArray(upgrades) ? ` (${upgrades.length})` : ""}`,
-              content:
-                upgrades === null ? (
-                  <DetailEmpty>กำลังโหลด...</DetailEmpty>
-                ) : upgrades === "error" ? (
-                  <DetailEmpty>โหลดประวัติการอัพเกรดและซ่อมไม่สำเร็จ</DetailEmpty>
-                ) : upgrades.length === 0 ? (
-                  <DetailEmpty>ยังไม่เคยขออัพเกรดหรือแจ้งซ่อม</DetailEmpty>
-                ) : (
-                  <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
-                    {upgrades.map((u) => (
-                      <UpgradeHistoryItem key={u.id} upgrade={u} />
-                    ))}
-                  </ul>
-                ),
-            },
+            // ไม่มีประวัติ = ไม่แสดงหัวข้อนี้ (ระหว่างโหลด/โหลดไม่สำเร็จยังแสดง)
+            ...(Array.isArray(history) && history.length === 0
+              ? []
+              : [
+                  {
+                    title: `ประวัติการจับคู่${Array.isArray(history) ? ` (${history.length})` : ""}`,
+                    content:
+                      history === null ? (
+                        <DetailEmpty>กำลังโหลด...</DetailEmpty>
+                      ) : history === "error" ? (
+                        <DetailEmpty>โหลดประวัติการจับคู่ไม่สำเร็จ</DetailEmpty>
+                      ) : (
+                        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+                          {history.map((a) => {
+                            const inUse = a.returned_at === null;
+                            return (
+                              <li
+                                key={a.id}
+                                className="flex items-center gap-3 bg-muted/40 px-4 py-3"
+                              >
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground ring-1 ring-border">
+                                  <UserIcon size={16} />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-sm font-medium text-foreground">
+                                    {a.first_name} {a.last_name}
+                                  </p>
+                                  <p className="truncate text-xs text-muted-foreground">
+                                    {[a.employee_code, a.department]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </p>
+                                </div>
+                                <div className="shrink-0 text-right text-xs text-muted-foreground">
+                                  <p>เบิก {a.assigned_at}</p>
+                                  {inUse ? (
+                                    <>
+                                      <p className="font-medium text-emerald-600 dark:text-emerald-400">
+                                        กำลังใช้งาน
+                                      </p>
+                                      <BorrowBadge
+                                        dueDate={a.due_date}
+                                        className="mt-0.5"
+                                      />
+                                    </>
+                                  ) : (
+                                    <p>คืน {a.returned_at}</p>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ),
+                  },
+                ]),
+            ...(Array.isArray(upgrades) && upgrades.length === 0
+              ? []
+              : [
+                  {
+                    title: `ประวัติการอัพเกรดและซ่อม${Array.isArray(upgrades) ? ` (${upgrades.length})` : ""}`,
+                    content:
+                      upgrades === null ? (
+                        <DetailEmpty>กำลังโหลด...</DetailEmpty>
+                      ) : upgrades === "error" ? (
+                        <DetailEmpty>
+                          โหลดประวัติการอัพเกรดและซ่อมไม่สำเร็จ
+                        </DetailEmpty>
+                      ) : (
+                        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+                          {upgrades.map((u) => (
+                            <UpgradeHistoryItem key={u.id} upgrade={u} />
+                          ))}
+                        </ul>
+                      ),
+                  },
+                ]),
           ]}
           onClose={() => setViewing(null)}
         />

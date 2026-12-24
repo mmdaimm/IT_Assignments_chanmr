@@ -208,7 +208,7 @@ export function MatchedView({
         ]}
         onExport={
           canManage
-            ? () => downloadXlsx("ประวัติการเบิกอุปกรณ์", ASSIGNMENT_EXPORT_COLUMNS, oldestFirst(list.allRows, (r) => r.assigned_at))
+            ? () => downloadXlsx("ประวัติการเบิกอุปกรณ์", ASSIGNMENT_EXPORT_COLUMNS, oldestFirst(list.allRows))
             : undefined
         }
       />
