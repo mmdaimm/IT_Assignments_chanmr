@@ -30,21 +30,42 @@ export async function assertOwnLocationOpen(employeeId: number) {
   }
 }
 
+const findLocation = async (db: Queryable, value: string) => {
+  const [rows] = await db.query<RowDataPacket[]>(
+    "SELECT value, is_active FROM setting_options WHERE category = 'LOCATION' AND value = ?",
+    [value],
+  );
+  return rows[0] as { value: string; is_active: number } | undefined;
+};
+
 /**
- * เปลี่ยนสถานที่ทำงานเป็นสถานที่ที่ปิดโครงการแล้วไม่ได้ (ค่าเดิมที่ไม่ได้เปลี่ยนผ่าน เพื่อแก้ช่องอื่นได้)
- * ค่าที่ไม่อยู่ในตั้งค่า (ข้อมูลเก่า) ไม่ตรวจ
+ * ตรวจสถานที่ทำงานที่จะบันทึก (location: undefined = ไม่ได้แก้ช่องนี้)
+ * - ค่าเดิมที่ไม่ได้เปลี่ยน ผ่านเสมอ (แก้ช่องอื่นได้)
+ * - เปลี่ยนเป็นสถานที่ที่ปิดโครงการแล้วไม่ได้
+ * - สถานที่เดิมปิดโครงการแล้ว: ล้างเป็นค่าว่างไม่ได้ ต้องเลือกสถานที่ที่ยังเปิดอยู่
+ * - onlyListed (หน้าโปรไฟล์): ต้องเป็นสถานที่ที่มีในตั้งค่า · ฝั่ง IT ค่าที่ไม่อยู่ในตั้งค่า (ข้อมูลเก่า) ไม่ตรวจ
  */
 export async function assertLocationSelectable(
   db: Queryable,
   location: string | null | undefined,
   current: string | null | undefined,
+  { onlyListed = false }: { onlyListed?: boolean } = {},
 ) {
-  if (!location || location.toLowerCase() === (current ?? '').toLowerCase()) return;
-  const [rows] = await db.query<RowDataPacket[]>(
-    "SELECT value, is_active FROM setting_options WHERE category = 'LOCATION' AND value = ?",
-    [location],
-  );
-  if (rows[0] && !rows[0].is_active) {
-    throw badRequest(`สถานที่ "${rows[0].value}" ปิดโครงการแล้ว กรุณาเลือกสถานที่อื่น`);
+  if (location === undefined) return;
+  if (!location) {
+    const cur = current ? await findLocation(db, current) : undefined;
+    if (cur && !cur.is_active) {
+      throw badRequest(`สถานที่ "${cur.value}" ปิดโครงการแล้ว กรุณาเลือกสถานที่ทำงานใหม่`);
+    }
+    return;
+  }
+  if (location.toLowerCase() === (current ?? '').toLowerCase()) return;
+  const found = await findLocation(db, location);
+  if (!found) {
+    if (onlyListed) throw badRequest('กรุณาเลือกสถานที่ทำงานจากรายการ');
+    return;
+  }
+  if (!found.is_active) {
+    throw badRequest(`สถานที่ "${found.value}" ปิดโครงการแล้ว กรุณาเลือกสถานที่อื่น`);
   }
 }

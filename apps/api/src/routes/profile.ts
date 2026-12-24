@@ -119,7 +119,7 @@ const profileRoutes: FastifyPluginAsync = async (app) => {
           user.id,
         ]);
         // เลือกสถานที่ที่ปิดโครงการแล้วไม่ได้
-        await assertLocationSelectable(conn, body.location, cur[0]?.location);
+        await assertLocationSelectable(conn, body.location, cur[0]?.location, { onlyListed: true });
         // เบอร์และอีเมลห้ามซ้ำกับคนอื่น (ไม่บอกว่าซ้ำกับใคร)
         await assertContactUnique(conn, body, user.id);
         await updateRow('employees', user.id, body, EDITABLE_COLUMNS, conn);
