@@ -10,6 +10,7 @@ import { createBody, idParams, nullableText, patchBody, text } from '../lib/sche
 import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
 import { cleanBody } from '../lib/text';
 import { assertContactUnique } from '../lib/contact';
+import { assertLocationSelectable } from '../lib/location';
 import { cancelOpenWork, handOverIssuedRequests, notifyTransfersCancelled } from '../lib/employee-leave';
 import { MANAGER_DEPARTMENT, canManage, endAllSessions, type SessionUser } from '../lib/auth';
 
@@ -161,6 +162,7 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const body = cleanBody(req.body, REQUIRED);
       const id = await withTransaction(async (conn) => {
+        await assertLocationSelectable(conn, body.location, null);
         await assertContactUnique(conn, body, null, true);
         return insertRow('employees', body, COLUMNS, conn);
       }).catch((err) => rethrowDbError(err, DB_MESSAGES));
@@ -195,10 +197,11 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
       const cancelledTransfers = await withTransaction(async (conn) => {
         if (leavesManagers) await assertNotLastManager(conn, id);
         const [before] = await conn.query<RowDataPacket[]>(
-          'SELECT status, department FROM employees WHERE id = ? FOR UPDATE',
+          'SELECT status, department, location FROM employees WHERE id = ? FOR UPDATE',
           [id],
         );
         if (!before[0]) throw notFound('ไม่พบพนักงาน');
+        await assertLocationSelectable(conn, body.location, before[0].location);
         await assertContactUnique(conn, body, id, true);
         const found = await updateRow('employees', id, body, COLUMNS, conn).catch((err) =>
           rethrowDbError(err, DB_MESSAGES),

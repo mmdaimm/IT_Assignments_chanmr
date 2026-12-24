@@ -6,6 +6,7 @@ import { hasSpecsSql } from '../lib/device-privacy';
 import { HttpError } from '../lib/http';
 import { nullableText, patchBody, text } from '../lib/schema';
 import { assertContactUnique } from '../lib/contact';
+import { assertLocationSelectable } from '../lib/location';
 import { updateRow, withTransaction } from '../lib/sql';
 import { cleanBody } from '../lib/text';
 
@@ -114,6 +115,11 @@ const profileRoutes: FastifyPluginAsync = async (app) => {
       const user = requireUser(req);
       const body = cleanBody(req.body, { first_name: 'ชื่อ', last_name: 'นามสกุล' });
       await withTransaction(async (conn) => {
+        const [cur] = await conn.query<RowDataPacket[]>('SELECT location FROM employees WHERE id = ? FOR UPDATE', [
+          user.id,
+        ]);
+        // เลือกสถานที่ที่ปิดโครงการแล้วไม่ได้
+        await assertLocationSelectable(conn, body.location, cur[0]?.location);
         // เบอร์และอีเมลห้ามซ้ำกับคนอื่น (ไม่บอกว่าซ้ำกับใคร)
         await assertContactUnique(conn, body, user.id);
         await updateRow('employees', user.id, body, EDITABLE_COLUMNS, conn);

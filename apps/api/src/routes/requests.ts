@@ -22,6 +22,7 @@ import {
   looksLikeSignedDoc,
 } from '../lib/uploads';
 import { assertReturnedAt } from './assignments';
+import { assertOwnLocationOpen } from '../lib/location';
 import { assertKnownDeviceType } from './devices';
 
 /* ========================================================================== */
@@ -744,6 +745,8 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const user = requireUser(req);
       const body = req.body;
+      // สถานที่ทำงานปิดโครงการแล้ว: ต้องแก้สถานที่ที่หน้าข้อมูลส่วนตัวก่อน
+      await assertOwnLocationOpen(user.id);
       if (DISABLED_REQUEST_TYPES.includes(body.request_type)) {
         throw badRequest('ประเภทคำขอนี้ยังไม่เปิดใช้งาน');
       }
@@ -1410,6 +1413,8 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
         : symptom;
       const isIT = canReview(user);
       if (holderId !== user.id && !isIT) throw notFound('ไม่พบอุปกรณ์');
+      // คนถือแจ้งเอง: สถานที่ทำงานต้องยังเปิดอยู่ (IT เปิดแทนได้เสมอ)
+      if (!isIT) await assertOwnLocationOpen(user.id);
       const ownerId = holderId ?? user.id;
       const [emp] = await pool.query<RowDataPacket[]>(
         'SELECT first_name, last_name, employee_code, department, location, phone, email FROM employees WHERE id = ?',

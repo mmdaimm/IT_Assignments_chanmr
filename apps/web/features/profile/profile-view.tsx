@@ -22,6 +22,7 @@ import { RequestHistory, requestHistoryNote } from "@/features/profile/request-h
 import {
   EMPLOYEE_STATUS_BADGE,
   EMPLOYEE_STATUS_LABEL,
+  closedOptionValues,
   hasSpecs,
   optionValues,
   withCurrent,
@@ -42,6 +43,7 @@ import { BorrowBadge } from "@/components/ui/borrow-badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ReturnBadge } from "@/components/ui/return-badge";
 import {
+  AlertTriangleIcon,
   BriefcaseIcon,
   CalendarIcon,
   ChevronRightIcon,
@@ -99,6 +101,9 @@ export function ProfileView({
   const [tab, setTab] = useState<"devices" | "requests">("devices");
 
   const locations = optionValues(settings, "LOCATION");
+  // สถานที่ทำงานที่ปิดโครงการแล้ว: ต้องเปลี่ยนก่อนจึงจะส่งใบขอ/แจ้งซ่อม/ขอขยายเวลาได้
+  const locationClosed =
+    !!profile.location && closedOptionValues(settings, "LOCATION").includes(profile.location);
 
   const field = (name: keyof ProfileForm) => ({
     value: form[name],
@@ -107,7 +112,8 @@ export function ProfileView({
   });
 
   const startEdit = () => {
-    setForm(toForm(profile));
+    // สถานที่เดิมปิดโครงการแล้ว: ล้างไว้ให้เลือกสถานที่ที่ยังเปิดอยู่ใหม่
+    setForm({ ...toForm(profile), location: locationClosed ? "" : profile.location ?? "" });
     setError(null);
     setEditing(true);
   };
@@ -264,6 +270,7 @@ export function ProfileView({
                 <Field label="สถานที่ทำงาน">
                   <SelectInput
                     {...field("location")}
+                    required={locationClosed}
                     placeholder="- เลือกสถานที่ -"
                     options={withCurrent(locations, form.location)}
                   />
@@ -305,7 +312,30 @@ export function ProfileView({
               <InfoItem icon={HashIcon} label="รหัสพนักงาน" value={profile.employee_code} locked />
               <InfoItem icon={PhoneIcon} label="เบอร์โทร" value={profile.phone} />
               <InfoItem icon={MailIcon} label="อีเมล" value={profile.email} />
-              <InfoItem icon={MapPinIcon} label="สถานที่ทำงาน" value={profile.location} />
+              <InfoItem
+                icon={MapPinIcon}
+                label="สถานที่ทำงาน"
+                value={
+                  locationClosed ? (
+                    <span className="block">
+                      <span className="text-muted-foreground line-through">{profile.location}</span>
+                      <span className="mt-1.5 flex flex-wrap items-center gap-2 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                        <AlertTriangleIcon size={13} className="shrink-0" />
+                        ปิดโครงการแล้ว กรุณาเปลี่ยนก่อนทำรายการ
+                        <button
+                          type="button"
+                          onClick={startEdit}
+                          className="ml-auto rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-600"
+                        >
+                          เปลี่ยน
+                        </button>
+                      </span>
+                    </span>
+                  ) : (
+                    profile.location
+                  )
+                }
+              />
               <InfoItem icon={BriefcaseIcon} label="แผนก" value={profile.department} locked />
             </dl>
           )}

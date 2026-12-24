@@ -9,6 +9,7 @@ import { createBody, date, ID_MAX, idParams, nullableText, text } from '../lib/s
 import { requireReason, stripText } from '../lib/text';
 import { withTransaction } from '../lib/sql';
 import { applyDueChange } from './assignments';
+import { assertOwnLocationOpen } from '../lib/location';
 
 /* ========================================================================== */
 /* พนักงานขอขยายเวลายืม (/extensions)                                           */
@@ -94,6 +95,7 @@ const extensionsRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const user = req.user;
       if (!user) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
+      await assertOwnLocationOpen(user.id);
       const { assignment_id: assignmentId, new_due: newDue } = req.body;
       const reason = requireReason(req.body.reason);
       const id = await withTransaction(async (conn) => {

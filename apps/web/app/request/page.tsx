@@ -5,6 +5,9 @@ import { RequestForm } from "@/features/requests/request-form";
 import { MyRequests } from "@/features/requests/my-requests";
 import { BorrowedDevices } from "@/features/requests/borrowed-devices";
 import { AUTH_ENABLED } from "@/lib/auth-flag";
+import { closedOptionValues } from "@/lib/constants";
+import { AlertTriangleIcon } from "@/components/ui/icons";
+import Link from "next/link";
 
 async function RequestData({ searchParams }: { searchParams: PageProps<"/request">["searchParams"] }) {
   // ?type=RETURN&device=id มาจากหน้าสแกน QR: เลือกประเภทและเครื่องไว้ให้
@@ -25,6 +28,38 @@ async function RequestData({ searchParams }: { searchParams: PageProps<"/request
   ]);
   // หน้านี้แสดงเฉพาะใบของตัวเอง (IT ดูทุกใบได้ที่หน้าจัดการใบเบิก)
   const mine = requests.filter((r) => r.employee_id === profile.id);
+  // สถานที่ทำงานปิดโครงการแล้ว: ต้องเปลี่ยนที่หน้าข้อมูลส่วนตัวก่อน (API ก็ปฏิเสธเหมือนกัน)
+  const closedLocation =
+    profile.location && closedOptionValues(settings, "LOCATION").includes(profile.location)
+      ? profile.location
+      : null;
+
+  if (closedLocation) {
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-col gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 sm:flex-row sm:items-center">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            <AlertTriangleIcon size={18} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-foreground">
+              สถานที่ทำงาน &quot;{closedLocation}&quot; ปิดโครงการแล้ว
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              กรุณาเปลี่ยนสถานที่ทำงานที่หน้าข้อมูลส่วนตัวก่อน จึงจะส่งใบขอ แจ้งซ่อม หรือขอขยายเวลาได้
+            </p>
+          </div>
+          <Link
+            href="/profile"
+            className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-amber-500 px-4 text-xs font-semibold text-white hover:bg-amber-600"
+          >
+            ไปเปลี่ยนสถานที่ทำงาน
+          </Link>
+        </div>
+        <MyRequests requests={mine} userId={profile.id} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

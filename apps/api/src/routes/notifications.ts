@@ -3,7 +3,8 @@ import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db';
 import { canManage } from '../lib/auth';
 import { dayThai, todayThai } from '../lib/date';
-import { notifyEmployee } from '../lib/notify';
+import { locationClosedNotice, notifyEmployee } from '../lib/notify';
+import { closedLocationOf } from '../lib/location';
 import { HttpError } from '../lib/http';
 import { createBody, ID_MAX } from '../lib/schema';
 
@@ -64,6 +65,9 @@ const notificationsRoutes: FastifyPluginAsync = async (app) => {
     const user = req.user;
     if (!user) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
     await remindDue(user.id, canManage(user));
+    // สถานที่ทำงานปิดโครงการแล้ว (เช่น ปิดตอนผู้ใช้ไม่ได้เปิดเว็บ หรือ IT แก้ข้อมูลเป็นสถานที่นั้น)
+    const closed = await closedLocationOf(user.id);
+    if (closed) await notifyEmployee(user.id, locationClosedNotice(closed));
     const [items] = await pool.query<RowDataPacket[]>(
       `SELECT id, kind, title, body, link, read_at IS NOT NULL AS is_read,
               DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_at

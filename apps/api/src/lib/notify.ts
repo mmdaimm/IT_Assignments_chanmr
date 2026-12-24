@@ -40,6 +40,28 @@ export const notifyEmployee = (employeeId: number, n: Notice) =>
     ),
   );
 
+/**
+ * สถานที่ทำงานปิดโครงการแล้ว: แจ้งพนักงานที่ยังทำงานอยู่ที่สถานที่นั้นให้แก้สถานที่ที่หน้าข้อมูลส่วนตัว
+ * ใช้ทั้งตอน IT ปิดโครงการ และตอนผู้ใช้เปิดเว็บ (กันซ้ำด้วย key เดียวกัน = แจ้งครั้งเดียวต่อสถานที่)
+ */
+export const locationClosedNotice = (location: string): Notice => ({
+  kind: 'LOCATION_CLOSED',
+  title: `สถานที่ทำงาน "${location}" ปิดโครงการแล้ว`,
+  body: 'กรุณาแก้ไขสถานที่ทำงานที่หน้าข้อมูลส่วนตัว ก่อนส่งใบขอหรือทำรายการอื่น',
+  link: '/profile',
+  dedupeKey: `location-closed:${location}`.slice(0, 100),
+});
+
+/** แจ้งพนักงานที่ยังทำงานอยู่ทุกคนที่อยู่สถานที่นี้ */
+export const notifyLocation = (location: string, n: Notice) =>
+  quietly(
+    pool.query(
+      `INSERT IGNORE INTO notifications (employee_id, kind, title, body, link, dedupe_key)
+       SELECT id, ?, ?, ?, ?, ? FROM employees WHERE status = 'ACTIVE' AND location = ?`,
+      [...values(n), location],
+    ),
+  );
+
 /** แจ้งทุกคนในแผนก IT (ยกเว้นคนที่ทำเอง) */
 export const notifyIT = (n: Notice, exceptId?: number | null) =>
   quietly(

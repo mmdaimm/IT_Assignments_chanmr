@@ -26,7 +26,7 @@ const tone = (kind: string) =>
     ? "bg-rose-500"
     : /APPROVED|DONE|ISSUED|ACCEPTED/.test(kind)
       ? "bg-emerald-500"
-      : /DUE_SOON/.test(kind)
+      : /DUE_SOON|LOCATION_CLOSED/.test(kind)
         ? "bg-amber-500"
         : "bg-sky-500";
 
