@@ -37,12 +37,19 @@ import {
   optionValues,
 } from "@/lib/constants";
 import { BorrowBadge } from "@/components/ui/borrow-badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { dayFromToday, errorMessage, today } from "@/lib/utils";
 
 const rowStatus = (d: DeviceAssignmentRow) =>
   d.returned_at === null ? "ACTIVE" : "RETURNED";
 
 /** พนักงานออกแล้วแต่เครื่องยังไม่ถูกบันทึกคืน (IT ต้องตามเครื่อง) */
+/** ป้ายสถานะในตาราง (สีเดียวกับหน้ารายชื่ออุปกรณ์/พนักงาน) */
+const ASSIGN_STATUS = {
+  ACTIVE: { label: "กำลังใช้งาน", tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
+  RETURNED: { label: "คืนแล้ว", tone: "bg-slate-500/10 text-slate-600 dark:text-slate-400" },
+} as const;
+
 const leftUnreturned = (d: DeviceAssignmentRow) =>
   d.returned_at === null && d.employee_status === "INACTIVE";
 
@@ -206,15 +213,16 @@ export function MatchedView({
         }
       />
       <TableCardShell {...list.table}>
-        <table className="w-full border-collapse text-left">
+        <table className="w-full min-w-[960px] border-collapse text-left">
           <thead>
             <tr className="border-b border-border bg-muted/40 text-xs font-semibold text-foreground">
-              <th className="w-16 px-4 py-3 text-center">No.</th>
-              <th className="px-4 py-3">ชื่ออุปกรณ์</th>
-              <th className="px-4 py-3">รหัสพนักงาน</th>
+              <th className="w-14 px-4 py-3 text-center">No.</th>
+              <th className="px-4 py-3">อุปกรณ์</th>
+              <th className="w-36 px-4 py-3">ประเภท</th>
+              <th className="w-28 px-4 py-3">รหัสพนักงาน</th>
               <th className="px-4 py-3">ชื่อพนักงาน</th>
-              <th className="w-44 px-4 py-3">ประเภท</th>
-              <th className="w-28 px-4 py-3 text-center">สถานะ</th>
+              <th className="w-36 px-4 py-3">แผนก</th>
+              <th className="w-32 px-4 py-3 text-center">สถานะ</th>
               <th className="w-32 px-4 py-3 text-center">จัดการ</th>
             </tr>
           </thead>
@@ -222,7 +230,7 @@ export function MatchedView({
             {list.rows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={8}
                   className="px-4 py-10 text-center text-xs text-muted-foreground"
                 >
                   ไม่พบข้อมูลอุปกรณ์ที่ตรงกับเงื่อนไขการค้นหา
@@ -233,6 +241,8 @@ export function MatchedView({
                 const deviceName = item.device_name;
                 const employeeFullName = `${item.first_name} ${item.last_name}`;
                 const isActive = item.returned_at === null;
+                const status = ASSIGN_STATUS[rowStatus(item)];
+                const code = item.asset_code ?? item.serial_number;
                 return (
                   <tr
                     key={item.id}
@@ -241,39 +251,38 @@ export function MatchedView({
                     <td className="px-4 py-3 text-center text-muted-foreground">
                       {list.rowNumber(idx)}
                     </td>
-                    <td className="px-4 py-3 font-medium text-foreground">
+                    <td className="px-4 py-3">
                       {/* ชื่อยาวขึ้นบรรทัดใหม่ทั้งป้าย ไม่แยกป้ายไปบรรทัดเดียว */}
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-foreground">
                         {deviceName}
                         <BorrowBadge
                           dueDate={item.due_date}
                           returnedAt={item.returned_at}
                         />
                       </span>
+                      {code && (
+                        <span className="block font-mono text-[11px] text-muted-foreground">
+                          {code}
+                        </span>
+                      )}
                     </td>
-                    <td className="px-4 py-3 font-medium text-foreground">
+                    <td className="px-4 py-3 text-muted-foreground">
+                      {item.device_type}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                       {item.employee_code}
                     </td>
-                    <td className="px-4 py-3 font-medium text-foreground">
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <td className="px-4 py-3">
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-foreground">
                         {employeeFullName}
                         {leftUnreturned(item) && <LeftBadge />}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {item.device_type}
+                      {item.department ?? "-"}
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <span
-                        title={
-                          isActive ? "กำลังใช้งาน" : `คืนแล้ว (${item.returned_at})`
-                        }
-                        className={`inline-block h-3.5 w-3.5 rounded-full ring-4 ${
-                          isActive
-                            ? "bg-emerald-500 ring-emerald-500/20"
-                            : "bg-slate-400 ring-slate-400/20"
-                        }`}
-                      />
+                      <StatusBadge label={status.label} tone={status.tone} />
                     </td>
                     <td className="px-4 py-3 text-center">
                       <RowActions
