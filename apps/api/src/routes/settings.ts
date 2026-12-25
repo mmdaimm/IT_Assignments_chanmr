@@ -5,8 +5,9 @@ import { MANAGER_DEPARTMENT } from '../lib/auth';
 import { DB_ERR, badRequest, conflict, notFound, rethrowDbError } from '../lib/http';
 import { createBody, idParams, patchBody } from '../lib/schema';
 import { count, withTransaction } from '../lib/sql';
-import { stripText } from '../lib/text';
+import { singleLine } from '../lib/text';
 import { notifyLocationClosed } from '../lib/notify';
+import { PAIRED_SQL } from '../lib/request-sql';
 
 // แต่ละหมวดตัวเลือกเก็บเป็นข้อความในคอลัมน์ไหน
 // ชื่อ table/column/scope ใน SQL มาจาก map นี้เท่านั้น ไม่รับจาก client
@@ -108,16 +109,27 @@ const SITE_DEVICES_SQL =
 const countSiteDevices = (value: string) =>
   count(`SELECT COUNT(*) AS n FROM device_assignments WHERE site_location = ? AND returned_at IS NULL`, [value]);
 
+/**
+ * ใบขอที่ยังไม่จบ: รอดำเนินการ หรืออนุมัติแล้วแต่ยังจับคู่ไม่ครบทุกเครื่อง
+ * ใช้กับประเภทอุปกรณ์: นับเป็นการใช้งาน (ลบประเภทไม่ได้) และเปลี่ยนชื่อตาม (ใบที่จบแล้วคงชื่อเดิมเป็นประวัติ)
+ */
+const OPEN_REQUEST_SQL = `(status = 'PENDING'
+  OR (status = 'APPROVED' AND request_type IN ('WITHDRAW', 'BORROW') AND NOT ${PAIRED_SQL}))`;
+const countOpenRequests = (deviceType: string) =>
+  count(`SELECT COUNT(*) AS n FROM device_requests WHERE device_type = ? AND ${OPEN_REQUEST_SQL}`, [deviceType]);
+
 /** จำนวนข้อมูลที่ใช้ค่านี้ (สถานที่: พนักงาน + อุปกรณ์ที่ยังอยู่ที่ไซต์ ลบไม่ได้จนกว่าจะรับคืนหมด) */
 const countUsage = async (category: Category, value: string) => {
   const { table, column } = CATEGORIES[category];
   const n = await count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?${andUsageScope(category)}`, [value]);
-  return category === 'LOCATION' ? n + (await countSiteDevices(value)) : n;
+  if (category === 'LOCATION') return n + (await countSiteDevices(value));
+  if (category === 'DEVICE_TYPE') return n + (await countOpenRequests(value));
+  return n;
 };
 
 // ตัดช่องว่างหัวท้าย ถ้าเหลือแต่ช่องว่างถือว่าไม่ได้กรอก
 const cleanValue = (value: string) => {
-  const v = stripText(value);
+  const v = singleLine(value);
   if (!v) throw badRequest('กรุณากรอกชื่อตัวเลือก');
   return v;
 };
@@ -161,6 +173,14 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
         for (const r of rows) usage.set(usageKey(category, r.value), Number(r.n));
       }),
     );
+    // ประเภทอุปกรณ์: ใบขอที่ยังไม่จบนับเป็นการใช้งานด้วย
+    const [openTypes] = await pool.query<RowDataPacket[]>(
+      `SELECT device_type AS value, COUNT(*) AS n FROM device_requests WHERE ${OPEN_REQUEST_SQL} GROUP BY device_type`,
+    );
+    for (const r of openTypes) {
+      const key = usageKey('DEVICE_TYPE', r.value);
+      usage.set(key, (usage.get(key) ?? 0) + Number(r.n));
+    }
     const siteDevices = new Map<string, number>();
     const [sites] = await pool.query<RowDataPacket[]>(`${SITE_DEVICES_SQL} GROUP BY site_location`);
     for (const r of sites) siteDevices.set(usageKey('LOCATION', r.value), Number(r.n));
@@ -280,6 +300,13 @@ const settingsRoutes: FastifyPluginAsync = async (app) => {
             `UPDATE ${table} SET ${column} = ? WHERE ${column} = ?${andScope(current.category)}`,
             [value, current.value],
           );
+          // ประเภทอุปกรณ์: ใบขอที่ยังไม่จบเปลี่ยนตาม (ใบที่จบแล้วคงชื่อเดิมไว้เป็นประวัติ)
+          if (current.category === 'DEVICE_TYPE') {
+            await conn.execute(`UPDATE device_requests SET device_type = ? WHERE device_type = ? AND ${OPEN_REQUEST_SQL}`, [
+              value,
+              current.value,
+            ]);
+          }
           // สถานที่: ชื่อไซต์ในการจับคู่กับไซต์ (รวมประวัติที่รับคืนแล้ว) เปลี่ยนตาม
           if (current.category === 'LOCATION') {
             await conn.execute('UPDATE device_assignments SET site_location = ? WHERE site_location = ?', [

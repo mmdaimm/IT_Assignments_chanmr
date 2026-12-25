@@ -37,15 +37,25 @@ export function assetPrefix(deviceType: string) {
   return prefix || 'IT';
 }
 
-/** รหัสถัดไปของตัวย่อนี้ (ต้องเรียกภายใน withAssetCodeLock กันสองคนได้เลขเดียวกัน) */
+/**
+ * รหัสถัดไปของตัวย่อนี้ (ต้องเรียกภายใน withAssetCodeLock กันสองคนได้เลขเดียวกัน)
+ * = เลขที่มากกว่าทั้งเลขสูงสุดที่เครื่องในระบบใช้อยู่ และเลขล่าสุดที่เคยออก (รวมเครื่องที่ลบไปแล้ว)
+ */
 export async function nextAssetCode(conn: PoolConnection, deviceType: string) {
   const prefix = assetPrefix(deviceType);
   const [rows] = await conn.query<RowDataPacket[]>(
-    `SELECT COALESCE(MAX(CAST(SUBSTRING(asset_code, ?) AS UNSIGNED)), 0) AS n
-       FROM devices WHERE asset_code REGEXP ?`,
-    [prefix.length + 2, `^${prefix}-[0-9]+$`],
+    `SELECT GREATEST(
+              COALESCE((SELECT MAX(CAST(SUBSTRING(asset_code, ?) AS UNSIGNED)) FROM devices WHERE asset_code REGEXP ?), 0),
+              COALESCE((SELECT last_no FROM asset_code_counters WHERE prefix = ?), 0)) AS n`,
+    [prefix.length + 2, `^${prefix}-[0-9]+$`, prefix],
   );
-  return `${prefix}-${String(Number(rows[0].n) + 1).padStart(4, '0')}`;
+  const next = Number(rows[0].n) + 1;
+  // จำเลขที่ออกไว้ (ถ้าบันทึกเครื่องไม่สำเร็จ transaction จะย้อนค่านี้กลับด้วย)
+  await conn.query(
+    'INSERT INTO asset_code_counters (prefix, last_no) VALUES (?, ?) ON DUPLICATE KEY UPDATE last_no = GREATEST(last_no, VALUES(last_no))',
+    [prefix, next],
+  );
+  return `${prefix}-${String(next).padStart(4, '0')}`;
 }
 
 /**
@@ -76,3 +86,13 @@ export async function withAssetCodeLock<T>(fn: (conn: PoolConnection) => Promise
 /** error ซ้ำจาก MySQL เป็นของรหัสทรัพย์สิน (ไม่ใช่ Serial) */
 export const isAssetCodeDuplicate = (err: unknown) =>
   String((err as { sqlMessage?: string } | null)?.sqlMessage ?? '').includes('asset_code');
+
+/** จำเลขของรหัสที่เลิกใช้ (เช่น ลบเครื่อง) ไม่ให้ออกเลขนี้ซ้ำ · รหัสที่ไม่ใช่รูปแบบ ตัวย่อ-เลข ไม่ต้องจำ */
+export async function rememberAssetCode(code: string | null | undefined) {
+  const m = /^([A-Z0-9]{1,10})-([0-9]{1,9})$/.exec(String(code ?? '').toUpperCase());
+  if (!m) return;
+  await pool.query(
+    'INSERT INTO asset_code_counters (prefix, last_no) VALUES (?, ?) ON DUPLICATE KEY UPDATE last_no = GREATEST(last_no, VALUES(last_no))',
+    [m[1], Number(m[2])],
+  );
+}

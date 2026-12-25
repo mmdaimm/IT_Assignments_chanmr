@@ -13,6 +13,7 @@ import {
   isAssetCodeDuplicate,
   nextAssetCode,
   withAssetCodeLock,
+  rememberAssetCode,
 } from '../lib/asset-code';
 import { importRoute, importRows } from '../lib/import';
 import {
@@ -105,13 +106,19 @@ const findDevice = async (id: number) => {
   return rows[0] && withInUse(rows[0]);
 };
 
-export const assertKnownDeviceType = async (type: unknown) => {
+/**
+ * ประเภทอุปกรณ์ต้องมีในหน้า Setting และยังเปิดใช้งาน
+ * current = ประเภทเดิมของเครื่องที่แก้ (ค่าเดิมที่ไม่ได้เปลี่ยน ผ่านเสมอ แก้ช่องอื่นได้แม้ประเภทถูกปิดไปแล้ว)
+ */
+export const assertKnownDeviceType = async (type: unknown, current?: string | null) => {
   if (typeof type !== 'string') return;
-  const n = await count(
-    "SELECT COUNT(*) AS n FROM setting_options WHERE category = 'DEVICE_TYPE' AND value = ?",
+  if (current != null && type.toLowerCase() === current.toLowerCase()) return;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT is_active FROM setting_options WHERE category = 'DEVICE_TYPE' AND value = ?",
     [type],
   );
-  if (n === 0) throw badRequest('ไม่พบประเภทอุปกรณ์นี้ในหน้า Setting');
+  if (!rows[0]) throw badRequest('ไม่พบประเภทอุปกรณ์นี้ในหน้า Setting');
+  if (!rows[0].is_active) throw badRequest(`ประเภทอุปกรณ์ "${type}" ปิดใช้งานแล้ว`);
 };
 
 /**
@@ -253,7 +260,9 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
     async (req) => {
       const { id } = req.params;
       const body = cleanBody(req.body, REQUIRED);
-      await assertKnownDeviceType(body.device_type);
+      const current = await findDevice(id);
+      if (!current) throw notFound('ไม่พบอุปกรณ์');
+      await assertKnownDeviceType(body.device_type, current.device_type);
       // ลบรหัสทรัพย์สินไม่ได้ สติกเกอร์ที่ติดไว้จะสแกนไม่เจอ
       if (body.asset_code === null) throw badRequest('กรุณากรอกรหัสทรัพย์สิน');
       assertAssetCode(body.asset_code);
@@ -267,6 +276,10 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
         const found = await updateRow('devices', id, body, COLUMNS, conn).catch(rethrowDeviceDbError);
         if (found === 0) throw notFound('ไม่พบอุปกรณ์');
       });
+      // เปลี่ยนรหัสทรัพย์สิน: จำเลขเดิมไว้ ไม่ให้เครื่องใหม่ได้รหัสที่สติกเกอร์เก่ายังใช้อยู่
+      if (body.asset_code && body.asset_code.toLowerCase() !== String(current.asset_code ?? '').toLowerCase()) {
+        await rememberAssetCode(current.asset_code);
+      }
       return findDevice(id);
     },
   );
@@ -441,6 +454,8 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
       await pool
         .execute('DELETE FROM devices WHERE id = ?', [id])
         .catch((err) => rethrowDbError(err, { [DB_ERR.REFERENCED]: historyMsg(1) }));
+      // จำเลขรหัสของเครื่องที่ลบ (รวมรหัสที่ IT ตั้งเอง) ไม่ให้เครื่องใหม่ได้เลขนี้ซ้ำ
+      await rememberAssetCode(device.asset_code);
       await Promise.all(pictures.map((p) => removeUpload(p.file_path)));
       return reply.code(204).send();
     },

@@ -1454,10 +1454,11 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
             } else {
               // เครื่องว่างในคลัง: ไม่มีคนถือ ตรวจแค่ว่าไม่มีใบแจ้งซ่อมค้าง
               const [dev] = await conn.query<RowDataPacket[]>(
-                'SELECT device_type FROM devices WHERE id = ? FOR UPDATE',
+                'SELECT device_type, status FROM devices WHERE id = ? FOR UPDATE',
                 [deviceId],
               );
               if (!dev[0]) throw notFound('ไม่พบอุปกรณ์');
+              if (dev[0].status === 'RETIRED') throw badRequest('อุปกรณ์นี้ปลดระวางแล้ว แจ้งซ่อมไม่ได้');
               const [open] = await conn.query<RowDataPacket[]>(
                 `SELECT request_no FROM device_requests
                   WHERE request_type = 'REPAIR' AND upgrade_device_id = ? AND status = 'PENDING' LIMIT 1`,

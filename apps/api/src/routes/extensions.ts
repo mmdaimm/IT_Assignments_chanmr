@@ -187,6 +187,17 @@ const extensionsRoutes: FastifyPluginAsync = async (app) => {
         if (!x) throw notFound('ไม่พบคำขอขยายเวลา');
         if (x.status !== 'PENDING') throw conflict('คำขอนี้ถูกดำเนินการไปแล้ว');
         if (status === 'APPROVED') {
+          // ระหว่างรอ IT อาจเลื่อนกำหนดคืนให้เองไปถึง/เลยวันที่ขอแล้ว: อนุมัติจะทำให้กำหนดคืนสั้นลง
+          const [cur] = await conn.query<RowDataPacket[]>(
+            "SELECT DATE_FORMAT(due_date, '%Y-%m-%d') AS due_date FROM device_assignments WHERE id = ? FOR UPDATE",
+            [x.assignment_id],
+          );
+          const due = cur[0]?.due_date as string | null | undefined;
+          if (due && due >= x.new_due) {
+            throw conflict(
+              `กำหนดคืนตอนนี้คือ ${due} ซึ่งไม่ก่อนวันที่ขอขยาย (${x.new_due}) แล้ว ไม่ต้องอนุมัติ ให้กดไม่อนุมัติพร้อมแจ้งเหตุผลแทน`,
+            );
+          }
           // ตรวจและเก็บประวัติแบบเดียวกับที่ IT เปลี่ยนกำหนดคืนเอง
           await applyDueChange(conn, x.assignment_id, x.new_due, `ขยายเวลาตามคำขอ: ${x.reason}`, req.user);
         }

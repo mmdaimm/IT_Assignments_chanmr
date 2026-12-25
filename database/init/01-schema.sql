@@ -442,3 +442,10 @@ CREATE TABLE IF NOT EXISTS activity_logs (
   KEY idx_activity_employee (employee_id, created_at),
   KEY idx_activity_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- เลขรหัสทรัพย์สินล่าสุดที่เคยออกของแต่ละตัวย่อ (เช่น NB → 12)
+-- ลบเครื่องเลขล่าสุดไปแล้ว เครื่องใหม่ต้องไม่ได้เลขเดิม (สติกเกอร์ QR เก่าจะชี้ผิดเครื่อง)
+CREATE TABLE IF NOT EXISTS asset_code_counters (
+  prefix   VARCHAR(10)  NOT NULL PRIMARY KEY,
+  last_no  INT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
