@@ -18,6 +18,7 @@
 - ส่วนที่ 7 อัปเดตเป็นเวอร์ชันใหม่
 - ส่วนที่ 8 แก้ปัญหา
 - ส่วนที่ 9 ข้อห้ามด้านความปลอดภัย
+- ภาคผนวก ก ไฟล์ .env ทุกไฟล์ (ความหมายของทุกค่า วิธีแก้ และวิธีสร้างเอง)
 
 ---
 
@@ -245,7 +246,8 @@
 2. LINE Channel ID (จากข้อ 2.5)
 3. LINE Channel secret (จากข้อ 2.5)
 
-ตัวช่วยจะสร้างรหัสผ่านและไฟล์ตั้งค่าทั้งหมดให้ แล้วแสดงกรอบ "จดค่าต่อไปนี้"
+ตัวช่วยจะสร้างรหัสผ่านและไฟล์ตั้งค่าทั้งหมดให้ (`api/.env` และ `frontend/.env` · ความหมายของแต่ละค่าดูภาคผนวก ก
+ไม่ต้องแก้) แล้วแสดงกรอบ "จดค่าต่อไปนี้"
 **ให้จด DATA_ENCRYPTION_KEY, BACKUP_PASSWORD และ SETUP_CODE เก็บไว้ทันที** (ดูข้อ 1.4)
 ถ้า server เสียแล้วไม่มี 2 ค่าแรก ไฟล์สำรองจะเปิดไม่ได้และข้อมูลบางส่วนจะอ่านไม่ได้ตลอดไป
 
@@ -433,7 +435,8 @@
 2. LINE Channel ID (จากข้อ 2.5)
 3. LINE Channel secret (จากข้อ 2.5)
 
-ตัวช่วยจะสร้างรหัสผ่าน ไฟล์ตั้งค่า และโฟลเดอร์ `C:\mrm-data` ให้ แล้วแสดงกรอบ "จดค่าต่อไปนี้"
+ตัวช่วยจะสร้างรหัสผ่าน ไฟล์ตั้งค่า (`api\.env` และ `frontend\.env` · ความหมายของแต่ละค่าดูภาคผนวก ก ไม่ต้องแก้)
+และโฟลเดอร์ `C:\mrm-data` ให้ แล้วแสดงกรอบ "จดค่าต่อไปนี้"
 **ให้จด DATA_ENCRYPTION_KEY, BACKUP_PASSWORD และ SETUP_CODE เก็บไว้ทันที** (ดูข้อ 1.4)
 ถ้าเครื่องเสียแล้วไม่มี 2 ค่าแรก ไฟล์สำรองจะเปิดไม่ได้และข้อมูลบางส่วนจะอ่านไม่ได้ตลอดไป
 
@@ -476,7 +479,10 @@
     nssm set mrm-api AppStderr C:\mrm-data\logs\api.log
     nssm set mrm-api AppRotateFiles 1
     nssm set mrm-api AppRotateBytes 10485760
+    nssm set mrm-api DependOnService MySQL84
     nssm start mrm-api
+
+(บรรทัด DependOnService ให้ API รอ MySQL เปิดก่อน เปลี่ยน MySQL84 ถ้าชื่อบริการที่จดในข้อ W1 ไม่ตรง)
 
 **หน้าเว็บ**
 
@@ -635,8 +641,11 @@
 
 ### 6.4 ย้ายไป server เครื่องใหม่
 1. ทำตามส่วนที่ 3 หรือ 4 บนเครื่องใหม่ **ยกเว้นตัวช่วยตั้งค่า (ข้อ U7.1 / W5.1)**:
-   แทนที่จะรันตัวช่วย ให้คัดลอก `api/.env` และ `frontend/.env` จากเครื่องเดิมมาวางที่เดิม
-   (ถ้าย้ายจาก Ubuntu ไป Windows หรือกลับกัน ให้แก้ค่า DB_SSL_CA, UPLOAD_DIR, BACKUP_DIR ให้เป็นที่อยู่ของเครื่องใหม่)
+   แทนที่จะรันตัวช่วย ให้คัดลอก `api/.env`, `frontend/.env` และไฟล์ Caddyfile จากเครื่องเดิมมาวางที่เดิม
+   (Caddyfile ของ Ubuntu อยู่ที่ `/etc/caddy/Caddyfile` ให้วางไว้ที่ `native/Caddyfile` · Windows อยู่ที่ `native\Caddyfile`)
+   - ถ้าย้ายจาก Ubuntu ไป Windows หรือกลับกัน ให้แก้ค่า DB_SSL_CA, UPLOAD_DIR, BACKUP_DIR ให้เป็นที่อยู่ของเครื่องใหม่
+     (ค่าของแต่ละแบบดูภาคผนวก ก.6) **ห้ามสร้าง DATA_ENCRYPTION_KEY และ BACKUP_PASSWORD ใหม่** ต้องใช้ค่าเดิม
+   - เครื่องใหม่เป็น Windows: สร้างโฟลเดอร์ข้อมูลเองด้วย `mkdir C:\mrm-data\uploads C:\mrm-data\backup C:\mrm-data\logs`
 2. สร้างฐานข้อมูลด้วย `native/create-db.sql`: เปิดไฟล์แล้วเปลี่ยน `เปลี่ยนรหัสผ่านนี้` ทั้ง 2 จุดเป็นค่า DB_PASSWORD ใน api/.env
    แล้วรันแทน create-db-filled.sql (ข้ามการ import 01-schema.sql ได้ เพราะไฟล์สำรองมีตารางครบ)
 3. นำไฟล์สำรองล่าสุดจากเครื่องเดิมมา แล้วกู้คืนตามข้อ 6.3
@@ -652,11 +661,14 @@
 
 ทำนอกเวลางาน ระหว่างอัปเดตระบบจะใช้ไม่ได้ประมาณ 5 นาที
 ไฟล์ตั้งค่า (.env) ข้อมูลในฐานข้อมูล และไฟล์อัปโหลด ไม่ถูกแตะ ระบบปรับโครงสร้างฐานข้อมูลให้เองตอนเปิด
+ก่อนอัปเดต เปิดภาคผนวก ก ในคู่มือ (DEPLOY.md) ของชุดใหม่ เทียบตารางกับไฟล์ .env ที่ใช้อยู่ ถ้ามีค่าใหม่ที่ต้องเพิ่ม ให้เพิ่มตามวิธีในข้อ ก.4
+(คำสั่ง `rm -rf` และ `rmdir` ด้านล่างลบโฟลเดอร์ frontend.old ของการอัปเดตครั้งก่อนที่อาจค้างอยู่)
 
 **Ubuntu** (ส่งไฟล์ชุดใหม่ไปที่ /tmp ตามข้อ U6.1 ก่อน · เปลี่ยน `<ไฟล์ชุดใหม่>` เป็นชื่อไฟล์)
 
     sudo bash /opt/mrm/backup.sh
     sudo systemctl stop mrm-web mrm-api
+    sudo rm -rf /opt/mrm/frontend.old
     sudo mv /opt/mrm/frontend /opt/mrm/frontend.old
     sudo rm -rf /opt/mrm/api/dist /opt/mrm/api/node_modules
     sudo tar -xzf /tmp/<ไฟล์ชุดใหม่> -C /opt/mrm --strip-components=1
@@ -677,6 +689,7 @@
        C:\mrm-tools\nssm.exe stop mrm-web
        C:\mrm-tools\nssm.exe stop mrm-api
        cd /d C:\mrm-server
+       if exist frontend.old rmdir /s /q frontend.old
        move frontend frontend.old
        rmdir /s /q api\dist api\node_modules
        C:\Windows\System32\tar.exe -xzf C:\<ไฟล์ชุดใหม่> -C C:\mrm-server --strip-components=1
@@ -748,6 +761,263 @@ MySQL สร้างไฟล์ ca.pem ให้เองตอนติดต
 - ห้ามให้โปรแกรมใช้ user root ของ MySQL (ตัวช่วยตั้งค่าสร้าง user `it_support` ที่มีสิทธิ์จำกัดให้แล้ว)
 - ไฟล์มีข้อมูลพนักงานและลายเซ็น: เปิดการเข้ารหัสดิสก์ของ server (Windows: BitLocker · server เช่า: ตามที่ผู้ให้บริการมี)
 - อัปเดตระบบปฏิบัติการสม่ำเสมอ (Ubuntu: `sudo apt update && sudo apt upgrade -y` เดือนละครั้ง · Windows: Windows Update)
-- เปลี่ยน DATA_ENCRYPTION_KEY (เช่น สงสัยว่ากุญแจรั่ว): ย้ายกุญแจเดิมไปไว้ที่บรรทัด `DATA_ENCRYPTION_OLD_KEYS=`
-  ใส่กุญแจใหม่ (สร้างด้วย `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`)
-  แล้วเปิด API ใหม่ ข้อมูลเดิมจะถูกเข้ารหัสใหม่ให้เอง เก็บกุญแจเดิมไว้ด้วย เพราะไฟล์สำรองเก่ายังต้องใช้
+- สงสัยว่ารหัสลับรั่ว: เปลี่ยนตามภาคผนวก ก.5 (LINE secret ข้อ ก.5.2 · รหัสฐานข้อมูล ข้อ ก.5.4 · กุญแจเข้ารหัส ข้อ ก.5.5)
+
+---
+
+## ภาคผนวก ก ไฟล์ .env ทุกไฟล์ที่ใช้ตอนใช้งานจริง
+
+ระบบใช้ไฟล์ .env **2 ไฟล์** เท่านั้น ไม่มีไฟล์อื่นที่ต้องสร้าง
+
+| ไฟล์ | ของโปรแกรม | Ubuntu | Windows | มีรหัสลับ |
+|---|---|---|---|---|
+| `api/.env` | API (และ backup.sh อ่านค่าสำรองข้อมูลจากไฟล์นี้) | `/opt/mrm/api/.env` | `C:\mrm-server\api\.env` | มี ห้ามส่งให้ใคร |
+| `frontend/.env` | หน้าเว็บ | `/opt/mrm/frontend/.env` | `C:\mrm-server\frontend\.env` | ไม่มี |
+
+- **ใครสร้าง:** ตัวช่วยตั้งค่า (ข้อ U7.1 / W5.1) สร้างให้ทั้ง 2 ไฟล์ พร้อมค่าที่ถูกต้องทุกบรรทัด
+  ติดตั้งตามคู่มือ **ไม่ต้องแก้ไฟล์เอง** ยกเว้นลบ SETUP_CODE ในข้อ 5.2
+- ไฟล์ `.env.example` ในโฟลเดอร์ api และ frontend เป็นแค่ตัวอย่าง โปรแกรมไม่อ่าน ไม่ต้องแก้
+- ภาคผนวกนี้ใช้เมื่อ: อยากรู้ว่าแต่ละค่าคืออะไร · ต้องเปลี่ยนค่าภายหลัง (ข้อ ก.5) · ต้องสร้างไฟล์เองโดยไม่ใช้ตัวช่วย (ข้อ ก.6)
+
+### ก.1 กติกาการเขียนไฟล์ .env
+- 1 บรรทัด = 1 ค่า เขียนแบบ `ชื่อ=ค่า` เช่น `BACKUP_KEEP_DAYS=30`
+- **ห้ามมีช่องว่าง** หน้าชื่อ รอบเครื่องหมาย `=` และท้ายค่า (`BACKUP_KEEP_DAYS = 30` ผิด)
+- ไม่ต้องใส่เครื่องหมายคำพูดครอบค่า
+- ชื่อต้องเป็นตัวพิมพ์ใหญ่ตรงตามตารางทุกตัวอักษร **ถ้าพิมพ์ชื่อผิด โปรแกรมจะไม่เตือน** แต่จะใช้ค่าเริ่มต้นแทนเงียบ ๆ
+- บรรทัดที่ขึ้นต้นด้วย `#` คือหมายเหตุ โปรแกรมไม่อ่าน · ห้ามเขียนหมายเหตุต่อท้ายค่าในบรรทัดเดียวกัน
+- ถ้ามีชื่อเดียวกัน 2 บรรทัด ให้ลบบรรทัดหนึ่งออก (อย่าให้ซ้ำ)
+- ที่อยู่ไฟล์ของ Windows ใช้ `/` แทน `\` เช่น `C:/mrm-data/uploads`
+- **แก้ไฟล์แล้วต้องเปิดโปรแกรมนั้นใหม่** ค่าใหม่จึงมีผล (ข้อ ก.4) ยกเว้นค่าที่ขึ้นต้นด้วย `BACKUP_` มีผลตอนสำรองครั้งถัดไปเลย
+
+### ก.2 ค่าใน api/.env
+คอลัมน์ "แก้ได้ไหม": **ห้ามแก้** = ต้องเป็นค่าตามตารางเท่านั้น · **แก้ได้** = เปลี่ยนได้ตามความต้องการ · **เมื่อจำเป็น** = เปลี่ยนตามวิธีในข้อ ก.5
+
+**ค่าพื้นฐานของโปรแกรม**
+
+| ชื่อ | ความหมาย | ค่าที่ตัวช่วยใส่ | แก้ได้ไหม | ถ้าค่าผิดจะเกิดอะไร |
+|---|---|---|---|---|
+| `NODE_ENV` | โหมดทำงาน | `production` | ห้ามแก้ | ค่าอื่นจะปิดระบบป้องกันหลายอย่าง (cookie แบบปลอดภัย การจำกัดการลองรหัส) |
+| `TZ` | เขตเวลาของ log | `Asia/Bangkok` | ห้ามแก้ | เวลาใน log คลาด (วันที่ในระบบใช้เวลาไทยเสมอ ไม่ขึ้นกับค่านี้) |
+| `HOST` | API รับการเชื่อมต่อจากที่ไหน | `127.0.0.1` (เฉพาะในเครื่อง) | ห้ามแก้ | ถ้าว่างหรือเป็น 0.0.0.0 เครื่องอื่นในเครือข่ายจะเรียก API ตรงได้โดยไม่ผ่าน HTTPS |
+| `PORT` | พอร์ตของ API | `4000` | ห้ามแก้ | หน้าเว็บถูก build ให้เรียกพอร์ต 4000 ถ้าเปลี่ยน หน้าเว็บจะติดต่อ API ไม่ได้ |
+
+**ฐานข้อมูล**
+
+| ชื่อ | ความหมาย | ค่าที่ตัวช่วยใส่ | แก้ได้ไหม | ถ้าค่าผิดจะเกิดอะไร |
+|---|---|---|---|---|
+| `DB_HOST` | เครื่องที่มี MySQL | `127.0.0.1` | ห้ามแก้ | API เปิดไม่ขึ้น (`ECONNREFUSED`) |
+| `DB_PORT` | พอร์ตของ MySQL | `3306` | ห้ามแก้ (ยกเว้นตั้ง MySQL เป็นพอร์ตอื่น) | API เปิดไม่ขึ้น (`ECONNREFUSED`) |
+| `DB_NAME` | ชื่อฐานข้อมูล | `it_support` | ห้ามแก้ | API เปิดไม่ขึ้น |
+| `DB_USER` | user ของฐานข้อมูล | `it_support` | ห้ามแก้ | `Access denied` |
+| `DB_PASSWORD` | รหัสผ่านของ user นั้น (สุ่ม 48 ตัว) | สุ่มให้ | เมื่อจำเป็น (ก.5.4) | `Access denied` ต้องตรงกับในฐานข้อมูลเสมอ |
+| `DB_SSL_CA` | ไฟล์ใบรับรองของ MySQL ใช้เข้ารหัสการเชื่อมต่อ API กับฐานข้อมูล | Ubuntu `/etc/mrm/mysql-ca.pem` · Windows `C:/ProgramData/MySQL/MySQL Server 8.4/Data/ca.pem` | เมื่อจำเป็น (ส่วนที่ 8 หัวข้อ ca.pem) | API เปิดไม่ขึ้น (`ENOENT`) |
+| `DB_ALLOW_PUBLIC_KEY` | ใช้แทน DB_SSL_CA เมื่อไม่มีไฟล์ ca.pem จริง ๆ | ไม่ใส่ | ใส่ `true` เฉพาะกรณีในส่วนที่ 8 | ถ้าไม่มีทั้ง 2 ค่า API ต่อฐานข้อมูลไม่ได้ |
+
+**การเข้าระบบ**
+
+| ชื่อ | ความหมาย | ค่าที่ตัวช่วยใส่ | แก้ได้ไหม | ถ้าค่าผิดจะเกิดอะไร |
+|---|---|---|---|---|
+| `CORS_ORIGIN` | ที่อยู่เว็บของระบบ | `https://<โดเมน>` | เมื่อเปลี่ยนโดเมน (ก.5.1) | ใช้งานปกติไม่เห็นผล แต่ต้องตั้งให้ตรงโดเมนเสมอ |
+| `LINE_CHANNEL_ID` | Channel ID ของช่อง LINE Login (ข้อ 2.5) | ที่คุณกรอก | เมื่อเปลี่ยนช่อง LINE | กดเข้าด้วย LINE แล้ว LINE ขึ้น error |
+| `LINE_CHANNEL_SECRET` | Channel secret (ข้อ 2.5) เป็นรหัสลับ | ที่คุณกรอก | เมื่อออก secret ใหม่ (ก.5.2) | เข้า LINE ได้ แต่กลับมาที่ระบบแล้วเข้าไม่สำเร็จ |
+| `LINE_CALLBACK_URL` | ที่อยู่ที่ LINE ส่งผู้ใช้กลับมา | `https://<โดเมน>/api/auth/line/callback` | เมื่อเปลี่ยนโดเมน (ก.5.1) | LINE ขึ้น `Invalid redirect_uri` ต้องตรงกับ Callback URL ในข้อ 2.6 ทุกตัวอักษร |
+
+ถ้าขาดค่าใดค่าหนึ่งใน 3 ค่าที่ขึ้นต้นด้วย `LINE_` ปุ่มเข้าด้วย LINE จะใช้ไม่ได้ทั้งระบบ
+
+**การเข้ารหัสข้อมูลและการตั้งค่าครั้งแรก**
+
+| ชื่อ | ความหมาย | ค่าที่ตัวช่วยใส่ | แก้ได้ไหม | ถ้าค่าผิดจะเกิดอะไร |
+|---|---|---|---|---|
+| `DATA_ENCRYPTION_KEY` | กุญแจเข้ารหัสเบอร์โทร TeamViewer หมายเหตุ และเอกสารที่เซ็น (สุ่ม 32 ไบต์ เขียนแบบ base64 ยาว 44 ตัว) | สุ่มให้ | **ห้ามแก้** ยกเว้นเปลี่ยนกุญแจตามข้อ ก.5.5 | ไม่มีค่า: API เปิดไม่ขึ้น · ใส่กุญแจผิด: API เปิดไม่ขึ้นและแจ้งว่าไม่มีกุญแจที่ใช้เข้ารหัสข้อมูลเดิม · **กุญแจหาย = ข้อมูลส่วนนี้อ่านไม่ได้ตลอดไป** |
+| `DATA_ENCRYPTION_OLD_KEYS` | กุญแจเก่า ใช้ตอนเปลี่ยนกุญแจ ใส่หลายตัวได้ คั่นด้วย `,` | เป็นบรรทัดหมายเหตุ (มี `#` นำหน้า) | เมื่อเปลี่ยนกุญแจ (ก.5.5) | ใส่ค่าที่ไม่ใช่กุญแจ: API เปิดไม่ขึ้น |
+| `SETUP_CODE` | รหัสสร้างพนักงาน IT คนแรกที่หน้า /setup (ยาวอย่างน้อย 12 ตัว) | สุ่มให้ | **ลบทิ้ง** หลังข้อ 5.1 (ข้อ 5.2) | ใช้ได้เฉพาะตอนที่ยังไม่มี IT ในระบบ มี IT แล้วหน้า /setup ปิดเอง |
+
+**ไฟล์และการเก็บข้อมูล**
+
+| ชื่อ | ความหมาย | ค่าที่ตัวช่วยใส่ | แก้ได้ไหม | ถ้าค่าผิดจะเกิดอะไร |
+|---|---|---|---|---|
+| `UPLOAD_DIR` | โฟลเดอร์เก็บรูปและเอกสารที่อัปโหลด | Ubuntu `/var/lib/mrm/uploads` · Windows `C:/mrm-data/uploads` | ไม่ควรแก้ (Ubuntu: บริการได้สิทธิ์เขียนเฉพาะโฟลเดอร์นี้) | อัปโหลดไม่ได้ หรือรูปเดิมหาย (ไฟล์ยังอยู่ที่โฟลเดอร์เดิม) |
+| `BACKUP_PASSWORD` | รหัสเข้ารหัสไฟล์สำรอง (อย่างน้อย 16 ตัว) | สุ่มให้ | ไม่ควรแก้ (ถ้าแก้ ไฟล์สำรองเก่ายังต้องใช้รหัสเดิมเปิด จดรหัสเดิมเก็บไว้) | สั้นกว่า 16 ตัว: สำรองไม่ทำงาน · **รหัสหาย = เปิดไฟล์สำรองไม่ได้** |
+| `BACKUP_DIR` | โฟลเดอร์เก็บไฟล์สำรอง | Ubuntu `/var/backups/mrm` · Windows `C:/mrm-data/backup` | แก้ได้ (ก.5.3) | ไฟล์สำรองไปอยู่ที่อื่น |
+| `BACKUP_KEEP_DAYS` | เก็บไฟล์สำรองกี่วัน เก่ากว่านี้ลบเอง | `30` | แก้ได้ (ก.5.3) · `0` = ไม่ลบเลย | ถ้าไม่ลบเลย ดิสก์จะเต็มในที่สุด |
+| `ACTIVITY_LOG_RETENTION_DAYS` | เก็บประวัติการใช้งานในระบบกี่วัน เก่ากว่านี้ลบเอง (ลบทุก 24 ชั่วโมง) | `365` | แก้ได้ | ค่าที่ไม่ใช่ตัวเลข หรือน้อยกว่า 1 จะใช้ 365 แทน |
+
+**ค่าที่ห้ามเพิ่มลงใน api/.env** (ตัวช่วยไม่ได้ใส่ และไม่ต้องใส่)
+
+| ชื่อ | เหตุผล |
+|---|---|
+| `AUTH_ENABLED`, `DEV_LOGIN` | ใส่ `AUTH_ENABLED=false` หรือ `DEV_LOGIN=true` จะทำให้เข้าระบบได้โดยไม่ต้อง log in |
+| `COOKIE_SECURE`, `RATE_LIMIT_ENABLED` | ระบบเปิดให้เองในโหมด production ใส่ `false` = ปิดการป้องกัน |
+| `DB_SSL` | ใช้กับฐานข้อมูลบน cloud เท่านั้น (คู่มือนี้ใช้ DB_SSL_CA แทน) |
+| `TLS_CERT_FILE`, `TLS_KEY_FILE` | ให้ API ทำ HTTPS เอง คู่มือนี้ให้ Caddy ทำแทน ใส่แล้วหน้าเว็บจะติดต่อ API ไม่ได้ |
+| `APP_URL` | ไม่ต้องใช้เมื่อหน้าเว็บกับ API อยู่โดเมนเดียวกันตามคู่มือนี้ |
+
+### ก.3 ค่าใน frontend/.env
+
+| ชื่อ | ความหมาย | ค่าที่ตัวช่วยใส่ | แก้ได้ไหม | ถ้าค่าผิดจะเกิดอะไร |
+|---|---|---|---|---|
+| `NODE_ENV` | โหมดทำงาน | `production` | ห้ามแก้ | หน้าเว็บทำงานผิดปกติ |
+| `NEXT_TELEMETRY_DISABLED` | ไม่ส่งสถิติการใช้งานของโปรแกรมออกไปภายนอก | `1` | ห้ามแก้ | - |
+| `API_URL` | ที่อยู่ของ API ในเครื่อง | `{{API_URL}}` | **ห้ามแก้** ค่านี้ถูกฝังไว้ตอน build ด้วย ถ้าแก้ที่นี่ หน้าเว็บบางส่วนจะเรียกที่อยู่ใหม่ แต่บางส่วนยังเรียกที่อยู่เดิม | หน้าเว็บโหลดข้อมูลไม่ได้ |
+| `HOSTNAME` | หน้าเว็บรับการเชื่อมต่อจากที่ไหน | `127.0.0.1` | ห้ามแก้ (Ubuntu: บริการ mrm-web บังคับค่านี้ไว้แล้ว แก้ในไฟล์ก็ไม่มีผล) | ถ้าเป็น 0.0.0.0 เครื่องอื่นเข้าหน้าเว็บแบบไม่มี HTTPS ได้ |
+| `PORT` | พอร์ตของหน้าเว็บ | `3000` | ห้ามแก้ | Caddy ส่งต่อไปที่ 3000 ถ้าเปลี่ยน จะขึ้น 502 Bad Gateway |
+| `PUBLIC_URL` | ที่อยู่เว็บจริงของระบบ ใช้สร้าง QR บนสติกเกอร์อุปกรณ์ | `https://<โดเมน>` | เมื่อเปลี่ยนโดเมน (ก.5.1) | QR ที่พิมพ์จะพาไปที่อยู่ผิด (ถ้าไม่ใส่ QR จะใช้ที่อยู่ที่เปิดหน้าเว็บอยู่ตอนพิมพ์) |
+
+### ก.4 วิธีแก้ไฟล์ .env และเปิดโปรแกรมใหม่
+**Ubuntu**
+1. เปิดไฟล์ (เลือกไฟล์ที่จะแก้)
+
+       sudo nano /opt/mrm/api/.env
+       sudo nano /opt/mrm/frontend/.env
+
+2. ใช้ลูกศรเลื่อนไปที่บรรทัด แก้ค่า (ลบด้วย Backspace แล้วพิมพ์ หรือวางด้วย Ctrl+Shift+V)
+3. บันทึก: กด **Ctrl+O** แล้ว Enter · ออก: กด **Ctrl+X**
+4. เปิดโปรแกรมใหม่: แก้ api/.env ใช้ `sudo systemctl restart mrm-api` · แก้ frontend/.env ใช้ `sudo systemctl restart mrm-web`
+
+**Windows**
+1. เปิด Command Prompt แบบผู้ดูแล แล้วเปิดไฟล์ด้วย Notepad (เลือกไฟล์ที่จะแก้)
+
+       notepad C:\mrm-server\api\.env
+       notepad C:\mrm-server\frontend\.env
+
+2. แก้ค่า แล้วกด **Ctrl+S** และปิด Notepad
+3. เปิดโปรแกรมใหม่: แก้ api/.env ใช้ `C:\mrm-tools\nssm.exe restart mrm-api` · แก้ frontend/.env ใช้ `C:\mrm-tools\nssm.exe restart mrm-web`
+
+**ตรวจ (ทั้งสองแบบ):** รอ 10 วินาที แล้วเปิด `https://<โดเมน>/api/health` ต้องได้ `{"status":"ok","db":"up"}`
+ถ้าไม่ได้ ดู log (ข้อ 6.1) ส่วนใหญ่เกิดจากพิมพ์ค่าผิด หรือมีช่องว่างเกิน
+**ทุกครั้งที่แก้ api/.env ให้จดค่าใหม่ที่เป็นรหัสลับเก็บไว้นอกเครื่องด้วย** (ข้อ 1.4)
+
+### ก.5 งานที่ต้องแก้ไฟล์ .env
+**ก.5.1 เปลี่ยนโดเมนของระบบ** (เช่น จาก it.example.com เป็น assets.example.com)
+1. ตั้ง DNS ของโดเมนใหม่ให้ชี้มาที่ server (ข้อ 1.3) แล้วตรวจด้วย `nslookup` ให้ได้ IP ของ server
+2. ช่อง LINE Login (ข้อ 2.6): เปลี่ยน Callback URL เป็น `https://<โดเมนใหม่>/api/auth/line/callback`
+3. api/.env: แก้ `CORS_ORIGIN=https://<โดเมนใหม่>` และ `LINE_CALLBACK_URL=https://<โดเมนใหม่>/api/auth/line/callback`
+4. frontend/.env: แก้ `PUBLIC_URL=https://<โดเมนใหม่>`
+5. ไฟล์ Caddyfile: แก้ชื่อโดเมนบรรทัดแรก (บรรทัดที่ลงท้ายด้วย `{`) เป็นโดเมนใหม่
+   - Ubuntu: `sudo nano /etc/caddy/Caddyfile` แล้ว `sudo systemctl reload caddy`
+   - Windows: `notepad C:\mrm-server\native\Caddyfile` แล้ว `C:\mrm-tools\nssm.exe restart mrm-caddy`
+6. เปิดโปรแกรมใหม่ทั้ง API และหน้าเว็บ (ข้อ 6.1)
+7. **ตรวจ:** `https://<โดเมนใหม่>/api/health` ได้ `{"status":"ok","db":"up"}` และเข้าระบบด้วย LINE ได้
+8. สติกเกอร์ QR ที่พิมพ์ไปแล้วยังชี้โดเมนเดิม ต้องพิมพ์ใหม่ (หรือคงโดเมนเดิมไว้ให้ใช้ได้ต่อ)
+
+**ก.5.2 ออก LINE Channel secret ใหม่** (เช่น สงสัยว่า secret รั่ว)
+1. ที่ https://developers.line.biz/console/ เปิดช่อง LINE Login > แท็บ Basic settings > ช่อง Channel secret กด **Issue** แล้วคัดลอกค่าใหม่
+2. api/.env: แก้ `LINE_CHANNEL_SECRET=<ค่าใหม่>` แล้วเปิด API ใหม่
+3. **ตรวจ:** ออกจากระบบแล้วเข้าด้วย LINE ใหม่ได้
+
+**ก.5.3 เปลี่ยนจำนวนวันที่เก็บไฟล์สำรอง หรือที่เก็บไฟล์สำรอง**
+1. api/.env: แก้ `BACKUP_KEEP_DAYS=<จำนวนวัน>` และ/หรือ `BACKUP_DIR=<โฟลเดอร์ใหม่>` (ไม่ต้องเปิดโปรแกรมใหม่)
+2. ถ้าเปลี่ยนโฟลเดอร์ Ubuntu: `sudo mkdir -p <โฟลเดอร์ใหม่>` และ `sudo chmod 700 <โฟลเดอร์ใหม่>`
+   แล้วย้ายไฟล์สำรองเดิมไปด้วย (สคริปต์ลบไฟล์เก่าเฉพาะในโฟลเดอร์ที่ตั้งไว้)
+3. **ตรวจ:** สำรองด้วยมือ 1 ครั้ง (ข้อ 6.1) ต้องเห็นที่อยู่ไฟล์ใหม่และ `สำรองเสร็จ`
+
+**ก.5.4 เปลี่ยนรหัสผ่านฐานข้อมูล (DB_PASSWORD)**
+1. สร้างรหัสใหม่ (Ubuntu: Terminal · Windows: Command Prompt)
+
+       node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+
+2. เปลี่ยนรหัสในฐานข้อมูล (เปลี่ยน `<รหัสใหม่>` ทั้ง 2 จุด)
+   - Ubuntu
+
+         sudo mysql -e "ALTER USER 'it_support'@'localhost' IDENTIFIED BY '<รหัสใหม่>'; ALTER USER 'it_support'@'127.0.0.1' IDENTIFIED BY '<รหัสใหม่>';"
+
+   - Windows (ใส่รหัส root ของ MySQL เมื่อถาม)
+
+         "C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe" -u root -p -e "ALTER USER 'it_support'@'localhost' IDENTIFIED BY '<รหัสใหม่>'; ALTER USER 'it_support'@'127.0.0.1' IDENTIFIED BY '<รหัสใหม่>';"
+
+3. api/.env: แก้ `DB_PASSWORD=<รหัสใหม่>` แล้วเปิด API ใหม่ทันที
+4. **ตรวจ:** `/api/health` ได้ `"db":"up"` และสำรองด้วยมือได้ (สคริปต์สำรองใช้รหัสนี้ด้วย)
+
+**ก.5.5 เปลี่ยนกุญแจเข้ารหัสข้อมูล (DATA_ENCRYPTION_KEY)** ทำเมื่อสงสัยว่ากุญแจรั่วเท่านั้น
+1. สำรองข้อมูลก่อน (ข้อ 6.1)
+2. สร้างกุญแจใหม่
+
+       node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+
+3. api/.env: แก้ 2 บรรทัดนี้ (ลบ `#` หน้าบรรทัด OLD_KEYS ออกด้วย)
+
+       DATA_ENCRYPTION_KEY=<กุญแจใหม่>
+       DATA_ENCRYPTION_OLD_KEYS=<กุญแจเดิม>
+
+   ถ้าเคยเปลี่ยนมาก่อนแล้ว ให้ต่อท้ายกุญแจเดิมด้วย `,` เช่น `DATA_ENCRYPTION_OLD_KEYS=<กุญแจเดิม>,<กุญแจเก่ากว่า>`
+4. เปิด API ใหม่ API จะเข้ารหัสข้อมูลเดิมใหม่ด้วยกุญแจใหม่ให้เอง
+5. **ตรวจ:** เบอร์โทรพนักงานอ่านออก และเปิดเอกสารที่เซ็นได้
+6. จดกุญแจใหม่เก็บนอกเครื่อง **และเก็บกุญแจเดิมไว้ด้วย** เพราะไฟล์สำรองที่ทำก่อนเปลี่ยนกุญแจยังต้องใช้กุญแจเดิม
+   (ถ้าจะกู้ไฟล์สำรองเก่า ต้องมีกุญแจเดิมอยู่ในบรรทัด OLD_KEYS)
+
+**ก.5.6 สร้างรหัสติดตั้งใหม่** (ใช้เมื่อยังสร้าง IT คนแรกไม่สำเร็จ และลบ SETUP_CODE ไปแล้ว)
+1. สร้างรหัส: `node -e "console.log(require('crypto').randomBytes(16).toString('hex'))"`
+2. api/.env: เพิ่มบรรทัด `SETUP_CODE=<รหัส>` แล้วเปิด API ใหม่ ทำข้อ 5.1 แล้วลบบรรทัดนี้อีกครั้ง
+
+### ก.6 สร้างไฟล์ .env เองโดยไม่ใช้ตัวช่วย
+ใช้เมื่อรันตัวช่วยไม่ได้ ปกติไม่ต้องทำ (ย้ายเครื่องให้คัดลอกไฟล์เดิมตามข้อ 6.4 แทน ห้ามสร้างใหม่)
+
+**1) สร้างรหัสลับ 4 ค่า** รันทีละบรรทัด แล้วจดผลแต่ละบรรทัดไว้
+
+    node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+    node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+    node -e "console.log(require('crypto').randomBytes(16).toString('hex'))"
+    node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+
+ผลบรรทัดที่ 1 = DB_PASSWORD · 2 = DATA_ENCRYPTION_KEY · 3 = SETUP_CODE · 4 = BACKUP_PASSWORD
+
+**2) สร้าง api/.env**
+- Ubuntu: `sudo nano /opt/mrm/api/.env` วางข้อความด้านล่าง แก้ค่าในวงเล็บแหลม แล้วบันทึก
+- Windows: `notepad C:\mrm-server\api\.env` (Notepad ถามว่าจะสร้างไฟล์ใหม่ไหม ตอบ Yes) วางข้อความ แก้ค่า แล้วบันทึก
+
+ข้อความสำหรับ **Ubuntu**
+
+    # ค่าของ API
+    NODE_ENV=production
+    TZ=Asia/Bangkok
+    HOST=127.0.0.1
+    PORT=4000
+    DB_HOST=127.0.0.1
+    DB_PORT=3306
+    DB_NAME=it_support
+    DB_USER=it_support
+    DB_PASSWORD=<ผลบรรทัดที่ 1>
+    DB_SSL_CA=/etc/mrm/mysql-ca.pem
+    CORS_ORIGIN=https://<โดเมน>
+    LINE_CHANNEL_ID=<Channel ID>
+    LINE_CHANNEL_SECRET=<Channel secret>
+    LINE_CALLBACK_URL=https://<โดเมน>/api/auth/line/callback
+    DATA_ENCRYPTION_KEY=<ผลบรรทัดที่ 2>
+    # DATA_ENCRYPTION_OLD_KEYS=
+    SETUP_CODE=<ผลบรรทัดที่ 3>
+    UPLOAD_DIR=/var/lib/mrm/uploads
+    BACKUP_PASSWORD=<ผลบรรทัดที่ 4>
+    BACKUP_DIR=/var/backups/mrm
+    BACKUP_KEEP_DAYS=30
+    ACTIVITY_LOG_RETENTION_DAYS=365
+
+ข้อความสำหรับ **Windows** เหมือนของ Ubuntu ทุกบรรทัด ยกเว้น 3 บรรทัดนี้
+
+    DB_SSL_CA=C:/ProgramData/MySQL/MySQL Server 8.4/Data/ca.pem
+    UPLOAD_DIR=C:/mrm-data/uploads
+    BACKUP_DIR=C:/mrm-data/backup
+
+และ Windows ต้องสร้างโฟลเดอร์ข้อมูลเอง
+
+    mkdir C:\mrm-data\uploads C:\mrm-data\backup C:\mrm-data\logs
+
+**3) สร้าง frontend/.env** (Ubuntu: `sudo nano /opt/mrm/frontend/.env` · Windows: `notepad C:\mrm-server\frontend\.env`)
+
+    # ค่าของหน้าเว็บ
+    NODE_ENV=production
+    NEXT_TELEMETRY_DISABLED=1
+    API_URL={{API_URL}}
+    HOSTNAME=127.0.0.1
+    PORT=3000
+    PUBLIC_URL=https://<โดเมน>
+
+**4) สร้างไฟล์อื่นที่ตัวช่วยเคยสร้างให้**
+- คำสั่งสร้างฐานข้อมูล: เปิด `native/create-db.sql` แก้ `เปลี่ยนรหัสผ่านนี้` ทั้ง 2 จุดเป็น DB_PASSWORD
+  แล้วบันทึกเป็นชื่อ `native/create-db-filled.sql` ทำข้อ U7.2 / W5.2 ต่อได้เลย
+- ไฟล์ Caddyfile
+  - Ubuntu: `sudo sed "s/it.example.com/<โดเมน>/" /opt/mrm/native/Caddyfile.example | sudo tee /opt/mrm/native/Caddyfile`
+  - Windows: คัดลอก `C:\mrm-server\native\Caddyfile.example` เป็น `C:\mrm-server\native\Caddyfile`
+    แล้วเปิดด้วย Notepad แก้ `it.example.com` เป็นโดเมนของระบบ
+
+**ตรวจ:** ไฟล์ต้องชื่อ `.env` พอดี ไม่ใช่ `.env.txt`
+(Ubuntu: `ls -a /opt/mrm/api` · Windows: `dir /a C:\mrm-server\api`) แล้วทำข้อ U7.2 / W5.2 ต่อ
