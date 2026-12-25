@@ -433,6 +433,10 @@ else
 # ไฟล์ช่วยติดตั้งอยู่ใน scripts/native: ตัวช่วยตั้งค่า, SQL สร้าง DB, Caddy, systemd, งานสำรองของ Windows
 cp "$ROOT"/scripts/native/{setup.mjs,create-db.sql,Caddyfile.example,mrm-api.service,mrm-web.service,backup-task.cmd} "$OUT/native/"
 cp "$ROOT/scripts/native/backup.sh" "$OUT/backup.sh"
+# ไฟล์ที่ใช้บน Linux ต้องเป็น LF (git บน Windows อาจแปลงเป็น CRLF ตอน checkout)
+for f in "$OUT/backup.sh" "$OUT"/native/{setup.mjs,create-db.sql,Caddyfile.example,mrm-api.service,mrm-web.service}; do
+  sed -i 's/\r$//' "$f"
+done
 # คู่มือ: เติมวันที่ build, commit, ชื่อไฟล์ชุดติดตั้ง
 sed -e "s|{{STAMP}}|$STAMP|g" -e "s|{{COMMIT}}|$COMMIT|g" -e "s|{{PKG}}|$PKG|g" -e "s|{{API_URL}}|$API_URL|g" \
   "$ROOT/scripts/native/DEPLOY.md" > "$OUT/DEPLOY.md"

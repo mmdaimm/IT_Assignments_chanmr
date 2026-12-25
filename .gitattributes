@@ -1,0 +1,5 @@
+# สคริปต์และไฟล์ที่ใช้บน Linux ต้องขึ้นบรรทัดแบบ LF เสมอ (CRLF = bash / systemd อ่านผิด)
+*.sh text eol=lf
+scripts/native/* text eol=lf
+# ไฟล์ของ cmd บน Windows ใช้ CRLF
+*.cmd text eol=crlf
