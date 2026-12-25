@@ -216,6 +216,8 @@ const employeesRoutes: FastifyPluginAsync = async (app) => {
         // ลาออก: ยกเลิกใบขอและคำขอขยายเวลาที่ค้างอยู่
         return leaving ? cancelOpenWork(conn, id, req.user ?? null) : [];
       });
+      // ลาออก: ออกจากระบบทุกเครื่อง (กลับมาทำงานใหม่ cookie เก่าที่ค้างในเครื่องไหนก็ใช้ไม่ได้)
+      if (body.status === 'INACTIVE') await endAllSessions(id);
       await notifyTransfersCancelled(cancelledTransfers, req.user?.id);
       return findEmployee(id);
     },

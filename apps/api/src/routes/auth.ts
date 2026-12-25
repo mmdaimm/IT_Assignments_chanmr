@@ -50,7 +50,12 @@ const toApp = (reply: FastifyReply, path: string) => reply.redirect(`${APP_URL}$
  * ไม่รับ // หรือ \ ที่เบราว์เซอร์ตีความเป็นเว็บอื่นได้
  */
 const safeNext = (next: unknown) =>
-  typeof next === 'string' && /^\/(?![/\\])[A-Za-z0-9/_.-]{0,200}$/.test(next) ? next : null;
+  typeof next === 'string' &&
+  /^\/(?![/\\])[A-Za-z0-9/_.-]{0,200}$/.test(next) &&
+  // ไม่รับ .. (เช่น /..//เว็บอื่น) และ // กลาง path
+  !/(^|\/)\.\.(\/|$)|\/\//.test(next)
+    ? next
+    : null;
 
 const loginError = (reply: FastifyReply, code: string) =>
   toApp(reply, `/login?error=${encodeURIComponent(code)}`);

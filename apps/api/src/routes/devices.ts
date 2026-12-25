@@ -26,6 +26,7 @@ import {
 import { REQUEST_DEVICE_SQL, devicePairedSql } from '../lib/request-sql';
 import { count, insertRow, updateRow, withTransaction } from '../lib/sql';
 import { cleanBody, stripText } from '../lib/text';
+import { stripImageMetadata } from '../lib/image-meta';
 import {
   DEVICE_UPLOAD_DIR,
   IMAGE_EXT,
@@ -352,6 +353,8 @@ const devicesRoutes: FastifyPluginAsync = async (app) => {
         if (!looksLikeImage(part.mimetype, data)) {
           throw badRequest('ไฟล์ไม่ใช่รูปภาพที่ถูกต้อง');
         }
+        // ตัดพิกัด GPS และข้อมูลแฝงอื่นในรูปก่อนบันทึก (ทุกแผนกเปิดดูรูปอุปกรณ์ได้)
+        data = stripImageMetadata(part.mimetype, data);
 
         const fileName = `dev-${deviceId}-${slotKey}-${Date.now()}${ext}`;
         const publicUrl = `/uploads/devices/${fileName}`;

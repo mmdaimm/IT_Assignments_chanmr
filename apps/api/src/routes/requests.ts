@@ -23,6 +23,7 @@ import {
 } from '../lib/uploads';
 import { assertReturnedAt } from './assignments';
 import { assertOwnLocationOpen } from '../lib/location';
+import { stripImageMetadata } from '../lib/image-meta';
 import { assertKnownDeviceType } from './devices';
 
 /* ========================================================================== */
@@ -1658,6 +1659,8 @@ const requestsRoutes: FastifyPluginAsync = async (app) => {
     if (!looksLikeSignedDoc(part.mimetype, data)) {
       throw badRequest('ไฟล์เสียหายหรือไม่ใช่ PDF/รูปภาพจริง');
     }
+    // รูปถ่ายเอกสาร: ตัดพิกัด GPS และข้อมูลแฝงอื่น (PDF คงเดิม)
+    data = stripImageMetadata(part.mimetype, data);
 
     // ชื่อไฟล์สุ่ม เดาไม่ได้
     const fileName = `${k.prefix}-${id}-${randomBytes(12).toString('hex')}${ext}`;

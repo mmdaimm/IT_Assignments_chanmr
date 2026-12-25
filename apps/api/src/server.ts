@@ -24,6 +24,7 @@ import { scheduleCleanup } from './lib/cleanup';
 import { encryptExisting } from './lib/encrypt-existing';
 import { warnSetupCode } from './lib/setup';
 import { RATE_LIMIT_ENABLED, assertRateLimit } from './lib/rate-limit';
+import { sanitizeBody } from './lib/text';
 
 // req.ip = IP ของผู้ใช้จริง (ใช้เก็บใน activity log)
 // API ไม่เปิดให้เข้าตรง ทุก request ผ่าน Next.js (rewrite /api) มาก่อน 1 ทอด
@@ -103,6 +104,17 @@ const start = async () => {
 
   // เก็บ log การเพิ่ม/แก้ไข/ลบ และการเปิดดูเอกสารที่เซ็นแล้ว (รวมที่ถูกปฏิเสธ เช่น 403)
   app.addHook('onSend', activityOnSend);
+  // ตัดอักษรควบคุม/กลับทิศในข้อความทุกช่องที่ส่งมา (JSON) ก่อนตรวจ schema
+  app.addHook('preValidation', async (req) => {
+    if (req.body && typeof req.body === 'object' && !req.isMultipart()) sanitizeBody(req.body);
+  });
+  // ข้อมูลจาก API เป็นข้อมูลส่วนตัว/ข้อมูลภายใน: ไม่ให้ browser หรือ proxy เก็บ cache
+  // (route ที่ตั้ง Cache-Control เอง เช่น ไฟล์ใน /uploads ใช้ค่าของ route นั้น)
+  app.addHook('onSend', async (_req, reply, payload) => {
+    if (!reply.hasHeader('cache-control')) reply.header('Cache-Control', 'no-store');
+    if (!reply.hasHeader('x-content-type-options')) reply.header('X-Content-Type-Options', 'nosniff');
+    return payload;
+  });
 
   await app.register(multipart, {
     limits: {
@@ -121,7 +133,10 @@ const start = async () => {
     // เอกสารใบขอเบิกที่เซ็นแล้วห้ามโหลดตรง ต้องผ่าน GET /requests/:id/signed (ตรวจสิทธิ์)
     allowedPath: (pathname) =>
       !new RegExp(`^/?${REQUEST_UPLOAD_SUBDIR}(/|$)`, 'i').test(pathname),
+    // รูปอุปกรณ์ (ชื่อไฟล์เปลี่ยนทุกครั้งที่อัปรูปใหม่) เก็บ cache ได้เฉพาะในเครื่องผู้ใช้ ไม่ให้ proxy เก็บ
+    cacheControl: false,
     setHeaders: (res) => {
+      res.header('Cache-Control', 'private, max-age=86400');
       res.header('X-Content-Type-Options', 'nosniff');
       res.header('Content-Security-Policy', "default-src 'none'");
     },
