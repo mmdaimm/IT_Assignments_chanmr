@@ -3,7 +3,9 @@ import { mkdirSync } from 'fs';
 import path from 'path';
 
 // โฟลเดอร์ที่เปิดให้ดาวน์โหลดผ่าน /uploads/ (ตั้งใน server.ts)
-export const UPLOAD_ROOT = path.resolve(process.cwd(), 'uploads');
+// UPLOAD_DIR = เก็บไว้นอกโฟลเดอร์โปรแกรม (ติดตั้งแบบไม่ใช้ Docker: อัปเดตเวอร์ชันแล้วไฟล์ไม่หาย)
+// ไม่ตั้ง = uploads/ ในโฟลเดอร์ที่รัน API
+export const UPLOAD_ROOT = path.resolve(process.env.UPLOAD_DIR?.trim() || path.join(process.cwd(), 'uploads'));
 export const DEVICE_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'devices');
 mkdirSync(DEVICE_UPLOAD_DIR, { recursive: true });
 
