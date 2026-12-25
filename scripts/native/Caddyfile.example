@@ -1,0 +1,9 @@
+# Caddy: เปิดเว็บแบบ HTTPS และขอใบรับรอง Let's Encrypt ให้เอง (native/setup.mjs ใส่โดเมนจริงให้ในไฟล์ Caddyfile)
+# - http (port 80) ถูกส่งต่อไป https ให้เอง
+# - IP ของผู้ใช้ที่ส่งต่อให้ระบบ Caddy ใส่เองจากการเชื่อมต่อจริง (ผู้ใช้ปลอมไม่ได้)
+it.example.com {
+	request_body {
+		max_size 32MB
+	}
+	reverse_proxy 127.0.0.1:3000
+}

@@ -1,0 +1,24 @@
+# บริการหน้าเว็บ (Ubuntu) · ติดตั้งตามคู่มือ DEPLOY.md ข้อ U8
+[Unit]
+Description=MRM IT assignment web
+After=network-online.target mrm-api.service
+Wants=network-online.target
+
+[Service]
+User=mrm
+Group=mrm
+WorkingDirectory=/opt/mrm/frontend
+ExecStart=/usr/bin/node --env-file=/opt/mrm/frontend/.env server.js
+# รับเฉพาะในเครื่อง: ค่าในระบบชนะค่าใน .env (บางเครื่องตั้ง HOSTNAME เป็นชื่อเครื่อง = เปิดรับจากภายนอก)
+Environment=HOSTNAME=127.0.0.1
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# Next.js เก็บรูปที่ย่อแล้วไว้ที่ .next/cache
+ReadWritePaths=/opt/mrm/frontend/.next/cache
+
+[Install]
+WantedBy=multi-user.target

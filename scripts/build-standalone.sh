@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
-# build โปรเจคแบบ standalone (ไม่ใช้ Docker) สำหรับขึ้น server เช่น Plesk
+# build ชุดติดตั้งของระบบ
 #
-# ใช้: bash scripts/build-standalone.sh [API_URL]
-#     OUT_DIR=C:/mrm/build bash scripts/build-standalone.sh   (วางผลลัพธ์ที่โฟลเดอร์อื่น ไม่ทำ tar.gz)
+# แบบไม่ใช้ Docker (ค่าเริ่มต้น): ชุดติดตั้งสำหรับ server Ubuntu หรือ Windows ตามคู่มือ DEPLOY.md
+#   bash scripts/build-standalone.sh [API_URL]
+#   ผลลัพธ์: release/mrm-standalone/ และ release/mrm-standalone-<วันที่>.tar.gz
+#     frontend/  หน้าเว็บ (Next.js standalone)     api/  API (มี node_modules แล้ว)
+#     database/  01-schema.sql                      native/  ตัวช่วยตั้งค่า, SQL สร้าง DB, Caddy, systemd
+#     backup.sh  สำรองข้อมูล                        DEPLOY.md  คู่มือติดตั้งทีละขั้น (scripts/native/DEPLOY.md)
+#
+#   OUT_DIR=C:/mrm/build bash scripts/build-standalone.sh   วางชุดที่โฟลเดอร์อื่น (ยังทำ tar.gz ไว้ใน release/)
+#
+# แบบ Docker (prod ที่รันบนเครื่องพัฒนา ในโฟลเดอร์ build-docker/):
+#   DOCKER=1 OUT_DIR=C:/mrm/build-docker bash scripts/build-standalone.sh [API_URL]
+#   วางผลลัพธ์ที่ OUT_DIR (ไม่ทำ tar.gz) พร้อม docker-compose.yml และเก็บ .env เดิมในโฟลเดอร์นั้นไว้
+#
 #   API_URL  ที่อยู่ของ API ที่หน้าเว็บเรียก (ค่าเริ่มต้น http://127.0.0.1:4000 = API อยู่เครื่องเดียวกัน)
 #            ค่านี้ถูกฝังตอน build ถ้าเปลี่ยนต้อง build ใหม่
 #
-# ผลลัพธ์: release/mrm-standalone/ และ release/mrm-standalone-<วันที่>.tar.gz
-#   frontend/  Next.js standalone: รันด้วย node server.js (ตั้ง API_URL, PORT ตอนรัน)
-#   api/       Fastify (มี node_modules แล้ว): node dist/server.js
-#   database/  01-schema.sql สำหรับสร้าง DB ใหม่ (ไม่มีข้อมูลตัวอย่าง)
-#   DEPLOY.md  ขั้นตอนติดตั้งและตัวแปร env ที่ต้องตั้ง
-#
-# ไม่มีไฟล์ .env หรือรหัสผ่านใน release (ตั้งค่าบน server เอง) ยกเว้น .env ที่สร้างไว้เองในโฟลเดอร์ OUT_DIR
+# ไม่มีไฟล์ .env หรือรหัสผ่านในชุดติดตั้ง (สร้างบน server) ยกเว้น .env ที่สร้างไว้เองในโฟลเดอร์ OUT_DIR แบบ Docker
 set -euo pipefail
 
 API_URL="${1:-http://127.0.0.1:4000}"
@@ -21,16 +26,31 @@ FRONT="$ROOT/apps/web"
 API="$ROOT/apps/api"
 OUT="${OUT_DIR:-$ROOT/release/mrm-standalone}"
 STAMP="$(date +%Y%m%d-%H%M)"
+PKG="mrm-standalone-$STAMP.tar.gz"
+MODE=native
+if [ "${DOCKER:-}" = 1 ]; then MODE=docker; fi
+# กันลบไฟล์ Docker ของชุดที่รันอยู่ (เช่น build/ ของ prod) ด้วยการ build แบบไม่ใช้ Docker ทับ
+if [ "$MODE" = native ] && [ -f "$OUT/docker-compose.yml" ]; then
+  echo "$OUT เป็นชุดแบบ Docker (มี docker-compose.yml) ถ้าตั้งใจ build ชุด Docker ให้สั่งด้วย DOCKER=1" >&2
+  echo "ถ้าจะ build ชุดไม่ใช้ Docker ให้เลือก OUT_DIR อื่น หรือไม่ตั้ง OUT_DIR" >&2
+  exit 1
+fi
+# กลับกัน: ไม่ build ชุด Docker ทับชุดไม่ใช้ Docker (เช่น build/)
+if [ "$MODE" = docker ] && [ -d "$OUT/native" ]; then
+  echo "$OUT เป็นชุดแบบไม่ใช้ Docker (มีโฟลเดอร์ native) ชุด Docker ของ prod อยู่ที่ C:/mrm/build-docker" >&2
+  exit 1
+fi
 # เลข commit ของโค้ดที่ build (มีไฟล์แก้ค้างที่ยังไม่ commit = ต่อท้าย -dirty) ใส่ในคู่มือให้รู้ว่าเวอร์ชันไหน
 COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then COMMIT="$COMMIT-dirty"; fi
 
-echo "==> API_URL = $API_URL"
+echo "==> ชุดติดตั้งแบบ $MODE · API_URL = $API_URL"
 # .env ที่ตั้งไว้ในโฟลเดอร์ผลลัพธ์ (ใช้กับ docker-compose.yml ข้างใน) เก็บไว้ ไม่ลบตอน build ใหม่
 KEEP_ENV=""
 if [ -f "$OUT/.env" ]; then KEEP_ENV="$(mktemp)"; cp "$OUT/.env" "$KEEP_ENV"; fi
 rm -rf "$OUT"
 mkdir -p "$OUT/frontend" "$OUT/api" "$OUT/database"
+if [ "$MODE" = native ]; then mkdir -p "$OUT/native"; fi
 if [ -n "$KEEP_ENV" ]; then mv "$KEEP_ENV" "$OUT/.env"; fi
 
 # ---------------------------------------------------------------- frontend
@@ -48,33 +68,95 @@ cp -R "$FRONT/public" "$OUT/frontend/public"
 rm -f "$OUT"/frontend/.env "$OUT"/frontend/.env.*
 
 # sharp (ย่อรูปโลโก้ของ next/image) เป็น binary ตามระบบปฏิบัติการ
-# build บน Windows จะได้ตัวของ Windows: ติดตั้งตัวของ Linux x64 แนบไปด้วย
+# แนบทั้งตัวของ Linux x64 (Docker / server Linux) และ Windows x64 (server Windows ไม่ใช้ Docker)
+# sharp เลือกตัวที่ตรงกับเครื่องที่รันเอง
 SHARP_VERSION="$(cd "$FRONT" && node -p "JSON.parse(require('fs').readFileSync('node_modules/sharp/package.json','utf8')).version" 2>/dev/null || true)"
 if [ -n "$SHARP_VERSION" ]; then
-  echo "==> sharp $SHARP_VERSION สำหรับ Linux x64"
-  TMP="$(mktemp -d)"
-  (cd "$TMP" && npm init -y >/dev/null && npm install --no-save --no-audit --no-fund \
-      --os=linux --cpu=x64 --libc=glibc "sharp@$SHARP_VERSION" >/dev/null)
+  echo "==> sharp $SHARP_VERSION สำหรับ Linux x64 และ Windows x64"
+  rm -rf "$OUT/frontend/node_modules/sharp" "$OUT"/frontend/node_modules/@img/sharp-*
   mkdir -p "$OUT/frontend/node_modules/@img"
-  rm -rf "$OUT/frontend/node_modules/sharp" "$OUT"/frontend/node_modules/@img/sharp-win32-*
-  cp -R "$TMP/node_modules/sharp" "$OUT/frontend/node_modules/sharp"
-  cp -R "$TMP"/node_modules/@img/. "$OUT/frontend/node_modules/@img/"
-  rm -rf "$TMP"
+  for TARGET in "--os=linux --cpu=x64 --libc=glibc" "--os=win32 --cpu=x64"; do
+    TMP="$(mktemp -d)"
+    # shellcheck disable=SC2086
+    (cd "$TMP" && npm init -y >/dev/null && npm install --no-save --no-audit --no-fund \
+        $TARGET "sharp@$SHARP_VERSION" >/dev/null)
+    cp -R "$TMP/node_modules/sharp" "$OUT/frontend/node_modules/"
+    cp -R "$TMP"/node_modules/@img/. "$OUT/frontend/node_modules/@img/"
+    rm -rf "$TMP"
+  done
 fi
+
+# ตัวอย่างค่า env ของหน้าเว็บ (ติดตั้งแบบไม่ใช้ Docker: คัดลอกเป็น frontend/.env)
+cat > "$OUT/frontend/.env.example" <<EOF_WEB
+# หน้าเว็บ (Next.js) · รัน: node --env-file=.env server.js
+NODE_ENV=production
+NEXT_TELEMETRY_DISABLED=1
+# ต้องตรงกับค่าที่ฝังตอน build (เปลี่ยนต้อง build ใหม่)
+API_URL=$API_URL
+# รับเฉพาะในเครื่อง ให้ reverse proxy (nginx) เป็นตัวรับจากภายนอก
+HOSTNAME=127.0.0.1
+PORT=3000
+# ที่อยู่เว็บจริง ใส่ใน QR ของสติกเกอร์อุปกรณ์ (ค่าเดียวกับ CORS_ORIGIN ของ API ไม่มี / ท้าย)
+PUBLIC_URL=https://it.example.com
+EOF_WEB
 
 # ---------------------------------------------------------------------- api
 echo "==> build api (TypeScript)"
 (cd "$API" && npm run build)
 cp -R "$API/dist" "$OUT/api/dist"
 cp "$API/package.json" "$API/package-lock.json" "$OUT/api/"
-cp "$API/.env.example" "$OUT/api/.env.example"
+# ตัวอย่างค่า env ของ API สำหรับ production (ไม่ใช้ไฟล์ของ dev: ไฟล์นั้นปิดระบบ log in ไว้)
+cat > "$OUT/api/.env.example" <<'EOF_API'
+# API · ตัวอย่างค่าของ api/.env (ปกติไม่ต้องแก้เอง: node native/setup.mjs สร้าง api/.env ให้ครบ)
+# รัน: node --env-file=.env dist/server.js
+# production เปิดระบบ log in / cookie แบบ https / จำกัดจำนวนคำขอให้เอง ห้ามตั้ง AUTH_ENABLED=false
+# ห้ามตั้ง DEV_LOGIN
+NODE_ENV=production
+TZ=Asia/Bangkok
+# รับเฉพาะหน้าเว็บในเครื่องเดียวกัน (ต้องตรงกับ API_URL ของหน้าเว็บ)
+HOST=127.0.0.1
+PORT=4000
+
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=it_support
+DB_USER=it_support
+DB_PASSWORD=
+# เข้ารหัส API → DB: ไฟล์ CA ของ MySQL (คัดลอก ca.pem จาก data dir ของ MySQL มาไว้ที่ที่ API อ่านได้)
+DB_SSL_CA=/etc/mrm/mysql-ca.pem
+# ถ้า DB อยู่เครื่องเดียวกันและไม่ใช้ TLS: ลบ DB_SSL_CA แล้วเปิดบรรทัดนี้แทน
+# DB_ALLOW_PUBLIC_KEY=true
+
+# https://โดเมนของระบบ (ไม่มี / ท้าย)
+CORS_ORIGIN=https://it.example.com
+LINE_CHANNEL_ID=
+LINE_CHANNEL_SECRET=
+# ต้องตรงกับ Callback URL ใน LINE Developers ทุกตัวอักษร
+LINE_CALLBACK_URL=https://it.example.com/api/auth/line/callback
+
+# กุญแจเข้ารหัสเบอร์โทร TeamViewer หมายเหตุ เอกสารที่เซ็น: openssl rand -base64 32
+# กุญแจหาย = ข้อมูลนี้กู้ไม่ได้ จดเก็บไว้นอก server แยกจากไฟล์สำรอง
+DATA_ENCRYPTION_KEY=
+# DATA_ENCRYPTION_OLD_KEYS=
+# รหัสติดตั้ง IT คนแรก (หน้า /setup): openssl rand -hex 16 · สร้าง IT แล้วลบออก
+SETUP_CODE=
+# ที่เก็บรูปอุปกรณ์และเอกสารที่เซ็น: ไว้นอกโฟลเดอร์โปรแกรม อัปเดตเวอร์ชันแล้วไม่หาย
+UPLOAD_DIR=/var/lib/mrm/uploads
+# สำรองข้อมูล (backup.sh): รหัสเข้ารหัสไฟล์สำรอง อย่างน้อย 16 ตัว, ที่เก็บ, ลบไฟล์ที่เก่ากว่ากี่วัน
+BACKUP_PASSWORD=
+BACKUP_DIR=/var/backups/mrm
+BACKUP_KEEP_DAYS=30
+ACTIVITY_LOG_RETENTION_DAYS=365
+EOF_API
 # dependency ของ API เป็น JavaScript ล้วน (ไม่มี binary ตาม OS) ติดตั้งไปให้เลย ขึ้น host แล้วรันได้ทันที
 (cd "$OUT/api" && npm ci --omit=dev --no-audit --no-fund >/dev/null)
-mkdir -p "$OUT/api/uploads"
+# Docker เก็บไฟล์อัปโหลดใน volume ที่ต่อเข้า api/uploads · แบบไม่ใช้ Docker ใช้ UPLOAD_DIR นอกโฟลเดอร์โปรแกรม
+if [ "$MODE" = docker ]; then mkdir -p "$OUT/api/uploads"; fi
 
 # ----------------------------------------------------------------- database
 cp "$ROOT/database/init/01-schema.sql" "$OUT/database/01-schema.sql"
 
+if [ "$MODE" = docker ]; then
 # ------------------------------------------------------------------ docker
 # รันโฟลเดอร์นี้ด้วย Docker ได้เลย (ไม่ต้อง build image): docker compose up -d
 cat > "$OUT/docker-compose.yml" <<'EOF'
@@ -238,8 +320,8 @@ build เมื่อ: $STAMP · commit: $COMMIT · API_URL ที่ฝัง�
 ## สิ่งที่ต้องเตรียม
 - โดเมนของระบบ พร้อมใบรับรอง HTTPS (เช่น Let's Encrypt ของ Plesk/nginx)
 - ช่องทาง LINE Login ใน LINE Developers (Channel ID / Channel Secret)
-- server ที่มี Docker + Docker Compose v2 (คำสั่ง docker compose ไม่มีขีด) (แบบ A แนะนำ)
-  หรือ Node.js 20.9 ขึ้นไป + MySQL 8 (แบบ B)
+- server ที่มี Docker + Docker Compose v2 (คำสั่ง docker compose ไม่มีขีด)
+- ติดตั้งแบบไม่ใช้ Docker: ใช้ชุดติดตั้งอีกแบบ (build โดยไม่ตั้ง DOCKER=1) ซึ่งมีคู่มือของตัวเอง
 
 ## ข้อห้าม
 - ห้ามคัดลอก .env จากเครื่องที่ build มาใช้ ให้สร้างใหม่บน server ทุกค่า (ในไฟล์มีรหัสผ่านของเครื่องนั้น)
@@ -289,56 +371,18 @@ build เมื่อ: $STAMP · commit: $COMMIT · API_URL ที่ฝัง�
 
 4. ตั้ง reverse proxy ตามข้อ 5 ให้ส่งต่อไปที่ http://127.0.0.1:WEB_PORT
 
-## 3B. ติดตั้งแบบไม่ใช้ Docker (เช่น Plesk)
-### ฐานข้อมูล
-สร้าง DB (utf8mb4 / utf8mb4_unicode_ci) + user แล้ว import \`database/01-schema.sql\` (ไม่มีข้อมูลตัวอย่าง)
-
-ตั้งเขตเวลาของ MySQL เป็นเวลาไทย (เวลาที่ DB บันทึกเอง เช่น วันที่ส่งใบ ใช้เขตเวลาของ MySQL
-server ที่เป็น UTC จะทำให้เวลาที่แสดงคลาดไป 7 ชั่วโมง) ใส่ใน my.cnf ส่วน [mysqld] แล้วรีสตาร์ต MySQL:
-
-    default-time-zone = '+07:00'
-
-ตรวจด้วย SELECT NOW(); ต้องได้เวลาไทยปัจจุบัน (แบบ Docker ตั้งให้แล้ว)
-
-### API (โฟลเดอร์ api/)
-    cd api
-    node dist/server.js        (node_modules ติดตั้งมาแล้ว)
-
-ตัวแปร env ของ API (ดู api/.env.example):
-- PORT=4000 (ต้องตรงกับ API_URL ข้างบน), NODE_ENV=production
-- HOST=127.0.0.1 (รับเฉพาะหน้าเว็บในเครื่องเดียวกัน)
-- DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
-- DB_SSL_CA=/ที่อยู่/ca.pem ของ MySQL: เข้ารหัส API → DB (จำเป็นถ้า DB อยู่คนละเครื่อง)
-  MySQL 8 สร้างไฟล์นี้ให้ใน data dir (ปกติ /var/lib/mysql/ca.pem) คัดลอกมาให้ API อ่านได้
-- CORS_ORIGIN, LINE_CHANNEL_ID, LINE_CHANNEL_SECRET, LINE_CALLBACK_URL (ข้อ 2)
-- DATA_ENCRYPTION_KEY, SETUP_CODE (ข้อ 1)
-- (ไม่ต้องตั้ง) AUTH_ENABLED, COOKIE_SECURE, RATE_LIMIT_ENABLED: production เปิดให้เอง
-- ACTIVITY_LOG_RETENTION_DAYS=365 (ไม่ตั้งก็ได้)
-
-ไฟล์ที่อัปโหลดเก็บที่ api/uploads/ ต้องเขียนได้ และอยู่นอกโฟลเดอร์ที่เว็บเปิดให้โหลดตรง
-
-### หน้าเว็บ (โฟลเดอร์ frontend/)
-    cd frontend
-    node server.js
-
-ตัวแปร env ของหน้าเว็บ:
-- API_URL=$API_URL (ต้องตรงกับตอน build)
-- PUBLIC_URL=https://โดเมนของระบบ (ใส่ใน QR ของสติกเกอร์อุปกรณ์)
-- PORT=3000, HOSTNAME=127.0.0.1, NODE_ENV=production
-
-ให้ทั้ง API และหน้าเว็บเปิดเองหลัง server รีสตาร์ต (เช่น Node.js app ของ Plesk, systemd หรือ pm2)
-
 ## 4. สร้างพนักงาน IT คนแรก
 1. เปิด https://โดเมนของระบบ/setup กรอก SETUP_CODE และข้อมูลของคุณ แล้วเข้าใช้งานได้ทันที
 2. ครั้งถัดไปเข้าด้วย LINE แล้วผูกบัญชีด้วยรหัสพนักงานและเบอร์โทรที่กรอกไว้
 3. หน้านี้ปิดเองเมื่อมี IT ในระบบแล้ว ลบ SETUP_CODE ออกจาก .env แล้วเปิด API ใหม่
-   (Docker: docker compose up -d api)
+   (docker compose up -d)
 
 ## 5. reverse proxy (HTTPS)
 - ส่งทุก request ของโดเมนไปที่หน้าเว็บ (http://127.0.0.1:3000 หรือ WEB_PORT ของแบบ Docker)
 - client_max_body_size 32m (อัปโหลดรูปและเอกสารที่เซ็น)
 - เปิดเฉพาะ https และให้ http (port 80) redirect ไป https เสมอ
-- ส่ง IP จริงของผู้ใช้ต่อมา (nginx: proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for)
+- ส่ง IP จริงของผู้ใช้แบบทับค่าเดิม: proxy_set_header X-Forwarded-For \$remote_addr
+  (ห้ามใช้ \$proxy_add_x_forwarded_for: ผู้ใช้ปลอม IP ใน log และหลบการจำกัดจำนวนคำขอได้)
 
 ## 6. หลังติดตั้ง
 - ตรวจระบบ: เปิด https://โดเมนของระบบ/api/health ต้องได้ {"status":"ok","db":"up"}
@@ -356,11 +400,6 @@ server ที่เป็น UTC จะทำให้เวลาที่แ�
     0 2 * * *  cd /ที่อยู่/โฟลเดอร์นี้ && BACKUP_DIR=/ที่เก็บ/mrm-backup bash backup.sh >> /ที่เก็บ/mrm-backup/backup.log 2>&1
     # ทุกวัน 03:00 ลบไฟล์สำรองที่เก่ากว่า 30 วัน (สคริปต์ไม่ลบให้ ไม่ลบ = ดิสก์เต็ม)
     0 3 * * *  find /ที่เก็บ/mrm-backup -name '*.gpg' -mtime +30 -delete
-
-### ไม่ใช้ Docker
-    mysqldump --single-transaction ชื่อDB | gzip | gpg --batch --symmetric --cipher-algo AES256 --passphrase-file /ที่เก็บรหัส -o db-วันที่.sql.gz.gpg
-    tar -C api/uploads -czf - . | gpg --batch --symmetric --cipher-algo AES256 --passphrase-file /ที่เก็บรหัส -o uploads-วันที่.tar.gz.gpg
-ตั้ง cron และลบไฟล์เก่าแบบเดียวกับด้านบน
 
 ### เก็บสำเนานอก server
 ไฟล์ที่อยู่บน server เครื่องเดียว หายพร้อม server ได้ (ดิสก์เสีย ถูกโจมตี) ส่งออกทุกวันหลังสำรองเสร็จ เช่น
@@ -383,17 +422,29 @@ server ที่เป็น UTC จะทำให้เวลาที่แ�
 ## 8. อัปเดตเป็นเวอร์ชันใหม่
 1. สำรองข้อมูลก่อน (ข้อ 7)
 2. build ใหม่ที่เครื่องพัฒนา (bash scripts/build-standalone.sh) แล้วคัดลอกโฟลเดอร์ขึ้นทับ
-   ยกเว้น .env (ใช้ของเดิมบน server) · Docker: ข้อมูล DB และไฟล์อัปโหลดอยู่ใน volume ไม่หาย
+   ยกเว้น .env (ใช้ของเดิมบน server) · ข้อมูล DB และไฟล์อัปโหลดอยู่ใน volume ไม่หาย
    ห้ามสั่ง docker compose down -v (ลบข้อมูลทั้งหมด)
-3. Docker: docker compose up -d --build · ไม่ใช้ Docker: รีสตาร์ต API และหน้าเว็บ
+3. docker compose up -d --build
 4. API ปรับโครงสร้าง DB ให้เองตอนเริ่ม (ตรวจ log ว่า "migrations ok" และ /api/health)
 5. ตรวจเลข commit ในหัวคู่มือนี้ ว่าเป็นเวอร์ชันที่ตั้งใจจะขึ้น
 EOF
+else
+# ------------------------------------------------- ติดตั้งแบบไม่ใช้ Docker (ค่าเริ่มต้น)
+# ไฟล์ช่วยติดตั้งอยู่ใน scripts/native: ตัวช่วยตั้งค่า, SQL สร้าง DB, Caddy, systemd, งานสำรองของ Windows
+cp "$ROOT"/scripts/native/{setup.mjs,create-db.sql,Caddyfile.example,mrm-api.service,mrm-web.service,backup-task.cmd} "$OUT/native/"
+cp "$ROOT/scripts/native/backup.sh" "$OUT/backup.sh"
+# คู่มือ: เติมวันที่ build, commit, ชื่อไฟล์ชุดติดตั้ง
+sed -e "s|{{STAMP}}|$STAMP|g" -e "s|{{COMMIT}}|$COMMIT|g" -e "s|{{PKG}}|$PKG|g" -e "s|{{API_URL}}|$API_URL|g" \
+  "$ROOT/scripts/native/DEPLOY.md" > "$OUT/DEPLOY.md"
+fi
 
 # --------------------------------------------------------------- archive
 echo
 echo "เสร็จแล้ว: $OUT"
-if [ -z "${OUT_DIR:-}" ]; then
-  (cd "$ROOT/release" && tar -czf "mrm-standalone-$STAMP.tar.gz" mrm-standalone)
-  echo "  $ROOT/release/mrm-standalone-$STAMP.tar.gz"
+# ชุดไม่ใช้ Docker ทำไฟล์ tar.gz ไว้ส่งขึ้น server เสมอ (ชื่อตรงกับในคู่มือ) · ชุด Docker ไม่ต้องทำ
+if [ "$MODE" = native ]; then
+  mkdir -p "$ROOT/release"
+  # เจ้าของไฟล์ = root (แตกด้วย sudo บน Linux แล้วไม่ได้ uid ของเครื่องที่ build)
+  tar --owner=0 --group=0 --numeric-owner -C "$(dirname "$OUT")" -czf "$ROOT/release/$PKG" "$(basename "$OUT")"
+  echo "  ไฟล์ชุดติดตั้ง: $ROOT/release/$PKG"
 fi

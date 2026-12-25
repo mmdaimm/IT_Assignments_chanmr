@@ -50,7 +50,7 @@ import ภายใน frontend ใช้ `@/` เสมอ (เช่น `@/com
 |---|---|
 | Dev | `docker compose up -d db api` แล้ว `cd apps/web && npm run dev` → http://localhost:3000 |
 | Production (Docker) | `docker compose -f docker-compose.prod.yml up -d --build` |
-| Standalone (ไม่ใช้ Docker) | `bash scripts/build-standalone.sh [API_URL]` → ดู `release/mrm-standalone/DEPLOY.md` |
+| Standalone (ไม่ใช้ Docker) | `OUT_DIR=C:/mrm/build bash scripts/build-standalone.sh` → ดู `build/DEPLOY.md` |
 
 ติดตั้ง production ครั้งแรก (DB ว่าง): ตั้ง `SETUP_CODE` ใน `.env` (อย่างน้อย 12 ตัวอักษร) แล้วเปิด `/setup` เพื่อสร้างพนักงาน IT คนแรก หน้านี้ปิดเองเมื่อมี IT แล้ว
 
@@ -65,24 +65,14 @@ import ภายใน frontend ใช้ `@/` เสมอ (เช่น `@/com
 ## นำขึ้น server (เริ่มฐานข้อมูลใหม่)
 
 ```bash
-OUT_DIR=C:/mrm/build bash scripts/build-standalone.sh   # ผลลัพธ์ + คู่มือ build/DEPLOY.md
+OUT_DIR=C:/mrm/build bash scripts/build-standalone.sh   # ชุดไม่ใช้ Docker ที่ build/ + release/mrm-standalone-<วันที่>.tar.gz
 ```
 
-ขั้นตอนเต็มอยู่ใน `DEPLOY.md` ของโฟลเดอร์ที่ build (สร้างจาก `scripts/build-standalone.sh` แก้คู่มือที่สคริปต์นี้) สรุปสิ่งที่ต้องเปลี่ยนจากเครื่องพัฒนา:
+คู่มือติดตั้งทีละขั้น (Ubuntu และ Windows ไม่ใช้ Docker) คือ `build/DEPLOY.md` สร้างจาก `scripts/native/DEPLOY.md` (แก้คู่มือที่ไฟล์นั้น)
+ไฟล์ช่วยติดตั้งอยู่ใน `scripts/native/`: ตัวช่วยตั้งค่า `setup.mjs` (สร้าง .env, SQL สร้าง DB, Caddyfile), systemd, งานสำรองของ Windows, `backup.sh`
 
-- **`.env` สร้างใหม่บน server ทุกค่า** ห้ามคัดลอกจากเครื่องที่ build
-  - สุ่มใหม่: `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`, `BACKUP_PASSWORD` (`openssl rand -hex 24`), `DATA_ENCRYPTION_KEY` (`openssl rand -base64 32`), `SETUP_CODE` (`openssl rand -hex 16` ใช้ครั้งแรกแล้วลบ)
-  - จด `DATA_ENCRYPTION_KEY` และ `BACKUP_PASSWORD` เก็บไว้นอก server (หาย = กู้ข้อมูลที่เข้ารหัส/ไฟล์สำรองไม่ได้)
-  - โดเมน: `CORS_ORIGIN=https://โดเมน`, `LINE_CALLBACK_URL=https://โดเมน/api/auth/line/callback`, `COOKIE_SECURE=true`
-  - ห้ามตั้ง `DEV_LOGIN`
-- **LINE Developers:** เพิ่ม Callback URL ของโดเมนจริง และเปลี่ยนสถานะช่องเป็น Published (Developing = log in ได้เฉพาะ admin/tester)
-- **ไม่ใช้ Docker:** ตั้งเขตเวลา MySQL เป็น `+07:00` ไม่งั้นเวลาที่ DB บันทึกคลาด 7 ชั่วโมง
-- **firewall:** รับจากภายนอกเฉพาะ 80, 443 และ SSH
-- **reverse proxy HTTPS** ส่งต่อไปที่หน้าเว็บ (127.0.0.1), `client_max_body_size 32m`, ไม่เปิด port 4000 / 3306 ออกนอกเครื่อง
-- **IT คนแรก:** เปิด `https://โดเมน/setup` ด้วย `SETUP_CODE` แล้วลบค่านี้ออก
-- **สติกเกอร์ QR:** พิมพ์หลังตั้งโดเมนจริงแล้ว (URL ใน QR มาจาก `CORS_ORIGIN`)
-- **สำรองข้อมูล:** cron รัน `backup.sh` ทุกวัน ลบไฟล์เก่ากว่า 30 วัน ส่งสำเนาออกนอก server และทดลองกู้คืนบนเครื่องทดสอบอย่างน้อย 1 ครั้ง
-- **ตรวจหลังติดตั้ง:** `https://โดเมน/api/health` ต้องได้ `{"status":"ok","db":"up"}`
+prod ที่รันด้วย Docker บนเครื่องพัฒนาอยู่ที่ `build-docker/`: `DOCKER=1 OUT_DIR=C:/mrm/build-docker bash scripts/build-standalone.sh`
+แล้ว `cd build-docker && WEB_PORT=3100 docker compose up -d --build` (สำรองก่อนด้วย `bash backup.sh` ในโฟลเดอร์นั้น)
 
 ## ทดสอบทั้งระบบ
 

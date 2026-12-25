@@ -1,0 +1,22 @@
+# บริการ API (Ubuntu) · ติดตั้งตามคู่มือ DEPLOY.md ข้อ U8
+[Unit]
+Description=MRM IT assignment API
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+User=mrm
+Group=mrm
+WorkingDirectory=/opt/mrm/api
+ExecStart=/usr/bin/node --env-file=/opt/mrm/api/.env dist/server.js
+Restart=always
+RestartSec=5
+# จำกัดสิทธิ์: เขียนได้เฉพาะโฟลเดอร์อัปโหลด
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/mrm/uploads
+
+[Install]
+WantedBy=multi-user.target
